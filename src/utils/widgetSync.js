@@ -519,10 +519,13 @@ export function buildWidgetSnapshotFromState(state = {}, options = {}) {
 
     const baseTitle = String(t.taskname || t.title || t.name || tw('Untitled Task')).trim();
     const qty = Math.max(1, Number(t.itemQuantity) || 1);
+    const isPriceBoard = boardType === 'grocery' || boardType === 'shopping' || boardType === 'expenses';
     const unitPrice =
       t.itemPrice !== undefined && t.itemPrice !== null && t.itemPrice !== ''
         ? Number(t.itemPrice) || 0
-        : extractTaskAmountFromTitle(baseTitle, { boardType }) || 0;
+        : isPriceBoard
+        ? extractTaskAmountFromTitle(baseTitle, { boardType }) || 0
+        : 0;
     const priceTotal =
       boardType === 'grocery' || boardType === 'shopping' ? unitPrice * qty : unitPrice;
 

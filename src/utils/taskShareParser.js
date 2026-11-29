@@ -212,6 +212,87 @@ const REMINDER_LABEL_PATTERN =
 const TIME_PREFIX_PATTERN =
   '(?:due\\s+time|time|at|время|в|hora|a\\s+las|uhrzeit|zeit|um|heure|[àa]|ora|orario|alle|时间|于|在|時間|時刻|で|시간|~에|에|समय|पर)';
 
+const ALL_PRIORITY_WORDS_PATTERN = [
+  ...PRIORITY_HIGH_WORDS,
+  ...PRIORITY_MEDIUM_WORDS,
+  ...PRIORITY_LOW_WORDS,
+]
+  .filter((w) => !['!', '!!', '!!!'].includes(w))
+  .sort((a, b) => b.length - a.length)
+  .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  .join('|');
+
+const STANDALONE_PRIORITY_WORDS_PATTERN = [
+  ...PRIORITY_HIGH_WORDS,
+  ...PRIORITY_MEDIUM_WORDS,
+  ...PRIORITY_LOW_WORDS,
+]
+  .filter((w) => !['!', '!!', '!!!', '高', '中', '低'].includes(w))
+  .sort((a, b) => b.length - a.length)
+  .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  .join('|');
+
+const NOTES_EXTRACT_REGEX = new RegExp(`(^|[\\s,;\\(\\[])${NOTES_HEADER_PATTERN}\\s*[:：]\\s*([\\s\\S]+)`, 'i');
+const BRACKETED_PRIORITY_REGEX = new RegExp(
+  `[\\(\\[]\\s*(?:${PRIORITY_LABEL_PATTERN}\\s*[:：]\\s*)?(${ALL_PRIORITY_WORDS_PATTERN})\\s*[\\)\\]]`,
+  'i'
+);
+const LABELED_PRIORITY_REGEX = new RegExp(
+  `(^|[\\s,;])(?:${PRIORITY_LABEL_PATTERN}\\s*[:：]\\s*|!)(${ALL_PRIORITY_WORDS_PATTERN})(?=$|[\\s,;\\)\\]\\.])`,
+  'i'
+);
+const TRAILING_LABEL_PRIORITY_REGEX = new RegExp(
+  `(^|[\\s,;])(${ALL_PRIORITY_WORDS_PATTERN})\\s*${PRIORITY_LABEL_PATTERN}(?=$|[\\s,;\\)\\]\\.])`,
+  'i'
+);
+const STANDALONE_PRIORITY_REGEX = new RegExp(
+  `(^|[\\s,;])(${STANDALONE_PRIORITY_WORDS_PATTERN})(?=$|[\\s,;\\.])`,
+  'i'
+);
+const BANG_PRIORITY_REGEX = /(^|\s)(!{1,3})(?=$|\s)/;
+const REMINDER_EXTRACT_REGEX = new RegExp(
+  `(^|[\\s,;\\(\\[])(?:${REMINDER_LABEL_PATTERN})\\s*(?:${TIME_PREFIX_PATTERN}|[:：])?\\s*(\\d{1,2}:\\d{2})(?=$|[\\s,;\\)\\]\\.])`,
+  'i'
+);
+const CJK_AMPM_TIME_REGEX =
+  /(?:(?:时间|時間|시간|于|在|で|~에|에)\s*[:：]?\s*)?(上午|早上|清晨|午前|오전|सुबह|प्रातः|下午|晚上|傍晚|午後|오후|शाम|दोपहर)\s*(\d{1,2})(?:[:：시時](\d{1,2})分?)?/;
+const STANDARD_TIME_REGEX = new RegExp(
+  `(^|[\\s,;\\(\\[])(?:(?:${TIME_PREFIX_PATTERN})\\s*[:：]?\\s*)?(\\d{1,2}[:h](\\d{2})\\s*(?:am|pm|a\\.m\\.|p\\.m\\.|uhr|बजे)?|\\d{1,2}\\s*(?:am|pm|a\\.m\\.|p\\.m\\.))(?:\\s*(?:uhr|बजे))?(?=$|[\\s,;\\)\\]\\.])`,
+  'i'
+);
+const RELATIVE_PATTERNS = [
+  {
+    offset: 2,
+    regex: /(^|[\s,;\(\[])(послезавтра|pasado\s+ma[ñn]ana|[üu]bermorgen|uebermorgen|apr[èe]s-demain|dopodomani|परसों)(?=$|[\s,;\)\]\.!\?])|()(后天|明後日|あさって|모레)/i,
+  },
+  {
+    offset: -1,
+    regex: /(^|[\s,;\(\[])(yesterday|вчера|ayer|gestern|hier|ieri|बीता\s+कल)(?=$|[\s,;\)\]\.!\?])|()(昨天|昨日|きのう|어제)/i,
+  },
+  {
+    offset: 1,
+    regex: /(^|[\s,;\(\[])(tomorrow|tmrw|tmw|завтра|ma[ñn]ana|morgen|demain|domani|आने\s+वाला\s+कल|कल)(?=$|[\s,;\)\]\.!\?])|()(明天|明日|あした|あす|내일)/i,
+  },
+  {
+    offset: 0,
+    regex: /(^|[\s,;\(\[])(today|сегодня|hoy|heute|aujourd['’]?hui|aujourdhui|oggi|आज)(?=$|[\s,;\)\]\.!\?])|()(今天|今日|きょう|오늘)/i,
+  },
+];
+const CJK_DATE_REGEX = new RegExp(
+  `(?:(?:${DUE_HEADER_PATTERN})\\s*[:：]?\\s*)?(?:(\\d{4})\\s*[年년]\\s*)?(\\d{1,2})\\s*[月월]\\s*(\\d{1,2})\\s*(?:[日号일]|(?=\\s|$|[)\\],;]))`,
+  'i'
+);
+const MONTH_TOKEN_PATTERN = `(?:${MONTH_NAMES_PATTERN})\\.?`;
+const NAMED_MONTH_REGEX = new RegExp(
+  `(^|[\\s,;\\(\\[])(?:(?:${DUE_HEADER_PATTERN})\\s*[:：]?\\s*)?(?:(\\d{1,2})(?:st|nd|rd|th|er|º|°|\\.)?\\s+(?:de\\s+|d['’])?(${MONTH_TOKEN_PATTERN})|(${MONTH_TOKEN_PATTERN})\\s+(\\d{1,2})(?:st|nd|rd|th|er|º|°|\\.)?)(?:(?:,|\\s+de|\\s+del)?\\s+(\\d{2,4})(?:\\s*(?:г\\.?|года))?)?(?=$|[\\s,;\\)\\]\\.])`,
+  'i'
+);
+const NUM_DATE_REGEX = new RegExp(
+  `(?:(?:${DUE_HEADER_PATTERN})\\s*[:：]?\\s*)?\\(?\\b(\\d{1,2})[\\.\\/-](\\d{1,2})(?:[\\.\\/-](\\d{2,4}))?\\b\\)?`,
+  'i'
+);
+const DUE_CLEANUP_REGEX = new RegExp(`(?:^|[\\s,;\\(\\[])${DUE_HEADER_PATTERN}\\s*[:：](?=\\s|$)`, 'gi');
+
 /**
  * Extracts date, time, priority, reminder, notes, and clean title from any task string
  * across all 10 supported app languages (en, ru, es, de, fr, it, zh, ja, ko, hi).
@@ -238,56 +319,14 @@ export function extractTaskAttributes(rawText) {
   let notes = '';
 
   // 1. Extract explicit Notes / Description in any of the 10 languages
-  const notesRegex = new RegExp(`(^|[\\s,;\\(\\[])${NOTES_HEADER_PATTERN}\\s*[:：]\\s*([\\s\\S]+)`, 'i');
-  const notesMatch = text.match(notesRegex);
+  const notesMatch = text.match(NOTES_EXTRACT_REGEX);
   if (notesMatch) {
     notes = notesMatch[2].trim();
     text = text.replace(notesMatch[0], `${notesMatch[1] || ''} `).trim();
   }
 
-  // 2. Extract Priority in any of the 10 languages:
-  //    e.g. "Priority: High", "Приоритет: Высокий", "Prioridad: Alta", "Priorität: Hoch",
-  //         "Priorité: Haute", "Priorità: Alta", "优先级: 高", "優先度: 高", "우선순위: 높음", "प्राथमिकता: उच्च",
-  //         "[High]", "[Высокий]", "[Alta]", "[高]", "!high", "высокий приоритет", "alta prioridad", "!!!"
-  const allPriorityWords = [
-    ...PRIORITY_HIGH_WORDS,
-    ...PRIORITY_MEDIUM_WORDS,
-    ...PRIORITY_LOW_WORDS,
-  ]
-    .filter((w) => !['!', '!!', '!!!'].includes(w))
-    .sort((a, b) => b.length - a.length)
-    .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-    .join('|');
-
-  const standalonePriorityWords = [
-    ...PRIORITY_HIGH_WORDS,
-    ...PRIORITY_MEDIUM_WORDS,
-    ...PRIORITY_LOW_WORDS,
-  ]
-    .filter((w) => !['!', '!!', '!!!', '高', '中', '低'].includes(w))
-    .sort((a, b) => b.length - a.length)
-    .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-    .join('|');
-
-  const bracketedPriorityRegex = new RegExp(
-    `[\\(\\[]\\s*(?:${PRIORITY_LABEL_PATTERN}\\s*[:：]\\s*)?(${allPriorityWords})\\s*[\\)\\]]`,
-    'i'
-  );
-  const labeledPriorityRegex = new RegExp(
-    `(^|[\\s,;])(?:${PRIORITY_LABEL_PATTERN}\\s*[:：]\\s*|!)(${allPriorityWords})(?=$|[\\s,;\\)\\]\\.])`,
-    'i'
-  );
-  const trailingLabelPriorityRegex = new RegExp(
-    `(^|[\\s,;])(${allPriorityWords})\\s*${PRIORITY_LABEL_PATTERN}(?=$|[\\s,;\\)\\]\\.])`,
-    'i'
-  );
-  const standalonePriorityRegex = new RegExp(
-    `(^|[\\s,;])(${standalonePriorityWords})(?=$|[\\s,;\\.])`,
-    'i'
-  );
-  const bangPriorityRegex = /(^|\s)(!{1,3})(?=$|\s)/;
-
-  let priorityMatch = text.match(bracketedPriorityRegex);
+  // 2. Extract Priority in any of the 10 languages
+  let priorityMatch = text.match(BRACKETED_PRIORITY_REGEX);
   if (priorityMatch) {
     const resolved = normalizePriorityValue(priorityMatch[1]);
     if (resolved !== 'none') {
@@ -296,10 +335,10 @@ export function extractTaskAttributes(rawText) {
     }
   } else {
     priorityMatch =
-      text.match(labeledPriorityRegex) ||
-      text.match(trailingLabelPriorityRegex) ||
-      text.match(standalonePriorityRegex) ||
-      text.match(bangPriorityRegex);
+      text.match(LABELED_PRIORITY_REGEX) ||
+      text.match(TRAILING_LABEL_PRIORITY_REGEX) ||
+      text.match(STANDALONE_PRIORITY_REGEX) ||
+      text.match(BANG_PRIORITY_REGEX);
     if (priorityMatch) {
       const pStr = (priorityMatch[2] || '').toLowerCase();
       const resolved = normalizePriorityValue(pStr);
@@ -311,11 +350,7 @@ export function extractTaskAttributes(rawText) {
   }
 
   // 3. Extract Reminder: "Reminder: 09:00", "Напомнить в 09:00", "Recordatorio: 09:00", "提醒: 09:00", etc.
-  const reminderRegex = new RegExp(
-    `(^|[\\s,;\\(\\[])(?:${REMINDER_LABEL_PATTERN})\\s*(?:${TIME_PREFIX_PATTERN}|[:：])?\\s*(\\d{1,2}:\\d{2})(?=$|[\\s,;\\)\\]\\.])`,
-    'i'
-  );
-  const reminderMatch = text.match(reminderRegex);
+  const reminderMatch = text.match(REMINDER_EXTRACT_REGEX);
   if (reminderMatch) {
     const [rH, rM] = reminderMatch[2].split(':').map((n) => parseInt(n, 10));
     if (!isNaN(rH) && rH >= 0 && rH <= 23 && !isNaN(rM) && rM >= 0 && rM <= 59) {
@@ -324,12 +359,8 @@ export function extractTaskAttributes(rawText) {
     }
   }
 
-  // 4. Extract Time:
-  //    Supports "at 14:00", "14:00", "2:30pm", "3pm", "время: 15:30", "a las 14:30", "um 14:30 Uhr",
-  //    "à 14h30", "alle 14:30", "下午 2:30", "午後 2:30", "오후 2:30", "14:30 बजे"
-  const cjkAmPmTimeRegex =
-    /(?:(?:时间|時間|시간|于|在|で|~에|에)\s*[:：]?\s*)?(上午|早上|清晨|午前|오전|सुबह|प्रातः|下午|晚上|傍晚|午後|오후|शाम|दोपहर)\s*(\d{1,2})(?:[:：시時](\d{1,2})分?)?/;
-  const cjkTimeMatch = text.match(cjkAmPmTimeRegex);
+  // 4. Extract Time
+  const cjkTimeMatch = text.match(CJK_AMPM_TIME_REGEX);
   if (cjkTimeMatch) {
     const period = cjkTimeMatch[1];
     let h = parseInt(cjkTimeMatch[2], 10);
@@ -345,11 +376,7 @@ export function extractTaskAttributes(rawText) {
   }
 
   if (!taskTime) {
-    const timeRegex = new RegExp(
-      `(^|[\\s,;\\(\\[])(?:(?:${TIME_PREFIX_PATTERN})\\s*[:：]?\\s*)?(\\d{1,2}[:h](\\d{2})\\s*(?:am|pm|a\\.m\\.|p\\.m\\.|uhr|बजे)?|\\d{1,2}\\s*(?:am|pm|a\\.m\\.|p\\.m\\.))(?:\\s*(?:uhr|बजे))?(?=$|[\\s,;\\)\\]\\.])`,
-      'i'
-    );
-    const timeMatch = text.match(timeRegex);
+    const timeMatch = text.match(STANDARD_TIME_REGEX);
     if (timeMatch) {
       const rawTime = timeMatch[2].trim();
       let t = rawTime;
@@ -369,28 +396,8 @@ export function extractTaskAttributes(rawText) {
   }
 
   // 5. Extract Date
-  // A) Relative words across all 10 languages:
-  //    Day after tomorrow (+2), Yesterday (-1), Tomorrow (+1), Today (0)
-  const relativePatterns = [
-    {
-      offset: 2,
-      regex: /(^|[\s,;\(\[])(послезавтра|pasado\s+ma[ñn]ana|[üu]bermorgen|uebermorgen|apr[èe]s-demain|dopodomani|परसों)(?=$|[\s,;\)\]\.!\?])|()(后天|明後日|あさって|모레)/i,
-    },
-    {
-      offset: -1,
-      regex: /(^|[\s,;\(\[])(yesterday|вчера|ayer|gestern|hier|ieri|बीता\s+कल)(?=$|[\s,;\)\]\.!\?])|()(昨天|昨日|きのう|어제)/i,
-    },
-    {
-      offset: 1,
-      regex: /(^|[\s,;\(\[])(tomorrow|tmrw|tmw|завтра|ma[ñn]ana|morgen|demain|domani|आने\s+वाला\s+कल|कल)(?=$|[\s,;\)\]\.!\?])|()(明天|明日|あした|あす|내일)/i,
-    },
-    {
-      offset: 0,
-      regex: /(^|[\s,;\(\[])(today|сегодня|hoy|heute|aujourd['’]?hui|aujourdhui|oggi|आज)(?=$|[\s,;\)\]\.!\?])|()(今天|今日|きょう|오늘)/i,
-    },
-  ];
-
-  for (const rel of relativePatterns) {
+  // A) Relative words across all 10 languages
+  for (const rel of RELATIVE_PATTERNS) {
     const m = text.match(rel.regex);
     if (m) {
       const target =
@@ -409,11 +416,7 @@ export function extractTaskAttributes(rawText) {
 
   // B) CJK Dates: "2026年11月28日", "11月28日", "11月28号", "2026년 11월 28일", "11월 28일"
   if (!hasExplicitDate) {
-    const cjkDateRegex = new RegExp(
-      `(?:(?:${DUE_HEADER_PATTERN})\\s*[:：]?\\s*)?(?:(\\d{4})\\s*[年년]\\s*)?(\\d{1,2})\\s*[月월]\\s*(\\d{1,2})\\s*(?:[日号일]|(?=\\s|$|[)\\],;]))`,
-      'i'
-    );
-    const cjkMatch = text.match(cjkDateRegex);
+    const cjkMatch = text.match(CJK_DATE_REGEX);
     if (cjkMatch) {
       const y = cjkMatch[1] ? parseInt(cjkMatch[1], 10) : dayjs().year();
       const m = parseInt(cjkMatch[2], 10);
@@ -445,17 +448,9 @@ export function extractTaskAttributes(rawText) {
     }
   }
 
-  // D) Named months across all 10 languages:
-  //    e.g. "Oct 28, 2026", "28 Oct 2026", "21 авг 1957", "21 августа 1957",
-  //         "28 de octubre de 2026", "15. März 2026", "28 décembre 2026", "28 ottobre 2026",
-  //         "28 नवंबर 2026"
+  // D) Named months across all 10 languages
   if (!hasExplicitDate) {
-    const monthTokenPattern = `(?:${MONTH_NAMES_PATTERN})\\.?`;
-    const namedMonthRegex = new RegExp(
-      `(^|[\\s,;\\(\\[])(?:(?:${DUE_HEADER_PATTERN})\\s*[:：]?\\s*)?(?:(\\d{1,2})(?:st|nd|rd|th|er|º|°|\\.)?\\s+(?:de\\s+|d['’])?(${monthTokenPattern})|(${monthTokenPattern})\\s+(\\d{1,2})(?:st|nd|rd|th|er|º|°|\\.)?)(?:(?:,|\\s+de|\\s+del)?\\s+(\\d{2,4})(?:\\s*(?:г\\.?|года))?)?(?=$|[\\s,;\\)\\]\\.])`,
-      'i'
-    );
-    const nmMatch = text.match(namedMonthRegex);
+    const nmMatch = text.match(NAMED_MONTH_REGEX);
     if (nmMatch) {
       const prefix = nmMatch[1] || '';
       const dayRaw = nmMatch[2] || nmMatch[5];
@@ -482,13 +477,9 @@ export function extractTaskAttributes(rawText) {
     }
   }
 
-  // E) Numeric dates: DD.MM.YYYY, DD/MM/YYYY, DD.MM, DD/MM (with optional birth year nearby, e.g. "Мама 1957 21.08")
+  // E) Numeric dates: DD.MM.YYYY, DD/MM/YYYY, DD.MM, DD/MM
   if (!hasExplicitDate) {
-    const numDateRegex = new RegExp(
-      `(?:(?:${DUE_HEADER_PATTERN})\\s*[:：]?\\s*)?\\(?\\b(\\d{1,2})[\\.\\/-](\\d{1,2})(?:[\\.\\/-](\\d{2,4}))?\\b\\)?`,
-      'i'
-    );
-    const ndMatch = text.match(numDateRegex);
+    const ndMatch = text.match(NUM_DATE_REGEX);
     if (ndMatch) {
       let p1 = parseInt(ndMatch[1], 10);
       let p2 = parseInt(ndMatch[2], 10);
@@ -534,9 +525,8 @@ export function extractTaskAttributes(rawText) {
   }
 
   // Clean title: remove empty brackets, parenthesis, leading/trailing punctuation and lingering Due/Date labels
-  const dueCleanupRegex = new RegExp(`(?:^|[\\s,;\\(\\[])${DUE_HEADER_PATTERN}\\s*[:：](?=\\s|$)`, 'gi');
   let cleanTitle = text
-    .replace(dueCleanupRegex, ' ')
+    .replace(DUE_CLEANUP_REGEX, ' ')
     .replace(/\b(?:due|date|deadline)\s*:?/gi, '')
     .replace(/\(\s*\)/g, '')
     .replace(/\[\s*\]/g, '')
@@ -556,6 +546,13 @@ export function extractTaskAttributes(rawText) {
   };
 }
 
+const TASK_HEADER_REGEX = new RegExp(`^${TASK_HEADER_PATTERN}\\s*[:：]\\s*([^\\n]+)`, 'i');
+const SUBTASKS_SPLIT_REGEX = new RegExp(`\\n\\s*${SUBTASKS_HEADER_PATTERN}\\s*[:：]\\s*\\n?`, 'i');
+const NOTES_SPLIT_REGEX = new RegExp(`\\n\\s*${NOTES_HEADER_PATTERN}\\s*[:：]\\s*\\n?`, 'i');
+const TASKS_HEADER_STRIP_REGEX = new RegExp(`^(?:[•*\\-]\\s*)?${TASKS_LIST_HEADER_PATTERN}\\s*[:：]\\s*\\n+`, 'i');
+const REPEATING_TASK_HEADER_REGEX = new RegExp(`(?:^|\\n)\\s*${TASK_HEADER_PATTERN}\\s*[:：]\\s*`, 'gi');
+const REPEATING_TASK_SPLIT_REGEX = new RegExp(`(?=(?:^|\\n)\\s*${TASK_HEADER_PATTERN}\\s*[:：]\\s*)`, 'i');
+
 /**
  * Parses a single block of text into a structured task object.
  */
@@ -565,8 +562,7 @@ export function parseSingleTaskBlock(blockText, options = {}) {
 
   // 1. Explicit Task / Title header in any of the 10 languages
   let explicitTaskName = '';
-  const taskHeaderRegex = new RegExp(`^${TASK_HEADER_PATTERN}\\s*[:：]\\s*([^\\n]+)`, 'i');
-  const taskHeaderMatch = textToParse.match(taskHeaderRegex);
+  const taskHeaderMatch = textToParse.match(TASK_HEADER_REGEX);
   if (taskHeaderMatch) {
     explicitTaskName = taskHeaderMatch[1].trim();
     textToParse = textToParse.replace(taskHeaderMatch[0], '').trim();
@@ -577,15 +573,13 @@ export function parseSingleTaskBlock(blockText, options = {}) {
   let subtasksSection = '';
   let subtasks = [];
 
-  const subtasksSplitRegex = new RegExp(`\\n\\s*${SUBTASKS_HEADER_PATTERN}\\s*[:：]\\s*\\n?`, 'i');
-  const subtasksSplit = textToParse.split(subtasksSplitRegex);
+  const subtasksSplit = textToParse.split(SUBTASKS_SPLIT_REGEX);
   if (subtasksSplit.length > 1) {
     textToParse = subtasksSplit[0];
     subtasksSection = subtasksSplit.slice(1).join('\n');
   }
 
-  const notesSplitRegex = new RegExp(`\\n\\s*${NOTES_HEADER_PATTERN}\\s*[:：]\\s*\\n?`, 'i');
-  const notesSplit = textToParse.split(notesSplitRegex);
+  const notesSplit = textToParse.split(NOTES_SPLIT_REGEX);
   if (notesSplit.length > 1) {
     textToParse = notesSplit[0];
     notesSection = notesSplit.slice(1).join('\n');
@@ -738,8 +732,7 @@ export function parseSharedTasks(text, options = {}) {
   }
 
   // Strip optional leading "Tasks:" / "• Tasks:" / "• Задачи:" header line
-  const tasksHeaderStripRegex = new RegExp(`^(?:[•*\\-]\\s*)?${TASKS_LIST_HEADER_PATTERN}\\s*[:：]\\s*\\n+`, 'i');
-  let cleanText = trimmed.replace(tasksHeaderStripRegex, '');
+  let cleanText = trimmed.replace(TASKS_HEADER_STRIP_REGEX, '');
 
   // 2. Multi-task blocks separated by divider line (---, ===, ___, ***)
   const dividerRegex = /\n\s*(?:-{3,}|={3,}|_{3,}|\*{3,})\s*\n/;
@@ -758,11 +751,9 @@ export function parseSharedTasks(text, options = {}) {
   }
 
   // 3. Repeating "Task: ..." / "Задача: ..." / "Tarea: ..." headers across all 10 languages
-  const repeatingTaskHeaderRegex = new RegExp(`(?:^|\\n)\\s*${TASK_HEADER_PATTERN}\\s*[:：]\\s*`, 'gi');
-  const repeatingTaskSplitRegex = new RegExp(`(?=(?:^|\\n)\\s*${TASK_HEADER_PATTERN}\\s*[:：]\\s*)`, 'i');
-  const taskHeaderMatches = cleanText.match(repeatingTaskHeaderRegex);
+  const taskHeaderMatches = cleanText.match(REPEATING_TASK_HEADER_REGEX);
   if (taskHeaderMatches && taskHeaderMatches.length > 1) {
-    const rawBlocks = cleanText.split(repeatingTaskSplitRegex).map((b) => b.trim()).filter(Boolean);
+    const rawBlocks = cleanText.split(REPEATING_TASK_SPLIT_REGEX).map((b) => b.trim()).filter(Boolean);
     if (rawBlocks.length > 1) {
       return rawBlocks.map((block, idx) =>
         parseSingleTaskBlock(block, {
