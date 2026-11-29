@@ -310,7 +310,7 @@ object TaskWidgetDataStore {
                 todayKey = todayKey,
                 themeMode = fallbackThemeMode,
                 accentHex = "#6C5CE7",
-                weekStartDay = 0,
+                weekStartDay = TaskTranslations.getDefaultWeekStartDay(savedLang),
                 currencySymbol = "$",
                 activeBoardName = TaskTranslations.t(context, "all_tasks", savedLang),
                 bestHabitStreak = 0,
@@ -324,11 +324,16 @@ object TaskWidgetDataStore {
 
         return try {
             val root = JSONObject(raw)
-            val lang = TaskTranslations.normalizeLangCode(root.optString("language", savedLang))
-            TaskTranslations.setSavedLanguage(context, lang)
+            val jsonLang = root.optString("language", "").takeIf { it.isNotBlank() }
+            val lang = TaskTranslations.normalizeLangCode(savedLang.ifBlank { jsonLang ?: "en" })
+            val defaultWeekStart = TaskTranslations.getDefaultWeekStartDay(lang)
             val themeMode = root.optString("themeMode", fallbackThemeMode)
             val accentHex = root.optString("accentHex", "#6C5CE7")
-            val weekStartDay = root.optInt("weekStartDay", 0)
+            val weekStartDay = if (jsonLang != null && TaskTranslations.normalizeLangCode(jsonLang) == lang && root.has("weekStartDay")) {
+                root.optInt("weekStartDay", defaultWeekStart)
+            } else {
+                defaultWeekStart
+            }
             val currencySymbol = root.optString("currencySymbol", "$")
             val activeBoardName = root.optString("activeBoardName", TaskTranslations.t(context, "all_tasks", lang))
             val bestHabitStreak = root.optInt("bestHabitStreak", 0)
@@ -396,7 +401,7 @@ object TaskWidgetDataStore {
                 todayKey = todayKey,
                 themeMode = fallbackThemeMode,
                 accentHex = "#6C5CE7",
-                weekStartDay = 0,
+                weekStartDay = TaskTranslations.getDefaultWeekStartDay(savedLang),
                 currencySymbol = "$",
                 activeBoardName = TaskTranslations.t(context, "all_tasks", savedLang),
                 bestHabitStreak = 0,
@@ -462,7 +467,7 @@ object TaskWidgetDataStore {
                     rows.add(
                         WidgetListRow.SectionHeader(
                             title = TaskTranslations.t(context, "overdue_upper", lang),
-                            rightSummary = "${overdueList.size} ${TaskTranslations.t(context, "overdue", lang)}",
+                            rightSummary = TaskTranslations.formatCount(context, overdueList.size, "overdue", lang),
                             dotColor = palette.dangerColor,
                             textColor = palette.dangerColor
                         )
@@ -475,7 +480,7 @@ object TaskWidgetDataStore {
                     rows.add(
                         WidgetListRow.SectionHeader(
                             title = "${TaskTranslations.t(context, "today_upper", lang)} • ${formatShortHeaderDate(todayKey, lang)}",
-                            rightSummary = "${todayActive.size} ${TaskTranslations.t(context, "due", lang)}",
+                            rightSummary = TaskTranslations.formatCount(context, todayActive.size, "due", lang),
                             dotColor = palette.accentColor,
                             textColor = palette.textSecondary
                         )
@@ -488,7 +493,7 @@ object TaskWidgetDataStore {
                     rows.add(
                         WidgetListRow.SectionHeader(
                             title = TaskTranslations.t(context, "completed_today_upper", lang),
-                            rightSummary = "${todayDone.size} ${TaskTranslations.t(context, "done", lang)}",
+                            rightSummary = TaskTranslations.formatCount(context, todayDone.size, "done", lang),
                             dotColor = palette.successColor,
                             textColor = palette.textMuted
                         )
@@ -507,19 +512,19 @@ object TaskWidgetDataStore {
                     val bName = key.substringAfter("::").ifBlank { TaskTranslations.t(context, "list_default", lang) }
                     val sorted = groupItems.sortedWith(comparator)
                     val activeCount = sorted.count { !it.completed }
-                    val leftWord = TaskTranslations.t(context, "left", lang)
+                    val leftFormatted = TaskTranslations.formatCount(context, activeCount, "left", lang)
 
                     val rightSummary = when (bType) {
                         "grocery", "shopping", "expenses" -> {
                             val sum = sorted.filter { !it.completed }.sumOf { it.priceTotal }
                             if (sum > 0.0) {
-                                String.format(Locale.US, "%s%.2f • %d %s", snapshot.currencySymbol, sum, activeCount, leftWord)
+                                String.format(Locale.US, "%s%.2f • %s", snapshot.currencySymbol, sum, leftFormatted)
                             } else {
-                                "$activeCount $leftWord"
+                                leftFormatted
                             }
                         }
                         "packing" -> "${sorted.count { it.completed }}/${sorted.size} ${TaskTranslations.t(context, "packed", lang)}"
-                        else -> "$activeCount ${TaskTranslations.t(context, "items", lang)}"
+                        else -> TaskTranslations.formatItemsCount(context, activeCount, lang)
                     }
 
                     val dotColor = when (bType) {
@@ -568,7 +573,7 @@ object TaskWidgetDataStore {
                     rows.add(
                         WidgetListRow.SectionHeader(
                             title = TaskTranslations.t(context, "overdue_upper", lang),
-                            rightSummary = "${overdueList.size} ${TaskTranslations.t(context, "overdue", lang)}",
+                            rightSummary = TaskTranslations.formatCount(context, overdueList.size, "overdue", lang),
                             dotColor = palette.dangerColor,
                             textColor = palette.dangerColor
                         )
@@ -582,7 +587,7 @@ object TaskWidgetDataStore {
                     rows.add(
                         WidgetListRow.SectionHeader(
                             title = "${TaskTranslations.t(context, "today_upper", lang)} • ${formatShortHeaderDate(todayKey, lang)}",
-                            rightSummary = if (activeToday > 0) "$activeToday ${TaskTranslations.t(context, "due", lang)}" else TaskTranslations.t(context, "all_done", lang),
+                            rightSummary = if (activeToday > 0) TaskTranslations.formatCount(context, activeToday, "due", lang) else TaskTranslations.t(context, "all_done", lang),
                             dotColor = palette.accentColor,
                             textColor = palette.textSecondary
                         )
@@ -596,7 +601,7 @@ object TaskWidgetDataStore {
                     rows.add(
                         WidgetListRow.SectionHeader(
                             title = "${TaskTranslations.t(context, "tomorrow_upper", lang)} • ${formatShortHeaderDate(tomorrowKey, lang)}",
-                            rightSummary = if (activeTomorrow > 0) "$activeTomorrow ${TaskTranslations.t(context, "scheduled", lang)}" else TaskTranslations.t(context, "all_done", lang),
+                            rightSummary = if (activeTomorrow > 0) TaskTranslations.formatCount(context, activeTomorrow, "scheduled", lang) else TaskTranslations.t(context, "all_done", lang),
                             dotColor = palette.infoColor,
                             textColor = palette.textSecondary
                         )
@@ -1054,12 +1059,7 @@ object TaskWidgetDataStore {
 
         val displayYear = cal.get(Calendar.YEAR)
         val displayMonth = cal.get(Calendar.MONTH) // 0..11
-        val locale = TaskTranslations.getLocale(snapshot.language)
-        val monthFmt = SimpleDateFormat("MMMM yyyy", locale)
-        val rawMonthTitle = monthFmt.format(cal.time)
-        val monthTitle = rawMonthTitle.replaceFirstChar {
-            if (it.isLowerCase()) it.titlecase(locale) else it.toString()
-        }
+        val monthTitle = TaskTranslations.formatMonthYear(displayYear, displayMonth, snapshot.language)
         val monthPrefix = SimpleDateFormat("yyyy-MM", Locale.US).format(cal.time)
 
         val weekStart = if (snapshot.weekStartDay == 1) Calendar.MONDAY else Calendar.SUNDAY
@@ -1081,8 +1081,12 @@ object TaskWidgetDataStore {
             gridCal.add(Calendar.DAY_OF_MONTH, 1)
         }
 
-        val tasksByDate = snapshot.tasks.groupBy { it.dateKey }
-        val monthTaskCount = snapshot.tasks.count { !it.completed && it.dateKey.startsWith(monthPrefix) }
+        // Exclude undated Quick List (simple_list / quick_list) items from Calendar dots & counts, matching CalendarScreen.js
+        val calendarTasks = snapshot.tasks.filter {
+            it.dateKey.isNotEmpty() && it.boardType != "simple_list" && it.boardType != "quick_list"
+        }
+        val tasksByDate = calendarTasks.groupBy { it.dateKey }
+        val monthTaskCount = calendarTasks.count { !it.completed && it.dateKey.startsWith(monthPrefix) }
 
         val width = canvasWidth.coerceIn(480, 1200)
         val height = canvasHeight.coerceIn(460, 1200)
@@ -1098,7 +1102,7 @@ object TaskWidgetDataStore {
 
         val dowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = palette.textMuted
-            textSize = (cellMinSide * 0.25f).coerceIn(18f, 24f)
+            textSize = (cellMinSide * 0.21f).coerceIn(15f, 21f)
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }

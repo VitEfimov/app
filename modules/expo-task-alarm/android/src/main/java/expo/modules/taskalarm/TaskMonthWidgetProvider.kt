@@ -102,7 +102,7 @@ class TaskMonthWidgetProvider : AppWidgetProvider() {
             views.setTextColor(R.id.widget_month_header_title, palette.textPrimary)
 
             val subtitleParts = ArrayList<String>()
-            subtitleParts.add("${gridRender.monthTaskCount} ${TaskTranslations.t(context, "tasks_in_month", lang)}")
+            subtitleParts.add(TaskTranslations.formatTasksInMonth(context, gridRender.monthTaskCount, lang))
             if (snapshot.bestHabitStreak > 0) {
                 subtitleParts.add("🔥 ${snapshot.bestHabitStreak}${TaskTranslations.t(context, "day_short", lang)} ${TaskTranslations.t(context, "streak", lang)}")
             }
@@ -167,10 +167,19 @@ class TaskMonthWidgetProvider : AppWidgetProvider() {
                 )
             }
 
-            // Populate Bottom Selected-Day Mini Agenda Drawer
+            // Populate Bottom Selected-Day Mini Agenda Drawer (excluding Quick List boards, matching CalendarScreen.js)
+            val priorityRank = mapOf("high" to 0, "urgent" to 0, "medium" to 1, "low" to 2, "none" to 3)
             val dayTasks = snapshot.tasks
-                .filter { it.dateKey == selectedDateKey }
-                .sortedWith(compareBy<WidgetTaskItem> { it.completed }.thenBy { it.sortTimeMinutes })
+                .filter {
+                    it.dateKey == selectedDateKey &&
+                        it.boardType != "simple_list" &&
+                        it.boardType != "quick_list"
+                }
+                .sortedWith(
+                    compareBy<WidgetTaskItem> { it.completed }
+                        .thenBy { it.sortTimeMinutes }
+                        .thenBy { priorityRank[it.priority.lowercase(java.util.Locale.US)] ?: 3 }
+                )
 
             val dayLabelPrefix = if (selectedDateKey == snapshot.todayKey) {
                 "${TaskTranslations.t(context, "today_upper", lang)} • ${TaskWidgetDataStore.formatShortHeaderDate(selectedDateKey, lang)}"
@@ -180,7 +189,7 @@ class TaskMonthWidgetProvider : AppWidgetProvider() {
             val dueOnDay = dayTasks.count { !it.completed }
             views.setTextViewText(
                 R.id.widget_month_selected_title,
-                "$dayLabelPrefix • ${if (dueOnDay > 0) "$dueOnDay ${TaskTranslations.t(context, "due", lang)}" else "${dayTasks.size} ${TaskTranslations.t(context, "tasks_count", lang)}"}"
+                "$dayLabelPrefix • ${if (dueOnDay > 0) TaskTranslations.formatCount(context, dueOnDay, "due", lang) else TaskTranslations.formatTasksCount(context, dayTasks.size, lang)}"
             )
             views.setTextColor(R.id.widget_month_selected_title, palette.accentColor)
             views.setTextViewText(R.id.widget_month_open_day_btn, TaskTranslations.t(context, "open_day", lang))

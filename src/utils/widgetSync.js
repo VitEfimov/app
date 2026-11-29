@@ -12,6 +12,23 @@ import {
 } from '../../modules/expo-task-alarm';
 import { CURRENCIES, resolveCurrencyCode, extractTaskAmountFromTitle } from './currencyHelper';
 import { computeHabitStats } from './habitHelper';
+import { getBoardColor } from './boardColors';
+
+export const WIDGET_MONDAY_FIRST_LANGUAGES = [
+  'ru', 'de', 'fr', 'es', 'it', 'zh', 'uk', 'be', 'pl', 'pt', 'nl', 'sv', 'no', 'da', 'fi', 'cs', 'tr',
+];
+
+export function resolveWidgetWeekStartDay(langCode, themeState = {}) {
+  if (themeState && (themeState.weekStartDay === 0 || themeState.weekStartDay === 1)) {
+    return themeState.weekStartDay;
+  }
+  const explicitFirst = String(themeState?.firstDayOfWeek || '').trim().toLowerCase();
+  if (explicitFirst === 'monday') return 1;
+  if (explicitFirst === 'sunday') return 0;
+
+  const base = String(langCode || 'en').trim().toLowerCase().split(/[-_]/)[0] || 'en';
+  return WIDGET_MONDAY_FIRST_LANGUAGES.includes(base) ? 1 : 0;
+}
 
 const WIDGET_META_TRANSLATIONS = {
   en: {
@@ -231,20 +248,116 @@ export function resolveWidgetLanguage(explicitLang = null) {
   return WIDGET_META_TRANSLATIONS[base] ? base : 'en';
 }
 
+export function getRussianPluralForm(count, one, few, many) {
+  const n = Math.abs(Math.trunc(Number(count) || 0));
+  const mod100 = n % 100;
+  const mod10 = n % 10;
+  if (mod100 >= 11 && mod100 <= 14) return many;
+  if (mod10 === 1) return one;
+  if (mod10 >= 2 && mod10 <= 4) return few;
+  return many;
+}
+
+/**
+ * CLDR-compliant plural category resolver for all 10 supported app languages:
+ * - 'ru': 'one' (1, 21, 101...), 'few' (2..4, 22..24, 102..104...), 'many' (0, 5..20, 25..30, 100, 105...)
+ * - 'fr', 'hi': 'one' for 0 and 1; 'other' for >= 2
+ * - 'en', 'es', 'de', 'it': 'one' for 1; 'other' for != 1
+ * - 'zh', 'ja', 'ko': 'other' (invariable nouns with measure words/counters)
+ */
+export function resolvePluralCategory(langCode, count) {
+  const lang = resolveWidgetLanguage(langCode);
+  const n = Math.abs(Math.trunc(Number(count) || 0));
+  if (lang === 'ru') {
+    const mod100 = n % 100;
+    const mod10 = n % 10;
+    if (mod100 >= 11 && mod100 <= 14) return 'many';
+    if (mod10 === 1) return 'one';
+    if (mod10 >= 2 && mod10 <= 4) return 'few';
+    return 'many';
+  }
+  if (lang === 'fr' || lang === 'hi') {
+    return n === 0 || n === 1 ? 'one' : 'other';
+  }
+  if (lang === 'en' || lang === 'es' || lang === 'de' || lang === 'it') {
+    return n === 1 ? 'one' : 'other';
+  }
+  return 'other';
+}
+
+export function formatTasksCountLabel(count, langCode = null, t = null) {
+  const n = Math.abs(Math.trunc(Number(count) || 0));
+  const lang = resolveWidgetLanguage(langCode);
+  const cat = resolvePluralCategory(lang, n);
+  if (lang === 'ru') {
+    return `${count} ${getRussianPluralForm(n, 'задача', 'задачи', 'задач')}`;
+  }
+  if (lang === 'es') return `${count} ${cat === 'one' ? 'tarea' : 'tareas'}`;
+  if (lang === 'de') return `${count} ${cat === 'one' ? 'Aufgabe' : 'Aufgaben'}`;
+  if (lang === 'fr') return `${count} ${cat === 'one' ? 'tâche' : 'tâches'}`;
+  if (lang === 'it') return `${count} attività`;
+  if (lang === 'zh') return `${count} 项任务`;
+  if (lang === 'ja') return `${count} 件のタスク`;
+  if (lang === 'ko') return `${count}개 할 일`;
+  if (lang === 'hi') return `${count} कार्य`;
+  if (typeof t === 'function') {
+    return cat === 'one' ? `${count} ${t('task') || 'task'}` : `${count} ${t('tasks') || 'tasks'}`;
+  }
+  return `${count} ${cat === 'one' ? 'task' : 'tasks'}`;
+}
+
+export function formatTasksInMonthLabel(count, langCode = null) {
+  const n = Math.abs(Math.trunc(Number(count) || 0));
+  const lang = resolveWidgetLanguage(langCode);
+  const cat = resolvePluralCategory(lang, n);
+  if (lang === 'ru') {
+    return `${count} ${getRussianPluralForm(n, 'задача', 'задачи', 'задач')} в месяце`;
+  }
+  if (lang === 'es') return `${count} ${cat === 'one' ? 'tarea' : 'tareas'} en el mes`;
+  if (lang === 'de') return `${count} ${cat === 'one' ? 'Aufgabe' : 'Aufgaben'} im Monat`;
+  if (lang === 'fr') return `${count} ${cat === 'one' ? 'tâche' : 'tâches'} ce mois`;
+  if (lang === 'it') return `${count} attività nel mese`;
+  if (lang === 'zh') return `${count} 项本月任务`;
+  if (lang === 'ja') return `${count} 件の月間タスク`;
+  if (lang === 'ko') return `${count}개 월간 할 일`;
+  if (lang === 'hi') return `${count} महीने में कार्य`;
+  return `${count} ${cat === 'one' ? 'task' : 'tasks'} in month`;
+}
+
+export function formatItemsCountLabel(count, langCode = null) {
+  const n = Math.abs(Math.trunc(Number(count) || 0));
+  const lang = resolveWidgetLanguage(langCode);
+  const cat = resolvePluralCategory(lang, n);
+  if (lang === 'ru') {
+    return `${count} ${getRussianPluralForm(n, 'пункт', 'пункта', 'пунктов')}`;
+  }
+  if (lang === 'es') return `${count} ${cat === 'one' ? 'elemento' : 'elementos'}`;
+  if (lang === 'de') return `${count} ${cat === 'one' ? 'Eintrag' : 'Einträge'}`;
+  if (lang === 'fr') return `${count} ${cat === 'one' ? 'élément' : 'éléments'}`;
+  if (lang === 'it') return `${count} ${cat === 'one' ? 'elemento' : 'elementi'}`;
+  if (lang === 'zh') return `${count} 项`;
+  if (lang === 'ja') return `${count} 項目`;
+  if (lang === 'ko') return `${count}개 항목`;
+  if (lang === 'hi') return `${count} आइटम`;
+  return `${count} ${cat === 'one' ? 'item' : 'items'}`;
+}
+
 export function translateWidgetMeta(key, langCode = 'en') {
   const normLang = resolveWidgetLanguage(langCode);
+  if (key !== 'dayShort') {
+    try {
+      const i18nMod = require('../i18n');
+      const i18nInst = i18nMod?.default || i18nMod;
+      if (i18nInst && typeof i18nInst.t === 'function') {
+        const res = i18nInst.t(key, { lng: normLang });
+        if (res && res !== key) return res;
+      }
+    } catch (e) {}
+  }
   const table = WIDGET_META_TRANSLATIONS[normLang] || WIDGET_META_TRANSLATIONS.en;
   if (table && table[key] !== undefined) {
     return table[key];
   }
-  try {
-    const i18nMod = require('../i18n');
-    const i18nInst = i18nMod?.default || i18nMod;
-    if (i18nInst && typeof i18nInst.t === 'function') {
-      const res = i18nInst.t(key, { lng: normLang });
-      if (res) return res;
-    }
-  } catch (e) {}
   return WIDGET_META_TRANSLATIONS.en[key] || key;
 }
 
@@ -324,11 +437,7 @@ export function buildWidgetSnapshotFromState(state = {}, options = {}) {
   const themeMode = themeState.themeMode || 'dark';
   const accentHex = themeState.sourceColor || '#6C5CE7';
   const use24Hour = themeState.timeFormat === '24h';
-  const weekStartDay =
-    themeState.weekStartDay === 1 ||
-    String(themeState.firstDayOfWeek || '').toLowerCase() === 'monday'
-      ? 1
-      : 0;
+  const weekStartDay = resolveWidgetWeekStartDay(language, themeState);
   const rawCurrency = themeState.currency || themeState.currencyCode || 'USD';
   const currencyCode = resolveCurrencyCode({ settingCode: rawCurrency });
   const currencySymbol = CURRENCIES[currencyCode]?.symbol || '$';
@@ -365,25 +474,28 @@ export function buildWidgetSnapshotFromState(state = {}, options = {}) {
     const boardObj = boardMap.get(rawBoardId);
     const rawBoardName = boardObj?.name || (rawBoardId === 'main' || rawBoardId === 'tasks' ? tw('Tasks') : rawBoardId);
     const boardName = rawBoardName === 'Main' ? tw('Main') : rawBoardName;
-    const boardType = String(boardObj?.type || t.boardType || 'standard').toLowerCase();
-    const boardColor = boardObj?.color || accentHex;
+    const boardType = String(boardObj?.type || t.boardType || (t.isQuickListItem ? 'simple_list' : 'standard')).toLowerCase();
+    const boardColor = boardObj
+      ? getBoardColor(boardObj, boards)
+      : (rawBoardId === 'main' || rawBoardId === 'tasks' ? getBoardColor('main', boards) : accentHex);
 
-    const dateKey = extractWidgetTaskDateKey(t, todayKey);
+    const isQuickList = boardType === 'simple_list' || boardType === 'quick_list' || Boolean(t.isQuickListItem);
+    const dateKey = isQuickList ? extractWidgetTaskDateKey(t, '') : extractWidgetTaskDateKey(t, todayKey);
     const completed = Boolean(t.completed);
     const { timeLabel, sortTimeMinutes } = parseTaskTimeForWidget(t.time, use24Hour);
     const priority = String(t.priority || 'none').toLowerCase();
 
     const isListItem =
+      isQuickList ||
       boardType === 'grocery' ||
       boardType === 'shopping' ||
       boardType === 'packing' ||
-      boardType === 'media' ||
-      boardType === 'simple_list';
+      boardType === 'media';
 
-    if (dateKey === todayKey) {
+    if (!isQuickList && dateKey === todayKey) {
       if (completed) completedTodayCount++;
       else dueTodayCount++;
-    } else if (!completed && dateKey < todayKey && !isListItem) {
+    } else if (!completed && dateKey && dateKey < todayKey && !isListItem) {
       overdueCount++;
     }
 
@@ -518,10 +630,10 @@ export function buildWidgetSnapshotFromState(state = {}, options = {}) {
   };
 }
 
-export function syncWidgetsWithStore(state, force = false) {
+export function syncWidgetsWithStore(state, force = false, options = {}) {
   if (Platform.OS !== 'android') return false;
   try {
-    const snapshot = buildWidgetSnapshotFromState(state);
+    const snapshot = buildWidgetSnapshotFromState(state, options);
     if (typeof setSavedAppLanguage === 'function' && snapshot.language) {
       try {
         setSavedAppLanguage(snapshot.language);

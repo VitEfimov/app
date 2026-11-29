@@ -77,11 +77,11 @@ class TaskScheduleWidgetProvider : AppWidgetProvider() {
             views.setTextColor(R.id.widget_schedule_title, palette.textPrimary)
 
             val summaryParts = ArrayList<String>()
-            summaryParts.add("${snapshot.dueTodayCount} ${TaskTranslations.t(context, "due_today", lang)}")
+            summaryParts.add(TaskTranslations.formatCount(context, snapshot.dueTodayCount, "due_today", lang))
             if (snapshot.overdueCount > 0) {
-                summaryParts.add("${snapshot.overdueCount} ${TaskTranslations.t(context, "overdue", lang)}")
+                summaryParts.add(TaskTranslations.formatCount(context, snapshot.overdueCount, "overdue", lang))
             } else if (snapshot.completedTodayCount > 0) {
-                summaryParts.add("${snapshot.completedTodayCount} ${TaskTranslations.t(context, "done", lang)}")
+                summaryParts.add(TaskTranslations.formatCount(context, snapshot.completedTodayCount, "done", lang))
             }
             if (snapshot.bestHabitStreak > 0) {
                 summaryParts.add("🔥 ${snapshot.bestHabitStreak}${TaskTranslations.t(context, "day_short", lang)}")

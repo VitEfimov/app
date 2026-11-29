@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_schedule_label">TaskCalendar • Расписание и списки</string>
+    <string name="widget_schedule_desc">Расписание в стиле Google Календаря с быстрым выполнением задач, списками (Покупки, Счета, Привычки) и сериями привычек.</string>
+    <string name="widget_month_label">TaskCalendar • Месяц и день</string>
+    <string name="widget_month_desc">Интерактивный календарь на месяц с индикаторами приоритета, просмотром задач дня и выполнением в одно касание.</string>
+    <string name="widget_compact_label">TaskCalendar • Далее и фокус</string>
+    <string name="widget_compact_desc">Компактная панель прогресса за день со следующей задачей, серией привычек и быстрым добавлением.</string>
+</resources>

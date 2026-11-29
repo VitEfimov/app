@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_schedule_label">TaskCalendar • 日程与清单</string>
+    <string name="widget_schedule_desc">Google 日历风格日程，支持直接勾选任务、专项清单（购物、账单、习惯）与连续打卡天数。</string>
+    <string name="widget_month_label">TaskCalendar • 月视图与日预览</string>
+    <string name="widget_month_desc">交互式月历网格，带优先级圆点、每日任务预览和一键完成任务。</string>
+    <string name="widget_compact_label">TaskCalendar • 接下来与专注</string>
+    <string name="widget_compact_desc">紧凑型每日进度条，显示下一项待办任务、习惯连续天数和快速添加。</string>
+</resources>

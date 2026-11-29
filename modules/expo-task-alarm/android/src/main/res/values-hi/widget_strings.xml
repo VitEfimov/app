@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_schedule_label">TaskCalendar • अनुसूची और सूचियाँ</string>
+    <string name="widget_schedule_desc">Google कैलेंडर शैली एजेंडा, सीधे कार्य पूर्ण करने, विशेष सूचियों (किराना, बिल, आदतें) और स्ट्रीक के साथ।</string>
+    <string name="widget_month_label">TaskCalendar • माह और दिन दृश्य</string>
+    <string name="widget_month_desc">प्राथमिकता बिंदुओं, दिन पूर्वावलोकन और एक-टैप कार्य पूर्णता के साथ इंटरैक्टिव मासिक कैलेंडर।</string>
+    <string name="widget_compact_label">TaskCalendar • अगला कार्य और फ़ोकस</string>
+    <string name="widget_compact_desc">आपके अगले कार्य, आदत स्ट्रीक और त्वरित जोड़ को दिखाने वाली कॉम्पैक्ट दैनिक प्रगति पट्टी।</string>
+</resources>

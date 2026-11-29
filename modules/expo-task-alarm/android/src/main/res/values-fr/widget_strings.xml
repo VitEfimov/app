@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_schedule_label">TaskCalendar • Planning et listes</string>
+    <string name="widget_schedule_desc">Agenda style Google Agenda avec validation directe, listes spécialisées (Courses, Factures, Habitudes) et séries.</string>
+    <string name="widget_month_label">TaskCalendar • Vue mois et jour</string>
+    <string name="widget_month_desc">Calendrier mensuel interactif avec points de priorité, aperçu du jour et validation en un geste.</string>
+    <string name="widget_compact_label">TaskCalendar • À suivre et focus</string>
+    <string name="widget_compact_desc">Barre compacte de progression quotidienne affichant la prochaine tâche, la série et l’ajout rapide.</string>
+</resources>

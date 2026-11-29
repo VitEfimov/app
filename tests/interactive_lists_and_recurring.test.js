@@ -774,14 +774,14 @@ describe('Localization Parity Across All 10 Supported Languages', () => {
     }
 
     const enCount = Object.keys(loaded['en']).length;
-    assert.strictEqual(enCount, 991, `English locale must contain 991 keys, got ${enCount}`);
+    assert.strictEqual(enCount, 1011, `English locale must contain 1011 keys, got ${enCount}`);
 
     for (const lang of languages) {
       const count = Object.keys(loaded[lang]).length;
       assert.strictEqual(
         count,
-        991,
-        `Language ${lang} has ${count} keys, expected 991 (matching EN)`
+        1011,
+        `Language ${lang} has ${count} keys, expected 1011 (matching EN)`
       );
     }
   });
@@ -3492,15 +3492,17 @@ describe('Modern Performance Architecture: MMKV JSI & Fast Storage Engine', () =
       assert.match(habitWidgetItem.badgeText, /🔥\s*1d/, 'Widget habit item badge must display current streak');
 
       // 18. Multi-language Translations on Widgets, Notifications, and Alarms (all 10 languages: en, ru, es, zh, ja, fr, de, it, hi, ko)
+      // Also verifies Calendar Widget parity with CalendarScreen: automatic Monday weekStartDay=1 for ru/de/fr/es/it/zh (even when themeReducer.weekStartDay is not set!), Quick List exclusion from calendar dates, and board palette colors.
       const ruSnapshot = widgetSyncMod.buildWidgetSnapshotFromState(
         {
-          themeReducer: { themeMode: 'dark', sourceColor: '#6C5CE7', currency: 'USD', timeFormat: '24h', weekStartDay: 1 },
+          themeReducer: { themeMode: 'dark', sourceColor: '#6C5CE7', currency: 'USD', timeFormat: '24h' },
           userReducer: {
             activeBoardId: 'main',
             boards: [
               { id: 'main', name: 'Main', type: 'standard' },
               { id: 'g1', name: 'Покупки', type: 'grocery' },
               { id: 'h1', name: 'Привычки', type: 'habits' },
+              { id: 'ql1', name: 'Быстрый список', type: 'simple_list' },
             ],
           },
           taskReducer: {
@@ -3508,12 +3510,29 @@ describe('Modern Performance Architecture: MMKV JSI & Fast Storage Engine', () =
               { id: 't1', boardId: 'main', taskname: 'Позвонить врачу', completionDate: todayStr, priority: 'high', isAlarm: true, completed: false, subtasks: [{ completed: true }, { completed: false }] },
               { id: 't2', boardId: 'g1', taskname: 'Молоко', completionDate: todayStr, itemQuantity: 2, itemPrice: 2.5, completed: false },
               { id: 't3', boardId: 'h1', taskname: 'Зарядка', completionDate: todayStr, time: '07:00', habitCompletedDates: [todayStr], completed: true },
+              { id: 't4', boardId: 'ql1', taskname: 'Купить батарейки', completionDate: null, dateString: null, isQuickListItem: true, completed: false },
             ],
           },
         },
         { language: 'ru' }
       );
       assert.strictEqual(ruSnapshot.language, 'ru', 'Russian widget snapshot must set language="ru"');
+      assert.strictEqual(ruSnapshot.weekStartDay, 1, 'Russian widget snapshot must automatically start week on Monday (1) matching CalendarScreen');
+      assert.strictEqual(widgetSyncMod.resolveWidgetWeekStartDay('en', {}), 0, 'English must default weekStartDay to Sunday (0)');
+      assert.strictEqual(widgetSyncMod.resolveWidgetWeekStartDay('ru', {}), 1, 'Russian must default weekStartDay to Monday (1)');
+      assert.strictEqual(widgetSyncMod.resolveWidgetWeekStartDay('de', {}), 1, 'German must default weekStartDay to Monday (1)');
+      assert.strictEqual(widgetSyncMod.resolveWidgetWeekStartDay('fr', {}), 1, 'French must default weekStartDay to Monday (1)');
+      assert.strictEqual(widgetSyncMod.resolveWidgetWeekStartDay('es', {}), 1, 'Spanish must default weekStartDay to Monday (1)');
+      assert.strictEqual(widgetSyncMod.resolveWidgetWeekStartDay('it', {}), 1, 'Italian must default weekStartDay to Monday (1)');
+      assert.strictEqual(widgetSyncMod.resolveWidgetWeekStartDay('zh', {}), 1, 'Chinese must default weekStartDay to Monday (1)');
+      assert.strictEqual(widgetSyncMod.resolveWidgetWeekStartDay('ja', {}), 0, 'Japanese must default weekStartDay to Sunday (0)');
+      assert.strictEqual(widgetSyncMod.resolveWidgetWeekStartDay('ko', {}), 0, 'Korean must default weekStartDay to Sunday (0)');
+      assert.strictEqual(widgetSyncMod.resolveWidgetWeekStartDay('hi', {}), 0, 'Hindi must default weekStartDay to Sunday (0)');
+
+      const quickListWidgetItem = ruSnapshot.tasks.find((item) => item.id === 't4');
+      assert.strictEqual(quickListWidgetItem.dateKey, '', 'Undated Quick List items must not be assigned today dateKey on Calendar widget');
+      assert.strictEqual(ruSnapshot.dueTodayCount, 2, 'Quick List items must not inflate dueTodayCount on Calendar/Schedule widgets');
+
       assert.strictEqual(ruSnapshot.activeBoardName, 'Главная', 'Main board name must translate to Главная in Russian widget snapshot');
       const ruStdItem = ruSnapshot.tasks.find((item) => item.id === 't1');
       assert.strictEqual(ruStdItem.badgeText, 'ВЫСОКИЙ', 'High priority badge must translate to ВЫСОКИЙ in Russian');
@@ -3533,6 +3552,8 @@ describe('Modern Performance Architecture: MMKV JSI & Fast Storage Engine', () =
         assert.match(translationsKt, new RegExp(`"${langCode}"\\s*to\\s*`), `TaskTranslations.kt must define dictionary for ${langCode}`);
       }
       assert.match(translationsKt, /fun getWeekdayLabels/, 'TaskTranslations.kt must localize weekday header labels');
+      assert.match(translationsKt, /fun getDefaultWeekStartDay/, 'TaskTranslations.kt must resolve Monday vs Sunday weekStartDay by language');
+      assert.match(translationsKt, /fun formatMonthYear/, 'TaskTranslations.kt must format standalone nominative month names');
 
       const alarmReceiverKt = fs.readFileSync(
         path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/TaskAlarmReceiver.kt'),
@@ -3551,6 +3572,188 @@ describe('Modern Performance Architecture: MMKV JSI & Fast Storage Engine', () =
 
       assert.match(notifSrc, /export function translateReminderOffsetLabel/, 'notifications.js must export translateReminderOffsetLabel');
       assert.match(notifSrc, /export async function configureNotificationCategoriesAsync/, 'notifications.js must export configureNotificationCategoriesAsync');
+
+      // 19. 10-Language Task Share Parser (en, ru, es, de, fr, it, zh, ja, ko, hi) & Android Localized widget_strings.xml
+      const parserMod = loadTranspiledModule(path.resolve('src/utils/taskShareParser.js'));
+      const tomorrowExpected = dayjs().add(1, 'day').format('YYYY-MM-DD');
+
+      // English
+      const enAttrs = parserMod.extractTaskAttributes('Prepare presentation Oct 28, 2026 at 2:30pm [High] Reminder: 09:00 Notes: Bring slides');
+      assert.strictEqual(enAttrs.cleanTitle, 'Prepare presentation');
+      assert.strictEqual(enAttrs.completionDate, '2026-10-28');
+      assert.strictEqual(enAttrs.taskTime, '14:30');
+      assert.strictEqual(enAttrs.priority, 'high');
+      assert.strictEqual(enAttrs.reminder, '09:00');
+      assert.strictEqual(enAttrs.notes, 'Bring slides');
+
+      // Russian (genitive month + relative date + priority + notes)
+      const ruAttrs = parserMod.extractTaskAttributes('Купить подарок 21 августа 2026 в 15:30 Приоритет: Высокий Напоминание: 09:00 Примечания: Торт и цветы');
+      assert.strictEqual(ruAttrs.cleanTitle, 'Купить подарок');
+      assert.strictEqual(ruAttrs.completionDate, '2026-08-21');
+      assert.strictEqual(ruAttrs.taskTime, '15:30');
+      assert.strictEqual(ruAttrs.priority, 'high');
+      assert.strictEqual(ruAttrs.reminder, '09:00');
+      assert.strictEqual(ruAttrs.notes, 'Торт и цветы');
+
+      // Spanish
+      const esAttrs = parserMod.extractTaskAttributes('Llamar al cliente 28 de octubre de 2026 a las 16:00 Prioridad: Alta Notas: Revisar contrato');
+      assert.strictEqual(esAttrs.cleanTitle, 'Llamar al cliente');
+      assert.strictEqual(esAttrs.completionDate, '2026-10-28');
+      assert.strictEqual(esAttrs.taskTime, '16:00');
+      assert.strictEqual(esAttrs.priority, 'high');
+      assert.strictEqual(esAttrs.notes, 'Revisar contrato');
+
+      // German
+      const deAttrs = parserMod.extractTaskAttributes('Steuererklärung abgeben 15. März 2026 um 14:30 Uhr Priorität: Hoch Notizen: Belege prüfen');
+      assert.strictEqual(deAttrs.cleanTitle, 'Steuererklärung abgeben');
+      assert.strictEqual(deAttrs.completionDate, '2026-03-15');
+      assert.strictEqual(deAttrs.taskTime, '14:30');
+      assert.strictEqual(deAttrs.priority, 'high');
+      assert.strictEqual(deAttrs.notes, 'Belege prüfen');
+
+      // French
+      const frAttrs = parserMod.extractTaskAttributes('Réunion produit 28 décembre 2026 à 11h30 Priorité: Haute Remarques: Salle B');
+      assert.strictEqual(frAttrs.cleanTitle, 'Réunion produit');
+      assert.strictEqual(frAttrs.completionDate, '2026-12-28');
+      assert.strictEqual(frAttrs.taskTime, '11:30');
+      assert.strictEqual(frAttrs.priority, 'high');
+      assert.strictEqual(frAttrs.notes, 'Salle B');
+
+      // Italian
+      const itAttrs = parserMod.extractTaskAttributes('Prenotare volo 12 ottobre 2026 alle 18:15 Priorità: Media Note: Finestrino');
+      assert.strictEqual(itAttrs.cleanTitle, 'Prenotare volo');
+      assert.strictEqual(itAttrs.completionDate, '2026-10-12');
+      assert.strictEqual(itAttrs.taskTime, '18:15');
+      assert.strictEqual(itAttrs.priority, 'medium');
+      assert.strictEqual(itAttrs.notes, 'Finestrino');
+
+      // Chinese
+      const zhAttrs = parserMod.extractTaskAttributes('提交项目报告 2026年11月28日 下午 2:30 优先级: 高 备注: 发送给团队');
+      assert.strictEqual(zhAttrs.cleanTitle, '提交项目报告');
+      assert.strictEqual(zhAttrs.completionDate, '2026-11-28');
+      assert.strictEqual(zhAttrs.taskTime, '14:30');
+      assert.strictEqual(zhAttrs.priority, 'high');
+      assert.strictEqual(zhAttrs.notes, '发送给团队');
+
+      // Japanese
+      const jaAttrs = parserMod.extractTaskAttributes('デザインレビュー 2026年11月28日 午後 3:15 優先度: 高 メモ: プロトタイプ確認');
+      assert.strictEqual(jaAttrs.cleanTitle, 'デザインレビュー');
+      assert.strictEqual(jaAttrs.completionDate, '2026-11-28');
+      assert.strictEqual(jaAttrs.taskTime, '15:15');
+      assert.strictEqual(jaAttrs.priority, 'high');
+      assert.strictEqual(jaAttrs.notes, 'プロトタイプ確認');
+
+      // Korean
+      const koAttrs = parserMod.extractTaskAttributes('주간 회의 준비 2026년 11월 28일 오후 4:00 우선순위: 높음 메모: 발표 자료');
+      assert.strictEqual(koAttrs.cleanTitle, '주간 회의 준비');
+      assert.strictEqual(koAttrs.completionDate, '2026-11-28');
+      assert.strictEqual(koAttrs.taskTime, '16:00');
+      assert.strictEqual(koAttrs.priority, 'high');
+      assert.strictEqual(koAttrs.notes, '발표 자료');
+
+      // Hindi
+      const hiAttrs = parserMod.extractTaskAttributes('डॉक्टर से मिलना 28 नवंबर 2026 10:30 बजे प्राथमिकता: उच्च टिप्पणियाँ: रिपोर्ट साथ लाएं');
+      assert.strictEqual(hiAttrs.cleanTitle, 'डॉक्टर से मिलना');
+      assert.strictEqual(hiAttrs.completionDate, '2026-11-28');
+      assert.strictEqual(hiAttrs.taskTime, '10:30');
+      assert.strictEqual(hiAttrs.priority, 'high');
+      assert.strictEqual(hiAttrs.notes, 'रिपोर्ट साथ लाएं');
+
+      // Relative "tomorrow" across all 10 languages
+      for (const word of ['tomorrow', 'завтра', 'mañana', 'morgen', 'demain', 'domani', '明天', '明日', '내일', 'कल']) {
+        const rel = parserMod.extractTaskAttributes(`Test task ${word}`);
+        assert.strictEqual(rel.completionDate, tomorrowExpected, `Relative word "${word}" must resolve to tomorrow (${tomorrowExpected})`);
+      }
+
+      // Multi-block localized parsing (Russian & Spanish)
+      const multiLocalized = parserMod.parseSharedTasks(
+        'Задача: Проверить отчёт\nСрок: 28 ноября 2026 в 11:00\nПриоритет: Высокий\nПодзадачи:\n- [x] Собрать данные\n- [ ] Отправить\n---\nTarea: Comprar leche\nVencimiento: mañana\nPrioridad: Baja'
+      );
+      assert.strictEqual(multiLocalized.length, 2, 'Must parse multi-block localized shared tasks');
+      assert.strictEqual(multiLocalized[0].taskname, 'Проверить отчёт');
+      assert.strictEqual(multiLocalized[0].priority, 'high');
+      assert.strictEqual(multiLocalized[0].subtasks.length, 2);
+      assert.strictEqual(multiLocalized[1].taskname, 'Comprar leche');
+      assert.strictEqual(multiLocalized[1].priority, 'low');
+
+      for (const xmlLang of ['ru', 'es', 'de', 'fr', 'it', 'zh', 'ja', 'ko', 'hi']) {
+        const xmlPath = path.resolve(`modules/expo-task-alarm/android/src/main/res/values-${xmlLang}/widget_strings.xml`);
+        assert.ok(fs.existsSync(xmlPath), `Localized Android widget_strings.xml must exist for values-${xmlLang}`);
+      }
+
+      // 20. Russian Pluralization Rule (1 задача, 2-3-4 задачи, 5-20 задач, 21 задача, 22-24 задачи, 25 задач, 100 задач, 101 задача, 102 задачи, 105 задач, 111 задач)
+      assert.match(translationsKt, /fun russianPlural\(count: Int, one: String, few: String, many: String\): String/, 'TaskTranslations.kt must define russianPlural');
+      assert.match(translationsKt, /fun formatTasksInMonth\(/, 'TaskTranslations.kt must define formatTasksInMonth');
+      assert.match(translationsKt, /fun formatTasksCount\(/, 'TaskTranslations.kt must define formatTasksCount');
+      assert.match(translationsKt, /fun formatItemsCount\(/, 'TaskTranslations.kt must define formatItemsCount');
+
+      const monthWidgetKt = fs.readFileSync(
+        path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/TaskMonthWidgetProvider.kt'),
+        'utf8'
+      );
+      assert.match(monthWidgetKt, /TaskTranslations\.formatTasksInMonth\(context,\s*gridRender\.monthTaskCount,\s*lang\)/, 'TaskMonthWidgetProvider.kt must use formatTasksInMonth');
+      assert.match(monthWidgetKt, /TaskTranslations\.formatTasksCount\(context,\s*dayTasks\.size,\s*lang\)/, 'TaskMonthWidgetProvider.kt must use formatTasksCount');
+
+      const expectedRuPluralCases = [
+        [0, '0 задач', '0 задач в месяце'],
+        [1, '1 задача', '1 задача в месяце'],
+        [2, '2 задачи', '2 задачи в месяце'],
+        [3, '3 задачи', '3 задачи в месяце'],
+        [4, '4 задачи', '4 задачи в месяце'],
+        [5, '5 задач', '5 задач в месяце'],
+        [6, '6 задач', '6 задач в месяце'],
+        [7, '7 задач', '7 задач в месяце'],
+        [8, '8 задач', '8 задач в месяце'],
+        [9, '9 задач', '9 задач в месяце'],
+        [10, '10 задач', '10 задач в месяце'],
+        [11, '11 задач', '11 задач в месяце'],
+        [12, '12 задач', '12 задач в месяце'],
+        [13, '13 задач', '13 задач в месяце'],
+        [14, '14 задач', '14 задач в месяце'],
+        [15, '15 задач', '15 задач в месяце'],
+        [20, '20 задач', '20 задач в месяце'],
+        [21, '21 задача', '21 задача в месяце'],
+        [22, '22 задачи', '22 задачи в месяце'],
+        [23, '23 задачи', '23 задачи в месяце'],
+        [24, '24 задачи', '24 задачи в месяце'],
+        [25, '25 задач', '25 задач в месяце'],
+        [100, '100 задач', '100 задач в месяце'],
+        [101, '101 задача', '101 задача в месяце'],
+        [102, '102 задачи', '102 задачи в месяце'],
+        [105, '105 задач', '105 задач в месяце'],
+        [111, '111 задач', '111 задач в месяце'],
+        [121, '121 задача', '121 задача в месяце'],
+      ];
+      for (const [cnt, expectedShort, expectedMonth] of expectedRuPluralCases) {
+        assert.strictEqual(widgetSyncMod.formatTasksCountLabel(cnt, 'ru'), expectedShort);
+        assert.strictEqual(widgetSyncMod.formatTasksInMonthLabel(cnt, 'ru'), expectedMonth);
+      }
+      assert.strictEqual(widgetSyncMod.formatTasksInMonthLabel(1, 'en'), '1 task in month');
+      assert.strictEqual(widgetSyncMod.formatTasksInMonthLabel(5, 'en'), '5 tasks in month');
+      assert.strictEqual(widgetSyncMod.formatTasksInMonthLabel(1, 'es'), '1 tarea en el mes');
+      assert.strictEqual(widgetSyncMod.formatTasksInMonthLabel(5, 'es'), '5 tareas en el mes');
+      assert.strictEqual(widgetSyncMod.formatTasksInMonthLabel(1, 'de'), '1 Aufgabe im Monat');
+      assert.strictEqual(widgetSyncMod.formatTasksInMonthLabel(5, 'de'), '5 Aufgaben im Monat');
+      assert.strictEqual(widgetSyncMod.formatTasksInMonthLabel(0, 'fr'), '0 tâche ce mois');
+      assert.strictEqual(widgetSyncMod.formatTasksInMonthLabel(1, 'fr'), '1 tâche ce mois');
+      assert.strictEqual(widgetSyncMod.formatTasksInMonthLabel(5, 'fr'), '5 tâches ce mois');
+      assert.strictEqual(widgetSyncMod.formatTasksInMonthLabel(1, 'it'), '1 attività nel mese');
+      assert.strictEqual(widgetSyncMod.formatTasksInMonthLabel(5, 'it'), '5 attività nel mese');
+      assert.strictEqual(widgetSyncMod.formatTasksInMonthLabel(1, 'zh'), '1 项本月任务');
+      assert.strictEqual(widgetSyncMod.formatTasksInMonthLabel(1, 'ja'), '1 件の月間タスク');
+      assert.strictEqual(widgetSyncMod.formatTasksInMonthLabel(1, 'ko'), '1개 월간 할 일');
+      assert.strictEqual(widgetSyncMod.formatTasksInMonthLabel(1, 'hi'), '1 महीने में कार्य');
+      assert.strictEqual(widgetSyncMod.formatItemsCountLabel(1, 'de'), '1 Eintrag');
+      assert.strictEqual(widgetSyncMod.formatItemsCountLabel(3, 'de'), '3 Einträge');
+      assert.strictEqual(widgetSyncMod.formatItemsCountLabel(0, 'fr'), '0 élément');
+      assert.strictEqual(widgetSyncMod.formatItemsCountLabel(2, 'fr'), '2 éléments');
+      assert.strictEqual(widgetSyncMod.formatItemsCountLabel(1, 'it'), '1 elemento');
+      assert.strictEqual(widgetSyncMod.formatItemsCountLabel(2, 'it'), '2 elementi');
+      assert.strictEqual(widgetSyncMod.formatItemsCountLabel(1, 'ru'), '1 пункт');
+      assert.strictEqual(widgetSyncMod.formatItemsCountLabel(3, 'ru'), '3 пункта');
+      assert.strictEqual(widgetSyncMod.formatItemsCountLabel(5, 'ru'), '5 пунктов');
+      assert.match(translationsKt, /fun resolvePluralCategory\(langCode: String\?, count: Int\): String/, 'TaskTranslations.kt must define resolvePluralCategory');
+      assert.match(translationsKt, /fun formatCount\(context: Context, count: Int, key: String, langOverride: String\? = null\): String/, 'TaskTranslations.kt must define formatCount');
     });
   });
 });

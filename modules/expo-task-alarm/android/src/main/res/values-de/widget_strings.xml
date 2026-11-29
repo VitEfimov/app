@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_schedule_label">TaskCalendar • Zeitplan &amp; Listen</string>
+    <string name="widget_schedule_desc">Agenda im Google Kalender-Stil mit direktem Abhaken, Speziallisten (Einkauf, Rechnungen, Gewohnheiten) und Serien.</string>
+    <string name="widget_month_label">TaskCalendar • Monats- &amp; Tagesansicht</string>
+    <string name="widget_month_desc">Interaktiver Monatskalender mit Prioritätspunkten, Tagesvorschau und Aufgaben-Abhaken per Fingertipp.</string>
+    <string name="widget_compact_label">TaskCalendar • Als Nächstes &amp; Fokus</string>
+    <string name="widget_compact_desc">Kompakte Tagesleiste mit der nächsten fälligen Aufgabe, Gewohnheitsserie und Schnell-Hinzufügen.</string>
+</resources>

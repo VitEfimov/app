@@ -412,7 +412,7 @@ function InitApp() {
         try {
           setSavedAppLanguage(newLang);
         } catch (e) {}
-        syncWidgetsWithStore(store.getState(), true);
+        syncWidgetsWithStore(store.getState(), true, { language: newLang });
       }
       if (Platform.OS !== 'web') {
         configureNotificationCategoriesAsync(newLang).catch(() => {});

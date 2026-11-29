@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_schedule_label">TaskCalendar • 일정 및 목록</string>
+    <string name="widget_schedule_desc">Google 캘린더 스타일 일정으로 할 일 바로 완료, 전문 목록(장보기, 청구서, 습관) 및 연속 달성을 지원합니다.</string>
+    <string name="widget_month_label">TaskCalendar • 월간 및 일간 보기</string>
+    <string name="widget_month_desc">우선순위 점, 날짜별 미리보기 및 원탭 완료 기능이 있는 인터랙티브 월간 캘린더입니다.</string>
+    <string name="widget_compact_label">TaskCalendar • 다음 할 일 및 집중</string>
+    <string name="widget_compact_desc">다음 마감 할 일, 습관 연속 기록 및 빠른 추가를 보여주는 컴팩트 진행 바입니다.</string>
+</resources>

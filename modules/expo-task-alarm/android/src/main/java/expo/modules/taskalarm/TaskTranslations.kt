@@ -12,11 +12,18 @@ import java.util.Locale
 object TaskTranslations {
     const val KEY_APP_LANGUAGE = "appLanguage"
     val SUPPORTED_LANGS = setOf("en", "ru", "es", "zh", "ja", "fr", "de", "it", "hi", "ko")
+    val MONDAY_FIRST_LANGS = setOf("ru", "de", "fr", "es", "it", "zh", "uk", "be", "pl", "pt", "nl", "sv", "no", "da", "fi", "cs", "tr")
 
     fun normalizeLangCode(raw: String?): String {
         if (raw.isNullOrBlank()) return "en"
         val base = raw.trim().lowercase(Locale.US).split("-", "_").firstOrNull() ?: "en"
         return if (SUPPORTED_LANGS.contains(base)) base else "en"
+    }
+
+    fun getDefaultWeekStartDay(langCode: String?): Int {
+        if (langCode.isNullOrBlank()) return 0
+        val base = langCode.trim().lowercase(Locale.US).split("-", "_").firstOrNull() ?: "en"
+        return if (MONDAY_FIRST_LANGS.contains(base)) 1 else 0
     }
 
     fun getSavedLanguage(context: Context): String {
@@ -39,11 +46,24 @@ object TaskTranslations {
 
     fun setSavedLanguage(context: Context, langCode: String) {
         val clean = normalizeLangCode(langCode)
+        val defaultWeekStart = getDefaultWeekStartDay(clean)
         try {
-            context.getSharedPreferences(TaskWidgetDataStore.PREFS_NAME, Context.MODE_PRIVATE)
-                .edit()
-                .putString(KEY_APP_LANGUAGE, clean)
-                .apply()
+            val widgetPrefs = context.getSharedPreferences(TaskWidgetDataStore.PREFS_NAME, Context.MODE_PRIVATE)
+            val editor = widgetPrefs.edit().putString(KEY_APP_LANGUAGE, clean)
+            val existingRaw = widgetPrefs.getString(TaskWidgetDataStore.KEY_SNAPSHOT_JSON, null)
+            if (!existingRaw.isNullOrBlank()) {
+                try {
+                    val root = org.json.JSONObject(existingRaw)
+                    val prevLang = normalizeLangCode(root.optString("language", ""))
+                    root.put("language", clean)
+                    if (prevLang != clean || !root.has("weekStartDay")) {
+                        root.put("weekStartDay", defaultWeekStart)
+                    }
+                    editor.putString(TaskWidgetDataStore.KEY_SNAPSHOT_JSON, root.toString())
+                } catch (_: Exception) {}
+            }
+            editor.apply()
+
             context.getSharedPreferences("taskflow_theme", Context.MODE_PRIVATE)
                 .edit()
                 .putString(KEY_APP_LANGUAGE, clean)
@@ -69,21 +89,41 @@ object TaskTranslations {
     fun getWeekdayLabels(langCode: String?, weekStartDay: Int): Array<String> {
         val sunFirst = when (normalizeLangCode(langCode)) {
             "ru" -> arrayOf("Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб")
-            "es" -> arrayOf("D", "L", "M", "X", "J", "V", "S")
+            "es" -> arrayOf("Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb")
             "zh" -> arrayOf("日", "一", "二", "三", "四", "五", "六")
             "ja" -> arrayOf("日", "月", "火", "水", "木", "金", "土")
-            "fr" -> arrayOf("D", "L", "M", "M", "J", "V", "S")
-            "de" -> arrayOf("S", "M", "D", "M", "D", "F", "S")
-            "it" -> arrayOf("D", "L", "M", "M", "G", "V", "S")
-            "hi" -> arrayOf("र", "सो", "मं", "बु", "गु", "शु", "श")
+            "fr" -> arrayOf("Dim", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam")
+            "de" -> arrayOf("So", "Mo", "Di", "Mi", "Do", "Fr", "Sa")
+            "it" -> arrayOf("Dom", "Lun", "Mar", "Mer", "Gio", "Ven", "Sab")
+            "hi" -> arrayOf("रवि", "सोम", "मंगल", "बुध", "गुरु", "शुक्र", "शनि")
             "ko" -> arrayOf("일", "월", "화", "수", "목", "금", "토")
-            else -> arrayOf("S", "M", "T", "W", "T", "F", "S")
+            else -> arrayOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
         }
         return if (weekStartDay == 1) {
             arrayOf(sunFirst[1], sunFirst[2], sunFirst[3], sunFirst[4], sunFirst[5], sunFirst[6], sunFirst[0])
         } else {
             sunFirst
         }
+    }
+
+    private val MONTH_NAMES: Map<String, Array<String>> = mapOf(
+        "en" to arrayOf("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"),
+        "ru" to arrayOf("Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"),
+        "es" to arrayOf("Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"),
+        "de" to arrayOf("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"),
+        "fr" to arrayOf("Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"),
+        "it" to arrayOf("Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno", "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"),
+        "zh" to arrayOf("一月", "二月", "三月", "四月", "五月", "六月", "七月", "八月", "九月", "十月", "十一月", "十二月"),
+        "ja" to arrayOf("1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月"),
+        "ko" to arrayOf("1월", "2월", "3월", "4월", "5월", "6월", "7월", "8월", "9월", "10월", "11월", "12월"),
+        "hi" to arrayOf("जनवरी", "फ़रवरी", "मार्च", "अप्रैल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर")
+    )
+
+    fun formatMonthYear(year: Int, monthZeroBased: Int, langCode: String?): String {
+        val lang = normalizeLangCode(langCode)
+        val months = MONTH_NAMES[lang] ?: MONTH_NAMES["en"]!!
+        val safeMonth = monthZeroBased.coerceIn(0, 11)
+        return "${months[safeMonth]} $year"
     }
 
     fun t(context: Context, key: String, langOverride: String? = null): String {
@@ -95,6 +135,147 @@ object TaskTranslations {
         val lang = normalizeLangCode(langCode)
         val table = DICT[lang] ?: DICT["en"]!!
         return table[key] ?: DICT["en"]?.get(key) ?: key
+    }
+
+    /**
+     * East Slavic (Russian) pluralization rule:
+     * - 11..14 (mod 100) -> many ("задач")
+     * - 1 (mod 10)       -> one  ("задача")  e.g. 1, 21, 31, 101
+     * - 2..4 (mod 10)    -> few  ("задачи")  e.g. 2, 3, 4, 22, 23, 24, 102
+     * - all other        -> many ("задач")   e.g. 0, 5..20, 25..30, 100, 105
+     */
+    fun russianPlural(count: Int, one: String, few: String, many: String): String {
+        val n = kotlin.math.abs(count)
+        val mod100 = n % 100
+        val mod10 = n % 10
+        return when {
+            mod100 in 11..14 -> many
+            mod10 == 1 -> one
+            mod10 in 2..4 -> few
+            else -> many
+        }
+    }
+
+    /**
+     * CLDR-compliant plural category resolver for all 10 supported app languages:
+     * - "ru": "one" (1, 21, 101...), "few" (2..4, 22..24, 102..104...), "many" (0, 5..20, 25..30, 100, 105...)
+     * - "fr", "hi": "one" for 0 and 1; "other" for >= 2
+     * - "en", "es", "de", "it": "one" for 1; "other" for != 1
+     * - "zh", "ja", "ko": "other" (invariable nouns with measure words/counters)
+     */
+    fun resolvePluralCategory(langCode: String?, count: Int): String {
+        val lang = normalizeLangCode(langCode)
+        val n = kotlin.math.abs(count)
+        return when (lang) {
+            "ru" -> {
+                val mod100 = n % 100
+                val mod10 = n % 10
+                when {
+                    mod100 in 11..14 -> "many"
+                    mod10 == 1 -> "one"
+                    mod10 in 2..4 -> "few"
+                    else -> "many"
+                }
+            }
+            "fr", "hi" -> if (n == 0 || n == 1) "one" else "other"
+            "en", "es", "de", "it" -> if (n == 1) "one" else "other"
+            else -> "other"
+        }
+    }
+
+    /**
+     * Formats any counted widget label ("tasks_in_month", "tasks_count", "items", "due", "due_today",
+     * "overdue", "done", "scheduled", "left") with proper grammatical number agreement across all 10 languages.
+     */
+    fun formatCount(context: Context, count: Int, key: String, langOverride: String? = null): String {
+        val lang = if (!langOverride.isNullOrBlank()) normalizeLangCode(langOverride) else getSavedLanguage(context)
+        return when (key) {
+            "tasks_in_month" -> formatTasksInMonth(context, count, lang)
+            "tasks_count" -> formatTasksCount(context, count, lang)
+            "items" -> formatItemsCount(context, count, lang)
+            "due" -> when (lang) {
+                "es" -> "$count ${if (kotlin.math.abs(count) == 1) "pendiente" else "pendientes"}"
+                else -> "$count ${tLang(lang, "due")}"
+            }
+            "overdue" -> when (lang) {
+                "es" -> "$count ${if (kotlin.math.abs(count) == 1) "vencida" else "vencidas"}"
+                "it" -> "$count ${if (kotlin.math.abs(count) == 1) "scaduta" else "scadute"}"
+                else -> "$count ${tLang(lang, "overdue")}"
+            }
+            "done" -> when (lang) {
+                "es" -> "$count ${if (kotlin.math.abs(count) == 1) "hecha" else "hechas"}"
+                "fr" -> "$count ${if (kotlin.math.abs(count) <= 1) "terminée" else "terminées"}"
+                "it" -> "$count ${if (kotlin.math.abs(count) == 1) "fatta" else "fatte"}"
+                else -> "$count ${tLang(lang, "done")}"
+            }
+            "scheduled" -> when (lang) {
+                "es" -> "$count ${if (kotlin.math.abs(count) == 1) "programada" else "programadas"}"
+                "fr" -> "$count ${if (kotlin.math.abs(count) <= 1) "prévue" else "prévues"}"
+                else -> "$count ${tLang(lang, "scheduled")}"
+            }
+            "left" -> when (lang) {
+                "ru" -> "$count ${russianPlural(count, "остался", "осталось", "осталось")}"
+                "es" -> "$count ${if (kotlin.math.abs(count) == 1) "restante" else "restantes"}"
+                "fr" -> "$count ${if (kotlin.math.abs(count) <= 1) "restant" else "restants"}"
+                "it" -> "$count ${if (kotlin.math.abs(count) == 1) "rimasto" else "rimasti"}"
+                else -> "$count ${tLang(lang, "left")}"
+            }
+            else -> "$count ${tLang(lang, key)}"
+        }
+    }
+
+    fun formatTasksCount(context: Context, count: Int, langOverride: String? = null): String {
+        val lang = if (!langOverride.isNullOrBlank()) normalizeLangCode(langOverride) else getSavedLanguage(context)
+        val cat = resolvePluralCategory(lang, count)
+        return when (lang) {
+            "ru" -> "$count ${russianPlural(count, "задача", "задачи", "задач")}"
+            "en" -> "$count ${if (cat == "one") "task" else "tasks"}"
+            "es" -> "$count ${if (cat == "one") "tarea" else "tareas"}"
+            "de" -> "$count ${if (cat == "one") "Aufgabe" else "Aufgaben"}"
+            "fr" -> "$count ${if (cat == "one") "tâche" else "tâches"}"
+            "it" -> "$count attività"
+            "zh" -> "$count 项任务"
+            "ja" -> "$count 件のタスク"
+            "ko" -> "${count}개 할 일"
+            "hi" -> "$count कार्य"
+            else -> "$count ${tLang(lang, "tasks_count")}"
+        }
+    }
+
+    fun formatTasksInMonth(context: Context, count: Int, langOverride: String? = null): String {
+        val lang = if (!langOverride.isNullOrBlank()) normalizeLangCode(langOverride) else getSavedLanguage(context)
+        val cat = resolvePluralCategory(lang, count)
+        return when (lang) {
+            "ru" -> "$count ${russianPlural(count, "задача", "задачи", "задач")} в месяце"
+            "en" -> "$count ${if (cat == "one") "task" else "tasks"} in month"
+            "es" -> "$count ${if (cat == "one") "tarea" else "tareas"} en el mes"
+            "de" -> "$count ${if (cat == "one") "Aufgabe" else "Aufgaben"} im Monat"
+            "fr" -> "$count ${if (cat == "one") "tâche" else "tâches"} ce mois"
+            "it" -> "$count attività nel mese"
+            "zh" -> "$count 项本月任务"
+            "ja" -> "$count 件の月間タスク"
+            "ko" -> "${count}개 월간 할 일"
+            "hi" -> "$count महीने में कार्य"
+            else -> "$count ${tLang(lang, "tasks_in_month")}"
+        }
+    }
+
+    fun formatItemsCount(context: Context, count: Int, langOverride: String? = null): String {
+        val lang = if (!langOverride.isNullOrBlank()) normalizeLangCode(langOverride) else getSavedLanguage(context)
+        val cat = resolvePluralCategory(lang, count)
+        return when (lang) {
+            "ru" -> "$count ${russianPlural(count, "пункт", "пункта", "пунктов")}"
+            "en" -> "$count ${if (cat == "one") "item" else "items"}"
+            "es" -> "$count ${if (cat == "one") "elemento" else "elementos"}"
+            "de" -> "$count ${if (cat == "one") "Eintrag" else "Einträge"}"
+            "fr" -> "$count ${if (cat == "one") "élément" else "éléments"}"
+            "it" -> "$count ${if (cat == "one") "elemento" else "elementi"}"
+            "zh" -> "$count 项"
+            "ja" -> "$count 項目"
+            "ko" -> "${count}개 항목"
+            "hi" -> "$count आइटम"
+            else -> "$count ${tLang(lang, "items")}"
+        }
     }
 
     /**
@@ -214,7 +395,7 @@ object TaskTranslations {
         "completed_today_upper" to "ВЫПОЛНЕНО СЕГОДНЯ",
         "daily_habits_upper" to "ЕЖЕДНЕВНЫЕ ПРИВЫЧКИ",
         "due_today" to "на сегодня",
-        "due" to "к выполнению",
+        "due" to "не выполнено",
         "overdue" to "просрочено",
         "done" to "готово",
         "all_done" to "Всё готово",
@@ -233,7 +414,7 @@ object TaskTranslations {
         "today_btn" to "Сегодня",
         "tasks_in_month" to "задач в месяце",
         "tasks_count" to "задач",
-        "open_day" to "Открыть день ›",
+        "open_day" to "Открыть›",
         "no_tasks_for_day" to "Нет задач на этот день • Нажмите +, чтобы добавить",
 
         "up_next_upper" to "ДАЛЕЕ",

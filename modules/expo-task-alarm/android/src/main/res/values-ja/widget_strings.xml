@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_schedule_label">TaskCalendar • スケジュールとリスト</string>
+    <string name="widget_schedule_desc">Googleカレンダー風アジェンダ。直接タスク完了、専用リスト（買い物・請求書・習慣）、連続記録に対応。</string>
+    <string name="widget_month_label">TaskCalendar • 月間＆日別ビュー</string>
+    <string name="widget_month_desc">優先度ドット、選択日のタスクプレビュー、ワンタップ完了を備えた月間カレンダー。</string>
+    <string name="widget_compact_label">TaskCalendar • 次のタスク＆フォーカス</string>
+    <string name="widget_compact_desc">次の期限タスク、習慣の連続記録、クイック追加を表示するコンパクトバー。</string>
+</resources>

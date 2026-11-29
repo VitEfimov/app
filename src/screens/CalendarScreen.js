@@ -604,11 +604,24 @@ export default function CalendarScreen({ navigation, route }) {
     const isToday = selectedDate === todayStr;
     const isTomorrow = selectedDate === dayjs().add(1, 'day').format('YYYY-MM-DD');
     const prefix = isToday ? (t('Today') || 'Today') : isTomorrow ? (t('Tomorrow') || 'Tomorrow') : dayjs(selectedDate).format('MMMM D');
-    const taskCountStr = selectedTasks.length === 1 
-      ? `1 ${t('task') || 'task'}` 
-      : `${selectedTasks.length} ${t('tasks') || 'tasks'}`;
+    const count = selectedTasks.length;
+    const langBase = String(i18n?.language || 'en').toLowerCase().split(/[-_]/)[0];
+    let taskCountStr;
+    if (langBase === 'ru') {
+      const n = Math.abs(count);
+      const mod100 = n % 100;
+      const mod10 = n % 10;
+      const word = (mod100 >= 11 && mod100 <= 14) ? 'задач' : (mod10 === 1 ? 'задача' : (mod10 >= 2 && mod10 <= 4 ? 'задачи' : 'задач'));
+      taskCountStr = `${count} ${word}`;
+    } else if (langBase === 'fr') {
+      taskCountStr = Math.abs(count) <= 1 ? `${count} ${t('task') || 'tâche'}` : `${count} ${t('tasks') || 'tâches'}`;
+    } else {
+      taskCountStr = count === 1
+        ? `1 ${t('task') || 'task'}`
+        : `${count} ${t('tasks') || 'tasks'}`;
+    }
     return `${prefix} · ${taskCountStr}`;
-  }, [selectedDate, todayStr, selectedTasks.length, t]);
+  }, [selectedDate, todayStr, selectedTasks.length, t, i18n?.language]);
 
   const primaryAccent = colors.primary || '#5D45DB';
 

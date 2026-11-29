@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_schedule_label">TaskCalendar • Programma e liste</string>
+    <string name="widget_schedule_desc">Agenda in stile Google Calendar con spunta interattiva, liste specializzate (Spesa, Bollette, Abitudini) e serie.</string>
+    <string name="widget_month_label">TaskCalendar • Vista mese e giorno</string>
+    <string name="widget_month_desc">Calendario mensile interattivo con indicatori di priorità, anteprima giornaliera e completamento rapido.</string>
+    <string name="widget_compact_label">TaskCalendar • In programma e focus</string>
+    <string name="widget_compact_desc">Barra compatta dei progressi giornalieri con la prossima attività, serie di abitudini e aggiunta rapida.</string>
+</resources>

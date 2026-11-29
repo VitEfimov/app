@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_schedule_label">TaskCalendar • Agenda y listas</string>
+    <string name="widget_schedule_desc">Agenda estilo Google Calendar con marcado interactivo, listas especializadas (Compras, Facturas, Hábitos) y rachas.</string>
+    <string name="widget_month_label">TaskCalendar • Vista de mes y día</string>
+    <string name="widget_month_desc">Calendario mensual interactivo con puntos de prioridad, vista previa del día y tareas en un toque.</string>
+    <string name="widget_compact_label">TaskCalendar • Siguiente y enfoque</string>
+    <string name="widget_compact_desc">Barra compacta de progreso diario con tu próxima tarea, racha de hábitos y adición rápida.</string>
+</resources>

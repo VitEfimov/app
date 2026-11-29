@@ -60,7 +60,7 @@ const IconLogout = ({ color }) => (
 export default function CustomDrawerContent(props) {
   const dispatch = useDispatch();
   const { colors } = useTheme();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   
   const isAuthenticated = useSelector(state => state.userReducer.isAuthenticated);
   const tasks = useSelector(state => state.taskReducer.tasks || []);
@@ -124,7 +124,21 @@ export default function CustomDrawerContent(props) {
           <View style={[styles.statsBarBg, { backgroundColor: colors.surfaceContainerHigh }]}>
             <View style={[styles.statsBarFill, { backgroundColor: colors.primary, width: `${progressPercent}%` }]} />
           </View>
-          <Text style={[styles.statsRemaining, { color: colors.textTertiary }]}>{totalToday - completedToday} {t('tasks remaining') || 'tasks remaining'}</Text>
+          <Text style={[styles.statsRemaining, { color: colors.textTertiary }]}>
+            {(() => {
+              const rem = Math.max(0, totalToday - completedToday);
+              const langBase = String(i18n?.language || 'en').toLowerCase().split(/[-_]/)[0];
+              if (langBase === 'ru') {
+                const mod100 = rem % 100;
+                const mod10 = rem % 10;
+                if (mod100 >= 11 && mod100 <= 14) return `${rem} задач осталось`;
+                if (mod10 === 1) return `${rem} задача осталась`;
+                if (mod10 >= 2 && mod10 <= 4) return `${rem} задачи осталось`;
+                return `${rem} задач осталось`;
+              }
+              return `${rem} ${t('tasks remaining') || 'tasks remaining'}`;
+            })()}
+          </Text>
         </View>
 
         {/* Navigation Items */}

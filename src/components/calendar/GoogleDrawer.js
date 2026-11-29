@@ -13,6 +13,7 @@ import {
   IconClose
 } from './CalendarIcons';
 import { getBoardColor } from '../../utils/boardColors';
+import { getFirstDayOfWeek } from '../../utils/filters';
 import { requestPinWidget } from '../../utils/widgetSync';
 
 export default function GoogleDrawer({
@@ -36,19 +37,29 @@ export default function GoogleDrawer({
   isDark,
   isDesktop
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [miniCalMonth, setMiniCalMonth] = useState(dayjs(currentDate).startOf('month'));
   const [showWidgetsGallery, setShowWidgetsGallery] = useState(false);
 
-  // Mini calendar calculation
-  const startDay = miniCalMonth.startOf('month').startOf('week');
-  const endDay = miniCalMonth.endOf('month').endOf('week');
+  // Mini calendar calculation respecting language firstDayOfWeek (Monday=1 for ru/de/fr/es/it/zh, Sunday=0 for en/ja/ko/hi)
+  const firstDay = getFirstDayOfWeek(i18n?.language);
+  const monthStart = miniCalMonth.startOf('month');
+  const leadingOffset = (monthStart.day() - firstDay + 7) % 7;
+  const startDay = monthStart.subtract(leadingOffset, 'day');
+  const monthEnd = miniCalMonth.endOf('month').startOf('day');
+  const trailingOffset = (6 - ((monthEnd.day() - firstDay + 7) % 7) + 7) % 7;
+  const endDay = monthEnd.add(trailingOffset, 'day');
   const daysInGrid = [];
   let dayCursor = startDay;
   while (dayCursor.isBefore(endDay) || dayCursor.isSame(endDay, 'day')) {
     daysInGrid.push(dayCursor);
     dayCursor = dayCursor.add(1, 'day');
   }
+  const weekDayHeaders = Array.from({ length: 7 }, (_, idx) => {
+    const dayIndex = (firstDay + idx) % 7;
+    const raw = dayjs().day(dayIndex).format('dd');
+    return raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : '';
+  });
 
   // Count tasks per board/category
   const taskCountByBoard = {};
@@ -124,7 +135,7 @@ export default function GoogleDrawer({
 
         {/* Mini Calendar Day-of-week header */}
         <View style={styles.weekDaysRow}>
-          {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((wd, idx) => (
+          {weekDayHeaders.map((wd, idx) => (
             <Text key={idx} style={[styles.weekDayText, { color: colors.textSecondary }]}>
               {wd}
             </Text>
