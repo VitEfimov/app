@@ -1647,7 +1647,7 @@ export default function BoardScreen({ route, navigation }) {
               {completedCount}/{totalCount} {t('In Cart') || 'In Cart'} ({progressPercent}%)
             </Text>
             {completedCount > 0 && (
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 onPress={() => {
                   const completedIds = completedList.map(t => t.id || t._id).filter(Boolean);
                   dispatch(updateMultipleTasks({ taskIds: completedIds, changes: { completed: false } }));
@@ -1726,7 +1726,7 @@ export default function BoardScreen({ route, navigation }) {
             </View>
 
             {/* Payment Board Settings Button */}
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               activeOpacity={0.75}
               onPress={() => setPaymentSettingsBoard(activeBoard)}
               style={{
@@ -1759,7 +1759,7 @@ export default function BoardScreen({ route, navigation }) {
               </Text>
             </View>
 
-            <TouchableOpacity 
+            <TouchableOpacity accessibilityRole="button" 
               onPress={() => setExpensesPeriodFilter(isMonthlyView ? 'all' : 'month')}
               hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
             >
@@ -1808,7 +1808,7 @@ export default function BoardScreen({ route, navigation }) {
               </Text>
             </View>
             {completedCount > 0 && (
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 onPress={() => {
                   const completedIds = completedList.map(t => t.id || t._id).filter(Boolean);
                   dispatch(updateMultipleTasks({ taskIds: completedIds, changes: { completed: false } }));
@@ -1831,7 +1831,7 @@ export default function BoardScreen({ route, navigation }) {
             {categories.map((cat) => {
               const isSelected = listFilterCategory === cat;
               return (
-                <TouchableOpacity
+                <TouchableOpacity accessibilityRole="button"
                   key={cat}
                   onPress={() => setListFilterCategory(cat)}
                   style={{
@@ -1889,7 +1889,7 @@ export default function BoardScreen({ route, navigation }) {
                   {t('Best Streak') || 'Best Streak'}: {bestStreak} {t('days') || 'd'}
                 </Text>
               </View>
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 onPress={() => {
                   const nextMode = habitStreakMode === 'strict' ? 'grace' : 'strict';
                   dispatch(setHabitStreakMode(nextMode));
@@ -1937,7 +1937,7 @@ export default function BoardScreen({ route, navigation }) {
             {timesOfDay.map((tod) => {
               const isSelected = listFilterCategory === tod;
               return (
-                <TouchableOpacity
+                <TouchableOpacity accessibilityRole="button"
                   key={tod}
                   onPress={() => setListFilterCategory(tod)}
                   style={{
@@ -1990,7 +1990,7 @@ export default function BoardScreen({ route, navigation }) {
             {mediaTypes.map((mt) => {
               const isSelected = listFilterCategory === mt;
               return (
-                <TouchableOpacity
+                <TouchableOpacity accessibilityRole="button"
                   key={mt}
                   onPress={() => setListFilterCategory(mt)}
                   style={{
@@ -2284,7 +2284,7 @@ export default function BoardScreen({ route, navigation }) {
           style={[StyleSheet.absoluteFillObject, styles.sheetOverlay, { zIndex: 99998, elevation: 99998 }]}
           pointerEvents="auto"
         >
-          <TouchableOpacity 
+          <TouchableOpacity accessibilityRole="button" 
             style={StyleSheet.absoluteFillObject} 
             activeOpacity={1} 
             onPress={() => {
@@ -2325,7 +2325,7 @@ export default function BoardScreen({ route, navigation }) {
                 <Text style={{ color: '#f44336', fontSize: 16, fontWeight: 'bold' }}>{t('Delete all')}</Text>
               </TouchableOpacity>
 
-              <TouchableOpacity testID="section_option_cancel" style={[styles.optionBtn, { borderBottomWidth: 0 }]} onPress={() => setSectionOptionsConfig({ isVisible: false, section: null })}>
+              <TouchableOpacity accessibilityRole="button" testID="section_option_cancel" style={[styles.optionBtn, { borderBottomWidth: 0 }]} onPress={() => setSectionOptionsConfig({ isVisible: false, section: null })}>
                 <Text style={[styles.optionText, { color: colors.textSecondary }]}>{t('Cancel')}</Text>
               </TouchableOpacity>
             </>
@@ -2368,7 +2368,7 @@ export default function BoardScreen({ route, navigation }) {
                 <Text style={{ color: '#f44336', fontSize: 16, fontWeight: 'bold' }}>{t('Delete all')}</Text>
               </TouchableOpacity>
 
-              <TouchableOpacity testID="section_option_cancel" style={[styles.optionBtn, { borderBottomWidth: 0 }]} onPress={() => setSectionOptionsConfig({ isVisible: false, section: null })}>
+              <TouchableOpacity accessibilityRole="button" testID="section_option_cancel" style={[styles.optionBtn, { borderBottomWidth: 0 }]} onPress={() => setSectionOptionsConfig({ isVisible: false, section: null })}>
                 <Text style={[styles.optionText, { color: colors.textSecondary }]}>{t('Cancel')}</Text>
               </TouchableOpacity>
             </>
@@ -2406,7 +2406,7 @@ export default function BoardScreen({ route, navigation }) {
                 marginBottom: isCompact ? 8 : 12,
               }}
             >
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 testID="board_settings_back_btn"
                 onPress={() => setBoardOptionsConfig({ isVisible: false, board: null })}
                 activeOpacity={0.7}
@@ -2429,7 +2429,7 @@ export default function BoardScreen({ route, navigation }) {
                 </Svg>
               </TouchableOpacity>
 
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 onPress={() => setBoardOptionsConfig({ isVisible: false, board: null })}
                 activeOpacity={0.7}
               >
@@ -2478,7 +2478,7 @@ export default function BoardScreen({ route, navigation }) {
               </Text>
               <View style={{ flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: colors.borderColor, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2, gap: 6, backgroundColor: colors.bgMain }}>
                 <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: getBoardColor(boardOptionsConfig.board, boards) }} />
-                <TextInput
+                <TextInput accessibilityLabel="#HEX"
                   style={{ fontSize: 12, fontWeight: '600', color: colors.textPrimary, fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', padding: 0, width: 65 }}
                   value={boardOptionsConfig.board?.color || getBoardColor(boardOptionsConfig.board, boards)}
                   onChangeText={(val) => {
@@ -2639,7 +2639,7 @@ export default function BoardScreen({ route, navigation }) {
                   {reminderChoices.map((opt) => {
                     const isSelected = currentBoardReminder === opt.value;
                     return (
-                      <TouchableOpacity
+                      <TouchableOpacity accessibilityRole="button"
                         key={`board_opt_rem_${opt.value}`}
                         testID={`board_default_reminder_${opt.value}`}
                         onPress={() => {
@@ -2699,7 +2699,7 @@ export default function BoardScreen({ route, navigation }) {
                   const isSelected = currentCode === code;
                   const label = code === 'auto' ? (t('Auto') || 'Auto') : `${code} (${getCurrencyMeta(code).symbol})`;
                   return (
-                    <TouchableOpacity
+                    <TouchableOpacity accessibilityRole="button"
                       key={code}
                       onPress={() => {
                         if (boardId) {
@@ -2768,7 +2768,7 @@ export default function BoardScreen({ route, navigation }) {
                 </Text>
               </View>
               <View style={{ flexDirection: 'row', gap: 8 }}>
-                <TouchableOpacity
+                <TouchableOpacity accessibilityRole="button"
                   onPress={() => {
                     dispatch(setHabitStreakMode('grace'));
                     dispatch(rolloverHabitTasks());
@@ -2796,7 +2796,7 @@ export default function BoardScreen({ route, navigation }) {
                   </Text>
                 </TouchableOpacity>
 
-                <TouchableOpacity
+                <TouchableOpacity accessibilityRole="button"
                   onPress={() => {
                     dispatch(setHabitStreakMode('strict'));
                     dispatch(rolloverHabitTasks());
@@ -2861,7 +2861,7 @@ export default function BoardScreen({ route, navigation }) {
             </>
           )}
 
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button"
             style={{
               marginTop: 18,
               height: 48,

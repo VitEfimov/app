@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, Animated, Easing, Image, StatusBar } from 'react-native';
+import { View, Text, StyleSheet, Animated, Easing, Image, StatusBar, AccessibilityInfo } from 'react-native';
 import Svg, { Path, Circle } from 'react-native-svg';
 import { useTheme } from '../styles/ThemeContext';
 import { useTranslation } from 'react-i18next';
@@ -14,49 +14,61 @@ export default function AnimatedLoadingScreen() {
   const fadeAnim = useRef(new Animated.Value(0.4)).current;
 
   useEffect(() => {
-    // Pulse animation for logo badge
-    Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulseAnim, {
-          toValue: 1.12,
-          duration: 900,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulseAnim, {
-          toValue: 1,
-          duration: 900,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-      ])
-    ).start();
+    let isMounted = true;
+    AccessibilityInfo?.isReduceMotionEnabled?.()
+      .then((reduceMotion) => {
+        if (!isMounted || reduceMotion) {
+          fadeAnim.setValue(1);
+          return;
+        }
+        // Pulse animation for logo badge
+        Animated.loop(
+          Animated.sequence([
+            Animated.timing(pulseAnim, {
+              toValue: 1.12,
+              duration: 900,
+              easing: Easing.inOut(Easing.ease),
+              useNativeDriver: true,
+            }),
+            Animated.timing(pulseAnim, {
+              toValue: 1,
+              duration: 900,
+              easing: Easing.inOut(Easing.ease),
+              useNativeDriver: true,
+            }),
+          ])
+        ).start();
 
-    // Spin animation for circular spinner
-    Animated.loop(
-      Animated.timing(spinAnim, {
-        toValue: 1,
-        duration: 1200,
-        easing: Easing.linear,
-        useNativeDriver: true,
+        // Spin animation for circular spinner
+        Animated.loop(
+          Animated.timing(spinAnim, {
+            toValue: 1,
+            duration: 1200,
+            easing: Easing.linear,
+            useNativeDriver: true,
+          })
+        ).start();
+
+        // Fade pulse animation for text
+        Animated.loop(
+          Animated.sequence([
+            Animated.timing(fadeAnim, {
+              toValue: 1,
+              duration: 800,
+              useNativeDriver: true,
+            }),
+            Animated.timing(fadeAnim, {
+              toValue: 0.4,
+              duration: 800,
+              useNativeDriver: true,
+            }),
+          ])
+        ).start();
       })
-    ).start();
-
-    // Fade pulse animation for text
-    Animated.loop(
-      Animated.sequence([
-        Animated.timing(fadeAnim, {
-          toValue: 1,
-          duration: 800,
-          useNativeDriver: true,
-        }),
-        Animated.timing(fadeAnim, {
-          toValue: 0.4,
-          duration: 800,
-          useNativeDriver: true,
-        }),
-      ])
-    ).start();
+      .catch(() => {});
+    return () => {
+      isMounted = false;
+    };
   }, [pulseAnim, spinAnim, fadeAnim]);
 
   const spin = spinAnim.interpolate({

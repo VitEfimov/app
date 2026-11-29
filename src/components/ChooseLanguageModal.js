@@ -61,9 +61,12 @@ export default function ChooseLanguageModal({ isVisible, onClose }) {
       propagateSwipe={true}
       onBackdropPress={onClose}
       onBackButtonPress={onClose}
+      accessibilityViewIsModal={true}
       style={{ margin: 0, justifyContent: 'flex-end', height: '100%' }}
     >
-      <View style={[
+      <View
+        accessibilityViewIsModal={true}
+        style={[
         styles.modalContent,
         {
           backgroundColor: colors.bgCard || (isDark ? '#1C1B24' : '#FFFFFF'),
@@ -92,6 +95,8 @@ export default function ChooseLanguageModal({ isVisible, onClose }) {
           <TouchableOpacity 
             onPress={onClose}
             activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel={t('Close') || 'Close'}
             style={[styles.closeCircle, { backgroundColor: isDark ? '#2B2A36' : '#F0F0F4' }]}
           >
             <Svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={colors.textSecondary} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
@@ -113,10 +118,13 @@ export default function ChooseLanguageModal({ isVisible, onClose }) {
             const isSelected = selectedLang === lang.code;
 
             return (
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 key={lang.code}
                 activeOpacity={0.75}
                 onPress={() => setSelectedLang(lang.code)}
+                accessibilityRole="radio"
+                accessibilityLabel={`${lang.label}, ${lang.sub}`}
+                accessibilityState={{ selected: isSelected, checked: isSelected }}
                 style={[
                   styles.languageCard,
                   isCompact && { paddingVertical: 10, marginBottom: 8 },
@@ -170,6 +178,8 @@ export default function ChooseLanguageModal({ isVisible, onClose }) {
           <TouchableOpacity
             activeOpacity={0.85}
             onPress={handleApply}
+            accessibilityRole="button"
+            accessibilityLabel={t('Apply language') || 'Apply language'}
             style={[styles.applyBtn, isCompact && { height: 46, borderRadius: 23 }, { backgroundColor: colors.primary || '#6750A4' }]}
           >
             <Text style={styles.applyBtnText}>{t('Apply language') || 'Apply language'}</Text>

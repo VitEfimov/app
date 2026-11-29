@@ -943,7 +943,7 @@ const TaskRowInner = React.memo(function TaskRowInner({ task, sectionId, hideDat
           {(boardType === 'grocery' || boardType === 'shopping') && (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', maxWidth: '100%' }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: colors.bgCard || '#F3F4F6', borderRadius: 10, paddingHorizontal: 3, paddingVertical: 1, borderWidth: 1, borderColor: colors.borderColor || '#E5E7EB', gap: 2, flexShrink: 0 }}>
-                <TouchableOpacity
+                <TouchableOpacity accessibilityRole="button"
                   onPress={(e) => {
                     e.stopPropagation();
                     const nextQty = Math.max(1, itemQty - 1);
@@ -957,7 +957,7 @@ const TaskRowInner = React.memo(function TaskRowInner({ task, sectionId, hideDat
                 <Text style={{ fontSize: 11, fontWeight: 'bold', color: colors.textPrimary, minWidth: 16, textAlign: 'center' }}>
                   {itemQty}
                 </Text>
-                <TouchableOpacity
+                <TouchableOpacity accessibilityRole="button"
                   onPress={(e) => {
                     e.stopPropagation();
                     const nextQty = itemQty + 1;
@@ -1009,7 +1009,7 @@ const TaskRowInner = React.memo(function TaskRowInner({ task, sectionId, hideDat
 
           {boardType === 'packing' && (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, flexWrap: 'wrap', maxWidth: '100%' }}>
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 onPress={handleCyclePackingCategory}
                 hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                 style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#3B82F61A', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 8, maxWidth: '100%' }}
@@ -1075,7 +1075,7 @@ const TaskRowInner = React.memo(function TaskRowInner({ task, sectionId, hideDat
                 })}
               </View>
 
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 onPress={handleCycleHabitCategory}
                 hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                 style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: colors.bgCard || '#F3F4F6', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, borderWidth: 1, borderColor: colors.borderColor || '#E5E7EB' }}
@@ -1091,7 +1091,7 @@ const TaskRowInner = React.memo(function TaskRowInner({ task, sectionId, hideDat
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
                 {[1, 2, 3, 4, 5].map((star) => (
-                  <TouchableOpacity
+                  <TouchableOpacity accessibilityRole="button"
                     key={star}
                     hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
                     onPress={(e) => {
@@ -1106,7 +1106,7 @@ const TaskRowInner = React.memo(function TaskRowInner({ task, sectionId, hideDat
                 ))}
               </View>
               {task.itemCategory ? (
-                <TouchableOpacity
+                <TouchableOpacity accessibilityRole="button"
                   onPress={handleCycleMediaCategory}
                   hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                   style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#8B5CF61A', paddingHorizontal: 5, paddingVertical: 1, borderRadius: 6 }}
@@ -1150,7 +1150,7 @@ const TaskRowInner = React.memo(function TaskRowInner({ task, sectionId, hideDat
 
       {/* Region 4: Metadata (Date) - Aligned with section header kebab menu */}
       {(!hideDate && isDueDateValid) ? (
-        <TouchableOpacity
+        <TouchableOpacity accessibilityRole="button"
           style={styles.metadata}
           onPress={(e) => {
             e?.stopPropagation?.();

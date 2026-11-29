@@ -337,11 +337,11 @@ export default function DashboardScreen({ navigation }) {
         {/* Filter Chips */}
         <View style={{ marginBottom: 20 }}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20, gap: 10, flexGrow: 1, justifyContent: boards.length < 3 ? 'center' : 'flex-start' }}>
-            <TouchableOpacity onPress={() => setFilterType('all')} style={[styles.filterChip, filterType === 'all' && { backgroundColor: colors.primary }]}>
+            <TouchableOpacity accessibilityRole="button" onPress={() => setFilterType('all')} style={[styles.filterChip, filterType === 'all' && { backgroundColor: colors.primary }]}>
               <Text style={{ color: filterType === 'all' ? '#fff' : colors.textSecondary, fontWeight: 'bold', fontSize: 13 }}>{t('All')}</Text>
             </TouchableOpacity>
             {boards.map(board => (
-              <TouchableOpacity key={board.id} onPress={() => setFilterType(board.id)} style={[styles.filterChip, filterType === board.id && { backgroundColor: colors.primary }]}>
+              <TouchableOpacity accessibilityRole="button" key={board.id} onPress={() => setFilterType(board.id)} style={[styles.filterChip, filterType === board.id && { backgroundColor: colors.primary }]}>
                 <Text style={{ color: filterType === board.id ? '#fff' : colors.textSecondary, fontWeight: 'bold', fontSize: 13 }}>
                   {board.name === 'Main' ? t('Tasks') : board.name}
                 </Text>
@@ -351,7 +351,7 @@ export default function DashboardScreen({ navigation }) {
         </View>
 
         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-          <TouchableOpacity onPress={handlePrevMode} hitSlop={{top:20, bottom:20, left:20, right:20}} style={{ marginRight: 10 }}>
+          <TouchableOpacity accessibilityRole="button" onPress={handlePrevMode} hitSlop={{top:20, bottom:20, left:20, right:20}} style={{ marginRight: 10 }}>
             <IconLeft color={colors.textSecondary} />
           </TouchableOpacity>
 
@@ -399,7 +399,7 @@ export default function DashboardScreen({ navigation }) {
           </View>
             </View>
           </View>
-          <TouchableOpacity onPress={handleNextMode} hitSlop={{top:20, bottom:20, left:20, right:20}} style={{ marginLeft: 10 }}>
+          <TouchableOpacity accessibilityRole="button" onPress={handleNextMode} hitSlop={{top:20, bottom:20, left:20, right:20}} style={{ marginLeft: 10 }}>
             <IconRight color={colors.textSecondary} />
           </TouchableOpacity>
         </View>

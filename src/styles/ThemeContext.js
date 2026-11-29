@@ -90,10 +90,10 @@ export const ThemeProvider = ({ children }) => {
       colors.surfaceContainerHigh = isDark ? '#2B2A38' : '#EEEEF4';
       colors.surfaceContainerHighest = isDark ? '#333242' : '#E8E8EE';
       colors.cardBg = isDark ? '#1F1E26' : '#FFFFFF';
-      colors.cardBorder = isDark ? '#2E2D3A' : '#ECECEF';
+      colors.cardBorder = isDark ? '#78768A' : '#757586';
       colors.textPrimary = isDark ? '#FFFFFF' : '#1A1A24';
-      colors.textSecondary = isDark ? '#9E9EB2' : '#7D7D8E';
-      colors.borderColor = isDark ? '#2E2D3A' : '#ECECEF';
+      colors.textSecondary = isDark ? '#9E9EB2' : '#5C5C6E';
+      colors.borderColor = isDark ? '#78768A' : '#757586';
       colors.danger = hexFromArgb(scheme.error);
       colors.errorContainer = hexFromArgb(scheme.errorContainer);
       colors.onErrorContainer = hexFromArgb(scheme.onErrorContainer);

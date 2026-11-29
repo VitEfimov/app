@@ -482,7 +482,7 @@ export default function TaskQuickMenuModal({
 
   return (
     <>
-    <Modal
+    <Modal accessibilityViewIsModal={true}
       isVisible={Boolean(isVisible && hasTask)}
       onSwipeComplete={onClose}
       swipeDirection={['down']}

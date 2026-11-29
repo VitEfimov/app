@@ -2004,7 +2004,7 @@ useEffect(() => {
   };
 
   return (
-    <Modal 
+    <Modal accessibilityViewIsModal={true} 
       testID="task_details_modal"
       isVisible={Boolean(isVisible && hasTask)} 
       onSwipeComplete={handleClose}
@@ -2231,7 +2231,7 @@ useEffect(() => {
                 <View style={{ backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.03)', borderRadius: 14, paddingHorizontal: 12, paddingVertical: 10, marginBottom: isVeryCompact ? 8 : (isCompact ? 10 : 12), gap: 6 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                      <TouchableOpacity
+                      <TouchableOpacity accessibilityRole="button"
                         onPress={() => setShowCurrencyModal(true)}
                         accessible={true}
                         accessibilityRole="button"
@@ -2240,7 +2240,7 @@ useEffect(() => {
                       >
                         <Text style={{ fontSize: 14, fontWeight: '700', color: '#10B981' }}>{effectiveTaskCurrencyMeta.symbol}</Text>
                       </TouchableOpacity>
-                      <TouchableOpacity onPress={() => setShowCurrencyModal(true)}>
+                      <TouchableOpacity accessibilityRole="button" onPress={() => setShowCurrencyModal(true)}>
                         <Text style={{ fontSize: 14, fontWeight: '600', color: colors.textPrimary }}>
                           {t('Price') || 'Price'} ({effectiveTaskCurrencyMeta.code})
                         </Text>
@@ -2251,6 +2251,7 @@ useEffect(() => {
                         {effectiveTaskCurrencyMeta.symbol}
                       </Text>
                       <TextInput
+                        accessibilityLabel={t('Price') || 'Price'}
                         testID="task_details_price_input"
                         value={itemPriceInput}
                         onChangeText={(txt) => {
@@ -2273,7 +2274,7 @@ useEffect(() => {
                         style={{ flex: 1, fontSize: 14, fontWeight: '600', color: colors.textPrimary, paddingVertical: 4, textAlign: 'right' }}
                       />
                       {itemPriceInput.length > 0 && (
-                        <TouchableOpacity onPress={() => setItemPriceInput('')} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} style={{ marginLeft: 6 }}>
+                        <TouchableOpacity accessibilityRole="button" onPress={() => setItemPriceInput('')} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} style={{ marginLeft: 6 }}>
                           <Text style={{ fontSize: 14, color: colors.textSecondary, fontWeight: '700' }}>×</Text>
                         </TouchableOpacity>
                       )}
@@ -2307,7 +2308,7 @@ useEffect(() => {
                   {['Carry-On', 'Checked Bag', 'Backpack', 'Essentials'].map((cat) => {
                     const isSel = (itemCategoryState || 'Carry-On') === cat;
                     return (
-                      <TouchableOpacity
+                      <TouchableOpacity accessibilityRole="button"
                         key={cat}
                         onPress={() => setItemCategoryState(cat)}
                         style={{
@@ -2344,7 +2345,7 @@ useEffect(() => {
                   </View>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                     {[1, 2, 3, 4, 5].map((star) => (
-                      <TouchableOpacity
+                      <TouchableOpacity accessibilityRole="button"
                         key={star}
                         onPress={() => setItemRatingState(prev => prev === star ? 0 : star)}
                         hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
@@ -2360,7 +2361,7 @@ useEffect(() => {
                   {['Books', 'Movies/TV', 'Courses'].map((cat) => {
                     const isSel = (itemCategoryState || 'Books') === cat;
                     return (
-                      <TouchableOpacity
+                      <TouchableOpacity accessibilityRole="button"
                         key={cat}
                         onPress={() => setItemCategoryState(cat)}
                         style={{
@@ -2434,7 +2435,7 @@ useEffect(() => {
                           ? '#EF4444'
                           : (colors.borderColor || '#D1D5DB');
                       return (
-                        <TouchableOpacity
+                        <TouchableOpacity accessibilityRole="button"
                           key={dot.dateStr}
                           onPress={() => {
                             setHabitCompletedDatesState(prev => {
@@ -2457,7 +2458,7 @@ useEffect(() => {
                     })}
                   </View>
 
-                  <TouchableOpacity
+                  <TouchableOpacity accessibilityRole="button"
                     onPress={() => {
                       const yesterdayKey = dayjs().subtract(1, 'day').format('YYYY-MM-DD');
                       setHabitCompletedDatesState(prev => {
@@ -2495,7 +2496,7 @@ useEffect(() => {
                     ].map((opt) => {
                       const selected = habitSchedule?.preset === opt.id;
                       return (
-                        <TouchableOpacity
+                        <TouchableOpacity accessibilityRole="button"
                           key={opt.id}
                           onPress={() => setHabitSchedule(normalizeHabitSchedule({ preset: opt.id, daysOfWeek: habitSchedule?.daysOfWeek }))}
                           style={{
@@ -2521,7 +2522,7 @@ useEffect(() => {
                         const active = (habitSchedule.daysOfWeek || []).includes(dow);
                         const dayLabel = dayjs().day(dow).format('dd').slice(0, 2);
                         return (
-                          <TouchableOpacity
+                          <TouchableOpacity accessibilityRole="button"
                             key={dow}
                             onPress={() => {
                               const current = new Set(habitSchedule.daysOfWeek || []);
@@ -2837,7 +2838,7 @@ useEffect(() => {
 
                     {/* Recorder Controls: Cancel, Pause/Resume, Save */}
                     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 2 }}>
-                      <TouchableOpacity
+                      <TouchableOpacity accessibilityRole="button"
                         testID="voice_record_cancel_btn"
                         onPress={handleCancelVoiceRecording}
                         activeOpacity={0.75}
@@ -2858,7 +2859,7 @@ useEffect(() => {
                       </TouchableOpacity>
 
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                        <TouchableOpacity
+                        <TouchableOpacity accessibilityRole="button"
                           testID="voice_record_pause_btn"
                           onPress={handleTogglePauseVoiceRecording}
                           activeOpacity={0.75}
@@ -2882,7 +2883,7 @@ useEffect(() => {
                           </Text>
                         </TouchableOpacity>
 
-                        <TouchableOpacity
+                        <TouchableOpacity accessibilityRole="button"
                           testID="voice_record_save_btn"
                           onPress={handleSaveVoiceRecording}
                           activeOpacity={0.8}
@@ -2937,7 +2938,7 @@ useEffect(() => {
                             }}
                           >
                             {/* Play / Pause Button */}
-                            <TouchableOpacity
+                            <TouchableOpacity accessibilityRole="button"
                               onPress={() => handleTogglePlayAudio(att)}
                               activeOpacity={0.8}
                               accessible={true}
@@ -2967,7 +2968,7 @@ useEffect(() => {
                                   const isPlayed = isPlayingThis && barProgress <= progressRatio;
                                   const h = Math.max(4, Math.round((Number(lvl) || 0.15) * 22));
                                   return (
-                                    <TouchableOpacity
+                                    <TouchableOpacity accessibilityRole="button"
                                       key={`${att.id}_bar_${bIdx}`}
                                       activeOpacity={0.7}
                                       onPress={() => handleSeekAudio(att, bIdx, bars.length)}
@@ -2997,7 +2998,7 @@ useEffect(() => {
 
                                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                                   {Boolean(att.transcript) && (
-                                    <TouchableOpacity
+                                    <TouchableOpacity accessibilityRole="button"
                                       onPress={() => {
                                         if (notesRef.current?.appendText) {
                                           notesRef.current.appendText(att.transcript);
@@ -3017,7 +3018,7 @@ useEffect(() => {
                                     </TouchableOpacity>
                                   )}
 
-                                  <TouchableOpacity
+                                  <TouchableOpacity accessibilityRole="button"
                                     onPress={handleCycleAudioSpeed}
                                     style={{
                                       paddingHorizontal: 6,
@@ -3035,7 +3036,7 @@ useEffect(() => {
                             </View>
 
                             {/* Delete Voice Attachment Button */}
-                            <TouchableOpacity
+                            <TouchableOpacity accessibilityRole="button"
                               onPress={() => removeAttachment(att.id)}
                               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                               accessible={true}
@@ -3066,7 +3067,7 @@ useEffect(() => {
                       .map(att => (
                         <View key={att.id} style={styles.attachmentItem}>
                           {att.type === 'image' ? (
-                            <TouchableOpacity 
+                            <TouchableOpacity accessibilityRole="button" 
                               onPress={() => setSelectedFullscreenImage(att.uri)} 
                               activeOpacity={0.8}
                               accessible={true}
@@ -3077,7 +3078,7 @@ useEffect(() => {
                               <Image source={{ uri: att.uri }} style={styles.attachmentThumb} />
                             </TouchableOpacity>
                           ) : (
-                            <TouchableOpacity 
+                            <TouchableOpacity accessibilityRole="button" 
                               onPress={() => openDocument(att.uri, att.mimeType)} 
                               activeOpacity={0.8}
                               accessible={true}
@@ -3091,7 +3092,7 @@ useEffect(() => {
                               </View>
                             </TouchableOpacity>
                           )}
-                          <TouchableOpacity 
+                          <TouchableOpacity accessibilityRole="button" 
                             style={styles.attachmentRemoveBtn} 
                             onPress={() => removeAttachment(att.id)}
                             accessible={true}
@@ -3310,7 +3311,7 @@ useEffect(() => {
 
         {Boolean(isAttachmentOptionsVisible) && (
           <View style={[StyleSheet.absoluteFillObject, styles.calendarOverlay, { zIndex: 99999, elevation: 99999 }]}>
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               activeOpacity={1}
               style={StyleSheet.absoluteFill}
               onPress={() => setAttachmentOptionsVisible(false)}
@@ -3498,7 +3499,7 @@ useEffect(() => {
 
         {Boolean(showDatePicker) && (
           <View style={[StyleSheet.absoluteFillObject, styles.calendarOverlay, { zIndex: 99998, elevation: 99998 }]}>
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               activeOpacity={1}
               style={StyleSheet.absoluteFill}
               onPress={() => setShowDatePicker(false)}
@@ -3575,7 +3576,7 @@ useEffect(() => {
               );
             })()}
               <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 15, paddingRight: 10 }}>
-                <TouchableOpacity 
+                <TouchableOpacity accessibilityRole="button" 
                   style={{ padding: 10, paddingHorizontal: 20 }} 
                   onPress={() => setShowDatePicker(false)}
                 >
@@ -3653,7 +3654,7 @@ useEffect(() => {
           <View style={[StyleSheet.absoluteFillObject, styles.fullscreenImageOverlay, { zIndex: 999999, elevation: 999999 }]}>
             <View style={styles.fullscreenImageContainer}>
               <View style={styles.fullscreenImageTopBar}>
-                <TouchableOpacity 
+                <TouchableOpacity accessibilityRole="button" 
                   style={styles.fullscreenActionButton}
                   onPress={() => openDocument(selectedFullscreenImage, 'image/jpeg')}
                   activeOpacity={0.8}
@@ -3672,7 +3673,7 @@ useEffect(() => {
                   </Text>
                 </TouchableOpacity>
 
-                <TouchableOpacity 
+                <TouchableOpacity accessibilityRole="button" 
                   style={styles.fullscreenImageClose} 
                   onPress={() => setSelectedFullscreenImage(null)}
                   activeOpacity={0.8}
@@ -3743,7 +3744,7 @@ useEffect(() => {
       {/* Quick Currency Selector Overlay */}
       {Boolean(showCurrencyModal) && (
         <View style={[StyleSheet.absoluteFillObject, styles.calendarOverlay, { zIndex: 99999, elevation: 99999 }]}>
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button"
             style={StyleSheet.absoluteFill}
             activeOpacity={1}
             onPress={() => setShowCurrencyModal(false)}
@@ -3771,7 +3772,7 @@ useEffect(() => {
               <Text style={{ fontSize: 16, fontWeight: 'bold', color: colors.textPrimary }}>
                 {t('Currency') || 'Currency'}
               </Text>
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 onPress={() => setShowCurrencyModal(false)}
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 style={{ padding: 4 }}
@@ -3780,7 +3781,7 @@ useEffect(() => {
               </TouchableOpacity>
             </View>
 
-            <TextInput
+            <TextInput accessibilityLabel={t('Type currency code e.g. USD, EUR, $') || 'USD, EUR, RUB, $...'}
               style={{
                 backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.04)',
                 borderWidth: 1,
@@ -3811,7 +3812,7 @@ useEffect(() => {
                 const isSel = (itemCurrencyState || modalCurrencyCode) === code;
                 const meta = getCurrencyMeta(code);
                 return (
-                  <TouchableOpacity
+                  <TouchableOpacity accessibilityRole="button"
                     key={code}
                     onPress={() => {
                       setItemCurrencyState(code);

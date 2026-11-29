@@ -116,6 +116,7 @@ export default function BottomMenu(props) {
             activeOpacity={0.7}
             style={styles.tabButton}
             accessibilityRole="tab"
+            accessibilityLabel={tab.label}
             accessibilityState={{ selected: isFocused }}
           >
             <View style={styles.iconWrapper}>

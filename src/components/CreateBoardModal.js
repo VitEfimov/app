@@ -252,7 +252,7 @@ export default function CreateBoardModal({
   };
 
   return (
-    <Modal
+    <Modal accessibilityViewIsModal={true}
       isVisible={isVisible}
       onSwipeComplete={onClose}
       swipeDirection={['down']}
@@ -354,7 +354,7 @@ export default function CreateBoardModal({
             ]}>
               {t('Category name') || 'Category name'}
             </Text>
-            <TextInput
+            <TextInput accessibilityLabel={t('e.g. Birthdays, Sprint, Work') || 'e.g. Birthdays, Sprint, Work'}
               testID="prompt_input"
               style={[
                 styles.input,

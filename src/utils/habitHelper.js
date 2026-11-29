@@ -7,14 +7,50 @@ const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
 export function toDateKey(val) {
   if (!val) return null;
   if (typeof val === 'string') {
-    const head = val.trim().slice(0, 10);
+    const head = val.length === 10 ? val : val.trim().slice(0, 10);
     if (DATE_KEY_RE.test(head)) {
-      const parsed = dayjs(head);
-      if (parsed.isValid()) return head;
+      const m = (head.charCodeAt(5) - 48) * 10 + (head.charCodeAt(6) - 48);
+      const d = (head.charCodeAt(8) - 48) * 10 + (head.charCodeAt(9) - 48);
+      if (m >= 1 && m <= 12 && d >= 1 && d <= 31) return head;
     }
   }
   const d = dayjs(val);
   return d.isValid() ? d.format('YYYY-MM-DD') : null;
+}
+
+const EPOCH_DAY_CACHE = new Map();
+const EPOCH_TO_KEY_CACHE = new Map();
+
+function dateKeyToEpochDay(dateKey) {
+  let cached = EPOCH_DAY_CACHE.get(dateKey);
+  if (cached !== undefined) return cached;
+  const y = +dateKey.slice(0, 4);
+  const m = +dateKey.slice(5, 7) - 1;
+  const d = +dateKey.slice(8, 10);
+  cached = Math.floor(Date.UTC(y, m, d) / 86400000);
+  if (EPOCH_DAY_CACHE.size < 4000) {
+    EPOCH_DAY_CACHE.set(dateKey, cached);
+    EPOCH_TO_KEY_CACHE.set(cached, dateKey);
+  }
+  return cached;
+}
+
+function epochDayToDateKey(epochDay) {
+  let cached = EPOCH_TO_KEY_CACHE.get(epochDay);
+  if (cached !== undefined) return cached;
+  cached = new Date(epochDay * 86400000).toISOString().slice(0, 10);
+  if (EPOCH_TO_KEY_CACHE.size < 4000) {
+    EPOCH_TO_KEY_CACHE.set(epochDay, cached);
+  }
+  return cached;
+}
+
+function isScheduledOnEpochDay(normSchedule, epochDay) {
+  if (normSchedule.preset === 'daily') return true;
+  const dow = ((epochDay + 4) % 7 + 7) % 7;
+  if (normSchedule.preset === 'weekdays') return dow >= 1 && dow <= 5;
+  if (normSchedule.preset === 'weekends') return dow === 0 || dow === 6;
+  return normSchedule.daysOfWeek.includes(dow);
 }
 
 export function normalizeHabitSchedule(raw) {
@@ -113,24 +149,34 @@ export function normalizeHabitCompletedDates(task, todayStr = dayjs().format('YY
   return Array.from(dates).sort();
 }
 
-function computeHistoricalLongestStreak(completedDates, schedule) {
-  if (!completedDates || completedDates.length === 0) return 0;
-  const completedSet = new Set(completedDates);
-  const firstDate = dayjs(completedDates[0]);
-  const lastDate = dayjs(completedDates[completedDates.length - 1]);
-  if (!firstDate.isValid() || !lastDate.isValid()) return completedDates.length;
+function computeHistoricalLongestStreak(completedEpochs, norm) {
+  const len = completedEpochs ? completedEpochs.length : 0;
+  if (len === 0) return 0;
+  let best = 1;
+  let run = 1;
+  const isDaily = norm.preset === 'daily';
 
-  const totalSpan = Math.min(Math.max(lastDate.diff(firstDate, 'day'), 0), 1500);
-  let best = 0;
-  let run = 0;
-
-  for (let i = 0; i <= totalSpan; i++) {
-    const dStr = firstDate.add(i, 'day').format('YYYY-MM-DD');
-    if (completedSet.has(dStr)) {
+  for (let i = 1; i < len; i++) {
+    const prev = completedEpochs[i - 1];
+    const curr = completedEpochs[i];
+    const diff = curr - prev;
+    if (diff <= 0) continue;
+    if (diff === 1) {
       run++;
       if (run > best) best = run;
-    } else if (isHabitScheduledOnDate(schedule, dStr)) {
-      run = 0;
+    } else if (isDaily) {
+      run = 1;
+    } else {
+      let missedScheduled = false;
+      const maxCheck = Math.min(curr - 1, prev + 365);
+      for (let ep = prev + 1; ep <= maxCheck; ep++) {
+        if (isScheduledOnEpochDay(norm, ep)) {
+          missedScheduled = true;
+          break;
+        }
+      }
+      run = missedScheduled ? 1 : run + 1;
+      if (run > best) best = run;
     }
   }
 
@@ -147,15 +193,20 @@ export function computeHabitStats(
   streakMode = 'grace'
 ) {
   const today = toDateKey(todayStr) || dayjs().format('YYYY-MM-DD');
-  const todayObj = dayjs(today);
+  const todayEpoch = dateKeyToEpochDay(today);
   const schedule = normalizeHabitSchedule(task?.habitSchedule);
   const completedDates = normalizeHabitCompletedDates(task, today);
-  const completedSet = new Set(completedDates);
+  const completedEpochs = new Int32Array(completedDates.length);
+  const completedEpochSet = new Set();
+  for (let i = 0; i < completedDates.length; i++) {
+    const ep = dateKeyToEpochDay(completedDates[i]);
+    completedEpochs[i] = ep;
+    completedEpochSet.add(ep);
+  }
 
-  const completedToday = completedSet.has(today);
-  const yesterdayStr = todayObj.subtract(1, 'day').format('YYYY-MM-DD');
-  const completedYesterday = completedSet.has(yesterdayStr);
-  const isScheduledToday = isHabitScheduledOnDate(schedule, today);
+  const completedToday = completedEpochSet.has(todayEpoch);
+  const completedYesterday = completedEpochSet.has(todayEpoch - 1);
+  const isScheduledToday = isScheduledOnEpochDay(schedule, todayEpoch);
 
   // Earliest known tracking boundary so newly created habits don't show false past misses
   const candidates = [];
@@ -167,6 +218,7 @@ export function computeHabitStats(
   candidates.push(today);
   candidates.sort();
   const trackingStart = candidates[0];
+  const trackingStartEpoch = dateKeyToEpochDay(trackingStart);
 
   // 1. Current streak (strict = 0 missed scheduled days allowed; grace = 1 freeze skip allowed)
   const maxGraceSkips = streakMode === 'strict' ? 0 : 1;
@@ -174,20 +226,20 @@ export function computeHabitStats(
   let streak = completedToday ? 1 : 0;
 
   for (let offset = 1; offset <= 730; offset++) {
-    const dStr = todayObj.subtract(offset, 'day').format('YYYY-MM-DD');
-    if (completedSet.has(dStr)) {
+    const ep = todayEpoch - offset;
+    if (completedEpochSet.has(ep)) {
       streak++;
       continue;
     }
-    if (dStr < trackingStart && completedDates.length === 0) {
+    if (ep < trackingStartEpoch && completedDates.length === 0) {
       break;
     }
-    const scheduled = isHabitScheduledOnDate(schedule, dStr);
+    const scheduled = isScheduledOnEpochDay(schedule, ep);
     if (!scheduled) {
       // Rest day does not break streak
       continue;
     }
-    if (skipsUsed < maxGraceSkips && dStr >= trackingStart) {
+    if (skipsUsed < maxGraceSkips && ep >= trackingStartEpoch) {
       skipsUsed++;
       continue;
     }
@@ -214,35 +266,35 @@ export function computeHabitStats(
   // 2. Count consecutive missed scheduled days strictly before today
   let missedScheduledDays = 0;
   for (let offset = 1; offset <= 365; offset++) {
-    const dStr = todayObj.subtract(offset, 'day').format('YYYY-MM-DD');
-    if (completedSet.has(dStr)) {
+    const ep = todayEpoch - offset;
+    if (completedEpochSet.has(ep)) {
       break;
     }
-    if (dStr < trackingStart) {
+    if (ep < trackingStartEpoch) {
       break;
     }
-    if (isHabitScheduledOnDate(schedule, dStr)) {
+    if (isScheduledOnEpochDay(schedule, ep)) {
       missedScheduledDays++;
     }
   }
 
   const daysSinceLastCompleted = lastCompletedDate
-    ? Math.max(0, todayObj.diff(dayjs(lastCompletedDate), 'day'))
+    ? Math.max(0, todayEpoch - dateKeyToEpochDay(lastCompletedDate))
     : null;
 
   // 3. Best streak across all history
-  const historicalBest = computeHistoricalLongestStreak(completedDates, schedule);
+  const historicalBest = computeHistoricalLongestStreak(completedEpochs, schedule);
   const storedBest = Number(task?.habitBestStreak) || 0;
   const bestStreak = Math.max(storedBest, historicalBest, streak);
 
   // 4. 7-day consistency dots (6 days ago -> today)
   const last7Days = [];
   for (let offset = 6; offset >= 0; offset--) {
-    const dObj = todayObj.subtract(offset, 'day');
-    const dateStr = dObj.format('YYYY-MM-DD');
+    const ep = todayEpoch - offset;
+    const dateStr = epochDayToDateKey(ep);
     const isToday = offset === 0;
-    const isScheduled = isHabitScheduledOnDate(schedule, dateStr);
-    const isCompleted = completedSet.has(dateStr);
+    const isScheduled = isScheduledOnEpochDay(schedule, ep);
+    const isCompleted = completedEpochSet.has(ep);
 
     let state = 'rest';
     if (isCompleted) {
@@ -259,7 +311,7 @@ export function computeHabitStats(
 
     last7Days.push({
       dateStr,
-      dayIndex: dObj.day(),
+      dayIndex: ((ep + 4) % 7 + 7) % 7,
       isToday,
       isScheduled,
       isCompleted,

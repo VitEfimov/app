@@ -34,7 +34,7 @@ import GoogleDrawer from '../components/calendar/GoogleDrawer';
 import CreateBoardModal from '../components/CreateBoardModal';
 import CalendarDayOptionsModal from '../components/calendar/CalendarDayOptionsModal';
 import YearPickerModal, { parseCalendarHeaderDate } from '../components/YearPickerModal';
-import { updateTask, updateMultipleTasks, deleteTask, deleteMultipleTasks, batchSyncCalendarTasks } from '../features/taskSlice';
+import { updateTask, updateMultipleTasks, deleteTask, deleteMultipleTasks, addMultipleTasks, batchSyncCalendarTasks } from '../features/taskSlice';
 import { setGoogleDrawerOpen, setThemeMode } from '../features/themeSlice';
 import { addBoardAsync } from '../features/userSlice';
 import { getBoardColor } from '../utils/boardColors';
@@ -288,6 +288,8 @@ export default function CalendarScreen({ navigation, route }) {
   };
 
   const handleCompleteSelected = () => {
+    const selectedIdSet = new Set(selectionMode.selectedTaskIds.map(String));
+    const selectedTasksObjects = selectedTasks.filter(t => t && selectedIdSet.has(String(t.id || t._id)));
     setConfirmConfig({
       isVisible: true,
       title: t('Complete Tasks') || 'Complete Tasks',
@@ -298,12 +300,24 @@ export default function CalendarScreen({ navigation, route }) {
         dispatch(updateMultipleTasks({ taskIds: selectionMode.selectedTaskIds, changes: { completed: true } }));
         setSelectionMode({ isActive: false, selectedTaskIds: [] });
         setConfirmConfig(prev => ({ ...prev, isVisible: false }));
-        if (showToast) showToast(t('Tasks completed') || 'Tasks completed');
+        if (showToast) {
+          showToast(
+            t('Tasks completed') || 'Tasks completed',
+            t('Undo'),
+            () => {
+              dispatch(updateMultipleTasks({
+                updates: selectedTasksObjects.map(task => ({ taskId: task.id || task._id, completed: task.completed }))
+              }));
+            }
+          );
+        }
       }
     });
   };
 
   const handleDeleteSelected = () => {
+    const selectedIdSet = new Set(selectionMode.selectedTaskIds.map(String));
+    const selectedTasksObjects = selectedTasks.filter(t => t && selectedIdSet.has(String(t.id || t._id)));
     setConfirmConfig({
       isVisible: true,
       title: t('Delete Tasks') || 'Delete Tasks',
@@ -314,7 +328,15 @@ export default function CalendarScreen({ navigation, route }) {
         dispatch(deleteMultipleTasks({ taskIds: selectionMode.selectedTaskIds }));
         setSelectionMode({ isActive: false, selectedTaskIds: [] });
         setConfirmConfig(prev => ({ ...prev, isVisible: false }));
-        if (showToast) showToast(t('Tasks deleted') || 'Tasks deleted');
+        if (showToast) {
+          showToast(
+            t('Tasks deleted') || 'Tasks deleted',
+            t('Undo'),
+            () => {
+              dispatch(addMultipleTasks({ tasks: selectedTasksObjects }));
+            }
+          );
+        }
       }
     });
   };
@@ -674,7 +696,7 @@ export default function CalendarScreen({ navigation, route }) {
             {renderThemeIcon()}
           </TouchableOpacity>
 
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button"
             activeOpacity={0.75}
             onPress={() => setIsSearchActive(!isSearchActive)}
             style={[styles.headerIconCircle, { backgroundColor: colors.bgCard, borderColor: colors.borderColor }]}
@@ -690,7 +712,7 @@ export default function CalendarScreen({ navigation, route }) {
       {isSearchActive && (
         <View style={[styles.searchBarWrapper, { backgroundColor: colors.bgCard, borderColor: colors.borderColor }]}>
           <IconSearch color={colors.textSecondary} size={16} />
-          <TextInput
+          <TextInput accessibilityLabel={t('Search day tasks...') || 'Search day tasks...'}
             style={[styles.searchInput, { color: colors.textPrimary }]}
             placeholder={t('Search day tasks...') || 'Search day tasks...'}
             placeholderTextColor={colors.textSecondary}
@@ -699,7 +721,7 @@ export default function CalendarScreen({ navigation, route }) {
             autoFocus={true}
           />
           {searchQuery.length > 0 && (
-            <TouchableOpacity onPress={() => setSearchQuery('')}>
+            <TouchableOpacity accessibilityRole="button" onPress={() => setSearchQuery('')}>
               <Text style={{ color: colors.textSecondary, fontSize: 16 }}>✕</Text>
             </TouchableOpacity>
           )}
@@ -824,7 +846,7 @@ export default function CalendarScreen({ navigation, route }) {
               {t('Focused on') || 'Focused on'}: <Text style={{ fontWeight: '700' }}>{activeBoard.name === 'Main' ? (t('Main') || 'Main') : activeBoard.name}</Text>
             </Text>
           </View>
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button"
             style={[styles.cancelFocusBtn, { backgroundColor: colors.bgCard, borderColor: colors.borderColor }]}
             onPress={() => setFilterBoardId(null)}
             activeOpacity={0.7}
@@ -840,7 +862,7 @@ export default function CalendarScreen({ navigation, route }) {
 
       {/* Filter pill & Back to today row */}
       <View style={styles.calendarSubRow}>
-        <TouchableOpacity
+        <TouchableOpacity accessibilityRole="button"
           activeOpacity={0.75}
           onPress={() => dispatch(setGoogleDrawerOpen(true))}
           style={[
@@ -856,7 +878,7 @@ export default function CalendarScreen({ navigation, route }) {
             {activeBoard ? (activeBoard.name === 'Main' ? (t('Main') || 'Main') : activeBoard.name) : (t('All Categories') || 'All categories')}
           </Text>
           {activeBoard && (
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               onPress={(e) => {
                 e?.stopPropagation && e.stopPropagation();
                 setFilterBoardId(null);
@@ -871,7 +893,7 @@ export default function CalendarScreen({ navigation, route }) {
           )}
         </TouchableOpacity>
 
-        <TouchableOpacity
+        <TouchableOpacity accessibilityRole="button"
           activeOpacity={0.7}
           onPress={() => {
             setSelectedDate(todayStr);
@@ -1018,19 +1040,19 @@ export default function CalendarScreen({ navigation, route }) {
         <View style={[styles.actionBar, { backgroundColor: colors.bgCard, borderTopColor: colors.borderColor }]}>
           <Text style={[styles.actionBarText, { color: colors.textPrimary }]}>{selectionMode.selectedTaskIds.length} {t('Selected') || 'Selected'}</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.actionBarButtons} style={{ flex: 1, marginLeft: 10 }}>
-            <TouchableOpacity onPress={handleSelectAll} style={styles.actionBtn}>
+            <TouchableOpacity accessibilityRole="button" onPress={handleSelectAll} style={styles.actionBtn}>
               <Text style={{ color: primaryAccent, fontWeight: 'bold' }}>{t('All') || 'All'}</Text>
             </TouchableOpacity>
-            <TouchableOpacity onPress={handleShareSelected} style={styles.actionBtn}>
+            <TouchableOpacity accessibilityRole="button" onPress={handleShareSelected} style={styles.actionBtn}>
               <Text style={{ color: '#2196f3', fontWeight: 'bold' }}>{t('Share') || 'Share'}</Text>
             </TouchableOpacity>
-            <TouchableOpacity onPress={handleCompleteSelected} style={styles.actionBtn}>
+            <TouchableOpacity accessibilityRole="button" onPress={handleCompleteSelected} style={styles.actionBtn}>
               <Text style={{ color: primaryAccent, fontWeight: 'bold' }}>{t('Complete') || 'Complete'}</Text>
             </TouchableOpacity>
-            <TouchableOpacity onPress={handleDeleteSelected} style={styles.actionBtn}>
+            <TouchableOpacity accessibilityRole="button" onPress={handleDeleteSelected} style={styles.actionBtn}>
               <Text style={{ color: '#f44336', fontWeight: 'bold' }}>{t('Delete') || 'Delete'}</Text>
             </TouchableOpacity>
-            <TouchableOpacity onPress={() => setSelectionMode({ isActive: false, selectedTaskIds: [] })} style={styles.actionBtn}>
+            <TouchableOpacity accessibilityRole="button" onPress={() => setSelectionMode({ isActive: false, selectedTaskIds: [] })} style={styles.actionBtn}>
               <Text style={{ color: colors.textSecondary, fontWeight: 'bold' }}>{t('Cancel') || 'Cancel'}</Text>
             </TouchableOpacity>
           </ScrollView>

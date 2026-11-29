@@ -28,7 +28,8 @@
             android:id="@+id/widget_compact_date_tile"
             android:layout_width="46dp"
             android:layout_height="46dp"
-            android:layout_marginRight="10dp">
+            android:layout_marginRight="10dp"
+            android:contentDescription="Open calendar for today">
 
             <ImageView
                 android:id="@+id/widget_compact_date_bg"
@@ -114,9 +115,11 @@
         <!-- Direct Complete Check-off Button -->
         <FrameLayout
             android:id="@+id/widget_compact_check_btn"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:layout_marginLeft="6dp">
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:padding="6dp"
+            android:layout_marginLeft="2dp"
+            android:contentDescription="Complete task">
 
             <ImageView
                 android:id="@+id/widget_compact_check_bg"
@@ -140,9 +143,11 @@
         <!-- Quick Add + Button -->
         <FrameLayout
             android:id="@+id/widget_compact_add_btn"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:layout_marginLeft="6dp">
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:padding="6dp"
+            android:layout_marginLeft="2dp"
+            android:contentDescription="Add task">
 
             <ImageView
                 android:id="@+id/widget_compact_add_bg"

@@ -380,7 +380,7 @@ const InlineAddTask = React.memo(function InlineAddTask({ sectionId, isActive, o
         style={styles.modalOverlayInline} 
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <Pressable style={{ flex: 1 }} onPress={() => setIsEditing(false)} />
+        <Pressable accessibilityRole="button" style={{ flex: 1 }} onPress={() => setIsEditing(false)} />
         <View style={[styles.editContainer, { backgroundColor: colors.bgCard, borderTopColor: colors.borderColor }]}>
           <View style={styles.handleBar} />
           
@@ -437,7 +437,7 @@ const InlineAddTask = React.memo(function InlineAddTask({ sectionId, isActive, o
               {inlineShowPriceChip && (
                 showPriceInput ? (
                   <View style={[styles.chipBtn, { backgroundColor: '#10B9811A', borderColor: '#10B98160', paddingVertical: 2, paddingHorizontal: 6, gap: 4 }]}>
-                    <TouchableOpacity
+                    <TouchableOpacity accessibilityRole="button"
                       onPress={() => setShowCurrencyModal(true)}
                       hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
                       style={{
@@ -454,7 +454,7 @@ const InlineAddTask = React.memo(function InlineAddTask({ sectionId, isActive, o
                         {inlineCurrencySymbol}
                       </Text>
                     </TouchableOpacity>
-                    <TextInput
+                    <TextInput accessibilityLabel={t('Price') || 'Price'}
                       style={{ minWidth: 52, maxWidth: 85, fontSize: 13, fontWeight: '600', color: colors.textPrimary, paddingVertical: 2, paddingHorizontal: 2 }}
                       value={explicitPriceText}
                       onChangeText={(txt) => {
@@ -472,7 +472,7 @@ const InlineAddTask = React.memo(function InlineAddTask({ sectionId, isActive, o
                   </View>
                 ) : (
                   <View style={[styles.chipBtn, { backgroundColor: chipBg, borderColor: cardBorder, paddingVertical: 4, paddingHorizontal: 6, gap: 4 }]}>
-                    <TouchableOpacity
+                    <TouchableOpacity accessibilityRole="button"
                       onPress={(e) => {
                         e.stopPropagation();
                         setShowCurrencyModal(true);
@@ -666,13 +666,13 @@ const InlineAddTask = React.memo(function InlineAddTask({ sectionId, isActive, o
       </Modal>
 
       <Modal visible={showBoardPicker} transparent animationType="fade" onRequestClose={() => setShowBoardPicker(false)}>
-        <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setShowBoardPicker(false)}>
+        <TouchableOpacity accessibilityRole="button" style={styles.modalOverlay} activeOpacity={1} onPress={() => setShowBoardPicker(false)}>
           <View style={[styles.calendarContainer, { backgroundColor: colors.bgCard, padding: 16, width: '85%', alignSelf: 'center' }]}>
             <Text style={{ fontSize: 16, fontWeight: 'bold', color: colors.textPrimary, marginBottom: 16 }}>
               {t('Select Board')}
             </Text>
             {boards.map(b => (
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 key={b.id}
                 style={{
                   flexDirection: 'row',
@@ -724,7 +724,7 @@ const InlineAddTask = React.memo(function InlineAddTask({ sectionId, isActive, o
         animationType="fade"
         onRequestClose={() => setShowCurrencyModal(false)}
       >
-        <TouchableOpacity
+        <TouchableOpacity accessibilityRole="button"
           style={styles.modalOverlay}
           activeOpacity={1}
           onPress={() => setShowCurrencyModal(false)}
@@ -750,7 +750,7 @@ const InlineAddTask = React.memo(function InlineAddTask({ sectionId, isActive, o
               <Text style={{ fontSize: 16, fontWeight: 'bold', color: colors.textPrimary }}>
                 {t('Currency') || 'Currency'}
               </Text>
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 onPress={() => setShowCurrencyModal(false)}
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 style={{ padding: 4 }}
@@ -759,7 +759,7 @@ const InlineAddTask = React.memo(function InlineAddTask({ sectionId, isActive, o
               </TouchableOpacity>
             </View>
 
-            <TextInput
+            <TextInput accessibilityLabel={t('Type currency code e.g. USD, EUR, $') || 'USD, EUR, RUB, $...'}
               style={{
                 backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.04)',
                 borderWidth: 1,
@@ -790,7 +790,7 @@ const InlineAddTask = React.memo(function InlineAddTask({ sectionId, isActive, o
                 const isSel = (explicitCurrency || inlineCurrencyCode) === code;
                 const meta = getCurrencyMeta(code);
                 return (
-                  <TouchableOpacity
+                  <TouchableOpacity accessibilityRole="button"
                     key={code}
                     onPress={() => {
                       setExplicitCurrency(code);

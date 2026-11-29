@@ -157,6 +157,13 @@ class TaskMonthWidgetProvider : AppWidgetProvider() {
             // Wire each of the 42 day cells so tapping any date selects it immediately on the widget
             for (i in 0 until minOf(42, gridRender.cellDateKeys.size)) {
                 val cellDate = gridRender.cellDateKeys[i]
+                val cellTasksCount = snapshot.tasks.count {
+                    it.dateKey == cellDate && !it.completed && it.boardType != "simple_list" && it.boardType != "quick_list"
+                }
+                views.setContentDescription(
+                    CELL_VIEW_IDS[i],
+                    "$cellDate • ${TaskTranslations.formatTasksCount(context, cellTasksCount, lang)}"
+                )
                 val selectDayIntent = Intent(context, TaskWidgetActionReceiver::class.java).apply {
                     action = TaskWidgetActionReceiver.ACTION_WIDGET_SELECT_DATE
                     putExtra(TaskWidgetActionReceiver.EXTRA_DATE_KEY, cellDate)

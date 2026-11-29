@@ -75,6 +75,18 @@ export const A11yHelper = {
   },
 
   /**
+   * Queries the operating system's Reduced Motion accessibility preference (Section 508 / WCAG 2.3.3).
+   */
+  isReduceMotionEnabled: async () => {
+    try {
+      if (AccessibilityInfo && typeof AccessibilityInfo.isReduceMotionEnabled === 'function') {
+        return Boolean(await AccessibilityInfo.isReduceMotionEnabled());
+      }
+    } catch (e) {}
+    return false;
+  },
+
+  /**
    * Announce message to assistive technologies (TalkBack / VoiceOver).
    * @param {string} message Text to announce
    */

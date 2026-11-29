@@ -55,6 +55,9 @@ class TaskCompactWidgetProvider : AppWidgetProvider() {
             val dayNumStr = SimpleDateFormat("d", Locale.US).format(now)
             views.setTextViewText(R.id.widget_compact_dow, dowStr)
             views.setTextViewText(R.id.widget_compact_day_num, dayNumStr)
+            views.setContentDescription(R.id.widget_compact_date_tile, "$dowStr $dayNumStr")
+            views.setContentDescription(R.id.widget_compact_check_btn, TaskTranslations.t(context, "complete", lang))
+            views.setContentDescription(R.id.widget_compact_add_btn, TaskTranslations.t(context, "add_task_btn", lang))
 
             // Find the single most urgent / next upcoming uncompleted task
             val nextTask = snapshot.tasks

@@ -107,7 +107,7 @@ export default function PomodoroScreen() {
           <Text style={[styles.title, { color: colors.textPrimary }]} numberOfLines={1} adjustsFontSizeToFit>{t('Pomodoro')}</Text>
           <Text style={[styles.subtitle, { color: colors.textSecondary }]}>{t('Stay focused, take breaks')}</Text>
         </View>
-        <TouchableOpacity 
+        <TouchableOpacity accessibilityRole="button" 
           style={[styles.settingsBtn, { backgroundColor: colors.surfaceContainer }]}
           onPress={() => dispatch(togglePomodoroSettings(true))}
         >
@@ -120,14 +120,14 @@ export default function PomodoroScreen() {
         
         {/* Work / Break Toggle */}
         <View style={styles.toggleContainer}>
-          <TouchableOpacity 
+          <TouchableOpacity accessibilityRole="button" 
             style={[styles.toggleBtn, !isBreak ? styles.toggleBtnActive : null]}
             onPress={() => { if (isBreak) handleToggleBreak(); }}
             activeOpacity={0.7}
           >
             <Text style={[styles.toggleText, !isBreak && { color: colors.primary }]}>{t('Work Time')}</Text>
           </TouchableOpacity>
-          <TouchableOpacity 
+          <TouchableOpacity accessibilityRole="button" 
             style={[styles.toggleBtn, isBreak ? styles.toggleBtnActive : null]}
             onPress={() => { if (!isBreak) handleToggleBreak(); }}
             activeOpacity={0.7}

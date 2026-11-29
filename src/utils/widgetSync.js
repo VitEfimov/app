@@ -233,16 +233,25 @@ const WIDGET_META_TRANSLATIONS = {
   },
 };
 
+let cachedI18nInstance = undefined;
+function getCachedI18n() {
+  if (cachedI18nInstance !== undefined) return cachedI18nInstance;
+  try {
+    const i18nMod = require('../i18n');
+    cachedI18nInstance = i18nMod?.default || i18nMod || null;
+  } catch (e) {
+    cachedI18nInstance = null;
+  }
+  return cachedI18nInstance;
+}
+
 export function resolveWidgetLanguage(explicitLang = null) {
   let raw = explicitLang;
   if (!raw) {
-    try {
-      const i18nMod = require('../i18n');
-      const i18nInst = i18nMod?.default || i18nMod;
-      if (i18nInst && typeof i18nInst.language === 'string' && i18nInst.language) {
-        raw = i18nInst.language;
-      }
-    } catch (e) {}
+    const i18nInst = getCachedI18n();
+    if (i18nInst && typeof i18nInst.language === 'string' && i18nInst.language) {
+      raw = i18nInst.language;
+    }
   }
   const base = String(raw || 'en').trim().toLowerCase().split(/[-_]/)[0] || 'en';
   return WIDGET_META_TRANSLATIONS[base] ? base : 'en';
@@ -345,14 +354,13 @@ export function formatItemsCountLabel(count, langCode = null) {
 export function translateWidgetMeta(key, langCode = 'en') {
   const normLang = resolveWidgetLanguage(langCode);
   if (key !== 'dayShort') {
-    try {
-      const i18nMod = require('../i18n');
-      const i18nInst = i18nMod?.default || i18nMod;
-      if (i18nInst && typeof i18nInst.t === 'function') {
+    const i18nInst = getCachedI18n();
+    if (i18nInst && typeof i18nInst.t === 'function') {
+      try {
         const res = i18nInst.t(key, { lng: normLang });
         if (res && res !== key) return res;
-      }
-    } catch (e) {}
+      } catch (e) {}
+    }
   }
   const table = WIDGET_META_TRANSLATIONS[normLang] || WIDGET_META_TRANSLATIONS.en;
   if (table && table[key] !== undefined) {
@@ -432,7 +440,13 @@ export function buildWidgetSnapshotFromState(state = {}, options = {}) {
   const taskState = state?.taskReducer || {};
 
   const language = resolveWidgetLanguage(options?.language || themeState.language || themeState.appLanguage);
-  const tw = (key) => translateWidgetMeta(key, language);
+  const twCache = new Map();
+  const tw = (key) => {
+    if (twCache.has(key)) return twCache.get(key);
+    const val = translateWidgetMeta(key, language);
+    twCache.set(key, val);
+    return val;
+  };
 
   const themeMode = themeState.themeMode || 'dark';
   const accentHex = themeState.sourceColor || '#6C5CE7';
@@ -445,11 +459,16 @@ export function buildWidgetSnapshotFromState(state = {}, options = {}) {
 
   const boards = Array.isArray(userState.boards) ? userState.boards : [];
   const boardMap = new Map();
+  const boardColorMap = new Map();
   for (const b of boards) {
     if (!b) continue;
     const bid = String(b.id || b._id || '');
-    if (bid) boardMap.set(bid, b);
+    if (bid) {
+      boardMap.set(bid, b);
+      boardColorMap.set(bid, getBoardColor(b, boards));
+    }
   }
+  const fallbackMainColor = getBoardColor('main', boards);
 
   const activeBoardId = String(userState.activeBoardId || 'main');
   const activeBoardObj = boardMap.get(activeBoardId);
@@ -475,9 +494,8 @@ export function buildWidgetSnapshotFromState(state = {}, options = {}) {
     const rawBoardName = boardObj?.name || (rawBoardId === 'main' || rawBoardId === 'tasks' ? tw('Tasks') : rawBoardId);
     const boardName = rawBoardName === 'Main' ? tw('Main') : rawBoardName;
     const boardType = String(boardObj?.type || t.boardType || (t.isQuickListItem ? 'simple_list' : 'standard')).toLowerCase();
-    const boardColor = boardObj
-      ? getBoardColor(boardObj, boards)
-      : (rawBoardId === 'main' || rawBoardId === 'tasks' ? getBoardColor('main', boards) : accentHex);
+    const boardColor = boardColorMap.get(rawBoardId)
+      || (rawBoardId === 'main' || rawBoardId === 'tasks' ? fallbackMainColor : accentHex);
 
     const isQuickList = boardType === 'simple_list' || boardType === 'quick_list' || Boolean(t.isQuickListItem);
     const dateKey = isQuickList ? extractWidgetTaskDateKey(t, '') : extractWidgetTaskDateKey(t, todayKey);
@@ -513,7 +531,7 @@ export function buildWidgetSnapshotFromState(state = {}, options = {}) {
     const subtaskSummary = subtasks.length > 0 ? `${doneSubtasks}/${subtasks.length}` : '';
 
     let streakDays = 0;
-    if (boardType === 'habits' || Array.isArray(t.habitCompletedDates)) {
+    if (boardType === 'habits' || (Array.isArray(t.habitCompletedDates) && t.habitCompletedDates.length > 0)) {
       const stats = computeHabitStats(t, todayKey, habitStreakMode);
       streakDays = Number(stats?.currentStreak) || 0;
       if (streakDays > bestHabitStreak) bestHabitStreak = streakDays;
@@ -614,6 +632,22 @@ export function buildWidgetSnapshotFromState(state = {}, options = {}) {
     });
   }
 
+  const MAX_WIDGET_SNAPSHOT_TASKS = 200;
+  let finalTasks = widgetTasks;
+  if (widgetTasks.length > MAX_WIDGET_SNAPSHOT_TASKS) {
+    finalTasks = widgetTasks
+      .slice()
+      .sort((a, b) => {
+        if (a.completed !== b.completed) return a.completed ? 1 : -1;
+        const aIsToday = a.dateKey === todayKey ? 0 : a.dateKey < todayKey && a.dateKey !== '' ? 1 : 2;
+        const bIsToday = b.dateKey === todayKey ? 0 : b.dateKey < todayKey && b.dateKey !== '' ? 1 : 2;
+        if (aIsToday !== bIsToday) return aIsToday - bIsToday;
+        if (a.dateKey !== b.dateKey) return a.dateKey.localeCompare(b.dateKey);
+        return a.sortTimeMinutes - b.sortTimeMinutes;
+      })
+      .slice(0, MAX_WIDGET_SNAPSHOT_TASKS);
+  }
+
   return {
     todayKey,
     language,
@@ -626,7 +660,7 @@ export function buildWidgetSnapshotFromState(state = {}, options = {}) {
     dueTodayCount,
     completedTodayCount,
     overdueCount,
-    tasks: widgetTasks,
+    tasks: finalTasks,
   };
 }
 

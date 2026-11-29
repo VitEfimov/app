@@ -10,10 +10,19 @@ import React, {
   useContext,
   createContext,
 } from 'react';
-import { Animated, Easing, Platform, View, StyleSheet } from 'react-native';
+import { Animated, Easing, Platform, View, StyleSheet, AccessibilityInfo } from 'react-native';
 import { PanGestureHandler, State } from 'react-native-gesture-handler';
 
 const USE_NATIVE_DRIVER = Platform.OS !== 'web';
+let osReduceMotionEnabled = false;
+try {
+  AccessibilityInfo?.isReduceMotionEnabled?.().then((val) => {
+    osReduceMotionEnabled = Boolean(val);
+  }).catch(() => {});
+  AccessibilityInfo?.addEventListener?.('reduceMotionChanged', (val) => {
+    osReduceMotionEnabled = Boolean(val);
+  });
+} catch (e) {}
 
 /**
  * ============================================================================
@@ -976,6 +985,18 @@ const ReanimatedSwipeRow = forwardRef(function ReanimatedSwipeRow(
   return (
     <Animated.View
       onLayout={handleRootLayout}
+      accessibilityActions={[
+        { name: 'complete', label: 'Complete task' },
+        { name: 'activate', label: 'Open task actions' },
+      ]}
+      onAccessibilityAction={(event) => {
+        const actionName = event?.nativeEvent?.actionName;
+        if (actionName === 'complete' && typeof onSwipeRightCommit === 'function') {
+          onSwipeRightCommit();
+        } else if (actionName === 'activate' && typeof onSwipeLeftOpen === 'function') {
+          onSwipeLeftOpen();
+        }
+      }}
       style={[
         styles.root,
         isCollapsing && {

@@ -97,6 +97,8 @@ class TaskScheduleWidgetProvider : AppWidgetProvider() {
             }
             views.setTextViewText(R.id.widget_schedule_filter_text, filterDisplay)
             views.setTextColor(R.id.widget_schedule_filter_text, palette.textPrimary)
+            views.setContentDescription(R.id.widget_schedule_filter_btn, filterDisplay)
+            views.setContentDescription(R.id.widget_schedule_add_btn, TaskTranslations.t(context, "add_task_btn", lang))
 
             views.setTextViewText(R.id.widget_schedule_empty_title, TaskTranslations.t(context, "all_caught_up", lang))
             views.setTextViewText(R.id.widget_schedule_empty_subtitle, TaskTranslations.t(context, "empty_schedule_sub", lang))

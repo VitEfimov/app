@@ -57,9 +57,10 @@
             <!-- Prev Month ‹ -->
             <FrameLayout
                 android:id="@+id/widget_month_prev_btn"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
-                android:layout_marginRight="4dp">
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:padding="8dp"
+                android:contentDescription="Previous month">
 
                 <ImageView
                     android:id="@+id/widget_month_prev_bg"
@@ -85,8 +86,11 @@
             <FrameLayout
                 android:id="@+id/widget_month_today_btn"
                 android:layout_width="wrap_content"
-                android:layout_height="28dp"
-                android:layout_marginRight="4dp">
+                android:layout_height="44dp"
+                android:minWidth="44dp"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp"
+                android:contentDescription="Jump to today">
 
                 <ImageView
                     android:id="@+id/widget_month_today_bg"
@@ -112,9 +116,10 @@
             <!-- Next Month › -->
             <FrameLayout
                 android:id="@+id/widget_month_next_btn"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
-                android:layout_marginRight="6dp">
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:padding="8dp"
+                android:contentDescription="Next month">
 
                 <ImageView
                     android:id="@+id/widget_month_next_bg"
@@ -139,8 +144,10 @@
             <!-- Add Task + -->
             <FrameLayout
                 android:id="@+id/widget_month_add_btn"
-                android:layout_width="30dp"
-                android:layout_height="30dp">
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:padding="7dp"
+                android:contentDescription="Add task">
 
                 <ImageView
                     android:id="@+id/widget_month_add_bg"
@@ -300,11 +307,13 @@
                         android:id="@+id/widget_month_open_day_btn"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:minWidth="44dp"
                         android:singleLine="true"
                         android:text="Open Day ›"
                         android:textColor="#A0A0B2"
                         android:textSize="10sp"
-                        android:textStyle="bold" />
+                        android:textStyle="bold"
+                        android:contentDescription="Open selected day in calendar" />
                 </LinearLayout>
 
                 <!-- Preview Row 1 (Tapping checkbox or row toggles completion directly on widget!) -->
@@ -314,28 +323,29 @@
                     android:layout_height="wrap_content"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
-                    android:paddingTop="3dp"
-                    android:paddingBottom="3dp">
+                    android:paddingTop="1dp"
+                    android:paddingBottom="1dp">
 
                     <ImageView
                         android:id="@+id/widget_month_row1_dot"
                         android:layout_width="4dp"
                         android:layout_height="22dp"
-                        android:layout_marginRight="8dp"
+                        android:layout_marginRight="4dp"
                         android:scaleType="fitXY"
                         android:src="@drawable/widget_shape_accent_bar"
                         android:contentDescription="@null" />
 
                     <TextView
                         android:id="@+id/widget_month_row1_check"
-                        android:layout_width="28dp"
-                        android:layout_height="28dp"
-                        android:layout_marginRight="6dp"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:layout_marginRight="2dp"
                         android:gravity="center"
                         android:text="◯"
                         android:textColor="#A0A0B2"
                         android:textSize="15sp"
-                        android:textStyle="bold" />
+                        android:textStyle="bold"
+                        android:contentDescription="Toggle task completion" />
 
                     <TextView
                         android:id="@+id/widget_month_row1_title"
@@ -367,28 +377,29 @@
                     android:layout_height="wrap_content"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
-                    android:paddingTop="3dp"
-                    android:paddingBottom="3dp">
+                    android:paddingTop="1dp"
+                    android:paddingBottom="1dp">
 
                     <ImageView
                         android:id="@+id/widget_month_row2_dot"
                         android:layout_width="4dp"
                         android:layout_height="22dp"
-                        android:layout_marginRight="8dp"
+                        android:layout_marginRight="4dp"
                         android:scaleType="fitXY"
                         android:src="@drawable/widget_shape_accent_bar"
                         android:contentDescription="@null" />
 
                     <TextView
                         android:id="@+id/widget_month_row2_check"
-                        android:layout_width="28dp"
-                        android:layout_height="28dp"
-                        android:layout_marginRight="6dp"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:layout_marginRight="2dp"
                         android:gravity="center"
                         android:text="◯"
                         android:textColor="#A0A0B2"
                         android:textSize="15sp"
-                        android:textStyle="bold" />
+                        android:textStyle="bold"
+                        android:contentDescription="Toggle task completion" />
 
                     <TextView
                         android:id="@+id/widget_month_row2_title"

@@ -116,6 +116,7 @@ class WidgetQuickAddActivity : Activity() {
         }
         val closeBtn = TextView(this).apply {
             text = "✕"
+            contentDescription = TaskTranslations.t(this@WidgetQuickAddActivity, "cancel", lang)
             setTextColor(palette.textSecondary)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             gravity = Gravity.CENTER
@@ -129,6 +130,7 @@ class WidgetQuickAddActivity : Activity() {
         // 2. Task Title Input
         val inputBox = EditText(this).apply {
             hint = TaskTranslations.t(this@WidgetQuickAddActivity, "quick_add_hint", lang)
+            contentDescription = TaskTranslations.t(this@WidgetQuickAddActivity, "quick_add_hint", lang)
             setHintTextColor(palette.textMuted)
             setTextColor(palette.textPrimary)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)

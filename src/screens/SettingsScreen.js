@@ -943,7 +943,7 @@ export default function SettingsScreen({ navigation }) {
               {renderThemeIcon()}
             </TouchableOpacity>
 
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               activeOpacity={0.75}
               onPress={() => setThemeModalVisible(true)}
               style={[styles.headerIconCircle, { backgroundColor: colors.bgCard, borderColor: colors.borderColor }]}
@@ -962,7 +962,7 @@ export default function SettingsScreen({ navigation }) {
 
         <View style={[styles.groupedCard, { backgroundColor: colors.bgCard, borderColor: colors.borderColor }]}>
           {/* Appearance Row */}
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button"
             activeOpacity={0.75}
             onPress={() => setThemeModalVisible(true)}
             style={styles.cardItemRow}
@@ -988,7 +988,7 @@ export default function SettingsScreen({ navigation }) {
           <View style={[styles.divider, { backgroundColor: colors.borderColor || '#F0F0F4' }]} />
 
           {/* Language Row */}
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button"
             activeOpacity={0.75}
             onPress={() => setLanguageModalVisible(true)}
             style={styles.cardItemRow}
@@ -1179,7 +1179,7 @@ export default function SettingsScreen({ navigation }) {
 
                 return (
                   <>
-                    <TouchableOpacity
+                    <TouchableOpacity accessibilityRole="button"
                       testID="settings_target_calendars_picker_btn"
                       activeOpacity={0.75}
                       onPress={() => setCalendarPickerOpen(!isCalendarPickerOpen)}
@@ -1223,7 +1223,7 @@ export default function SettingsScreen({ navigation }) {
                             ? selectedCalIds.length === 0
                             : selectedCalIds.includes(String(calOpt.id));
                           return (
-                            <TouchableOpacity
+                            <TouchableOpacity accessibilityRole="button"
                               key={`cal_opt_${calOpt.id || 'auto'}_${idx}`}
                               testID={`settings_calendar_opt_${calOpt.id || 'auto'}`}
                               style={styles.soundItemRow}
@@ -1277,7 +1277,7 @@ export default function SettingsScreen({ navigation }) {
                 const syncedCount = boardList.filter(b => isBoardCalendarSyncEnabled(b, theme.boardCalendarSync)).length;
                 return (
                   <>
-                    <TouchableOpacity
+                    <TouchableOpacity accessibilityRole="button"
                       testID="settings_synced_boards_toggle"
                       activeOpacity={0.75}
                       onPress={() => setSyncedBoardsOpen(!isSyncedBoardsOpen)}
@@ -1443,7 +1443,7 @@ export default function SettingsScreen({ navigation }) {
           <>
             <View style={[styles.groupedCard, { backgroundColor: colors.bgCard, borderColor: colors.borderColor }]}>
               {/* Notification settings */}
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button"
             activeOpacity={0.75}
             onPress={() => setNotificationSettingsOpen(!isNotificationSettingsOpen)}
             style={styles.cardItemRow}
@@ -1506,7 +1506,7 @@ export default function SettingsScreen({ navigation }) {
                       : 'None';
                     const isSelected = currentGlobal === opt.value;
                     return (
-                      <TouchableOpacity
+                      <TouchableOpacity accessibilityRole="button"
                         key={`global_rem_${opt.value}`}
                         testID={`global_default_reminder_${opt.value}`}
                         onPress={() => {
@@ -1563,7 +1563,7 @@ export default function SettingsScreen({ navigation }) {
                           {boardReminderOpts.map((opt) => {
                             const isSel = boardOverride === opt.value;
                             return (
-                              <TouchableOpacity
+                              <TouchableOpacity accessibilityRole="button"
                                 key={`b_rem_${bId}_${opt.value}`}
                                 onPress={() => dispatch(setBoardDefaultReminder({ boardId: bId, reminder: opt.value }))}
                                 style={{
@@ -1593,7 +1593,7 @@ export default function SettingsScreen({ navigation }) {
           <View style={[styles.divider, { backgroundColor: colors.borderColor || '#F0F0F4' }]} />
 
           {/* Notification sound */}
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button"
             activeOpacity={0.75}
             onPress={() => {
               setSoundPickerOpen(!isSoundPickerOpen);
@@ -1626,7 +1626,7 @@ export default function SettingsScreen({ navigation }) {
               {ALL_SOUND_OPTIONS.map(snd => {
                 const isSelected = (theme.notificationSound || 'notification.wav') === snd.value;
                 return (
-                  <TouchableOpacity
+                  <TouchableOpacity accessibilityRole="button"
                     key={`notif_${snd.value}`}
                     style={styles.soundItemRow}
                     onPress={() => {
@@ -1660,7 +1660,7 @@ export default function SettingsScreen({ navigation }) {
           <View style={[styles.divider, { backgroundColor: colors.borderColor || '#F0F0F4' }]} />
 
           {/* Alarm sound */}
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button"
             activeOpacity={0.75}
             onPress={() => {
               setAlarmSoundPickerOpen(!isAlarmSoundPickerOpen);
@@ -1693,7 +1693,7 @@ export default function SettingsScreen({ navigation }) {
               {ALL_SOUND_OPTIONS.map(snd => {
                 const isSelected = (theme.alarmSound || 'bass_alarm.mp3') === snd.value;
                 return (
-                  <TouchableOpacity
+                  <TouchableOpacity accessibilityRole="button"
                     key={`alarm_${snd.value}`}
                     style={styles.soundItemRow}
                     onPress={() => {
@@ -1727,7 +1727,7 @@ export default function SettingsScreen({ navigation }) {
           <View style={[styles.divider, { backgroundColor: colors.borderColor || '#F0F0F4' }]} />
 
           {/* Default snooze */}
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button"
             activeOpacity={0.75}
             onPress={() => setSnoozePickerOpen(!isSnoozePickerOpen)}
             style={styles.cardItemRow}
@@ -1756,7 +1756,7 @@ export default function SettingsScreen({ navigation }) {
               {snoozeOptions.map(opt => {
                 const isSelected = defaultSnoozeTime === opt.value;
                 return (
-                  <TouchableOpacity
+                  <TouchableOpacity accessibilityRole="button"
                     key={opt.value}
                     style={styles.soundItemRow}
                     onPress={() => {
@@ -1854,7 +1854,7 @@ export default function SettingsScreen({ navigation }) {
         {isPrivacyExpanded && (
           <View style={[styles.groupedCard, { backgroundColor: colors.bgCard, borderColor: colors.borderColor }]}>
             {/* Privacy Policy */}
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               activeOpacity={0.75}
               onPress={() => setPrivacyModalVisible(true)}
               style={styles.cardItemRow}
@@ -2038,7 +2038,7 @@ export default function SettingsScreen({ navigation }) {
 
         {isMoreExpanded && (
           <View style={[styles.groupedCard, { backgroundColor: colors.bgCard, borderColor: colors.borderColor }]}>
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               activeOpacity={0.75}
               onPress={() => setAutoManageModalVisible(true)}
               style={styles.cardItemRow}
@@ -2055,7 +2055,7 @@ export default function SettingsScreen({ navigation }) {
               <>
                 <View style={[styles.divider, { marginLeft: 16, backgroundColor: colors.borderColor || '#F0F0F4' }]} />
 
-                <TouchableOpacity
+                <TouchableOpacity accessibilityRole="button"
                   testID="settings_debugger_btn"
                   activeOpacity={0.75}
                   onPress={() => navigation.navigate('DevLogs')}

@@ -261,9 +261,12 @@ function aesCtrProcess(keyBytes, ivBytes, dataBytes) {
 // 3. String & Byte Conversion Utilities
 // ==============================================================================
 
+const SHARED_TEXT_ENCODER = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+const SHARED_TEXT_DECODER = typeof TextDecoder !== 'undefined' ? new TextDecoder() : null;
+
 export function strToUtf8(str) {
-  if (typeof TextEncoder !== 'undefined') {
-    return new TextEncoder().encode(str);
+  if (SHARED_TEXT_ENCODER) {
+    return SHARED_TEXT_ENCODER.encode(str);
   }
   // Fallback for JS runtimes without TextEncoder
   const utf8 = [];
@@ -284,8 +287,8 @@ export function strToUtf8(str) {
 }
 
 export function utf8ToStr(bytes) {
-  if (typeof TextDecoder !== 'undefined') {
-    return new TextDecoder().decode(bytes);
+  if (SHARED_TEXT_DECODER) {
+    return SHARED_TEXT_DECODER.decode(bytes);
   }
   let str = '';
   let i = 0;
@@ -316,6 +319,13 @@ for (let i = 0; i < 256; i++) {
   BYTE_TO_HEX[i] = i.toString(16).padStart(2, '0');
 }
 
+const HEX_NIBBLE = new Uint8Array(128);
+for (let i = 0; i < 10; i++) HEX_NIBBLE[48 + i] = i;
+for (let i = 0; i < 6; i++) {
+  HEX_NIBBLE[65 + i] = 10 + i;
+  HEX_NIBBLE[97 + i] = 10 + i;
+}
+
 export function bytesToHex(bytes) {
   const parts = new Array(bytes.length);
   for (let i = 0; i < bytes.length; i++) {
@@ -327,9 +337,9 @@ export function bytesToHex(bytes) {
 export function hexToBytes(hex) {
   if (!hex || typeof hex !== 'string') return new Uint8Array(0);
   const len = hex.length;
-  const bytes = new Uint8Array(len / 2);
+  const bytes = new Uint8Array(len >>> 1);
   for (let i = 0; i < len; i += 2) {
-    bytes[i / 2] = parseInt(hex.substr(i, 2), 16);
+    bytes[i >>> 1] = (HEX_NIBBLE[hex.charCodeAt(i)] << 4) | HEX_NIBBLE[hex.charCodeAt(i + 1)];
   }
   return bytes;
 }

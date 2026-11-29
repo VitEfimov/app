@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useCallback, useRef } from 
 import { View, Text, TouchableOpacity, StyleSheet, Animated } from 'react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { useTheme } from './ThemeContext';
+import { A11yHelper } from '../utils/a11yHelper';
 
 const ToastContext = createContext(null);
 
@@ -84,6 +85,8 @@ export const ToastProvider = ({ children }) => {
       }
     });
 
+    A11yHelper.announce(actionLabel ? `${message}. ${actionLabel}` : message);
+
     Animated.parallel([
       Animated.spring(translateY, {
         toValue: 0,
@@ -116,6 +119,9 @@ export const ToastProvider = ({ children }) => {
         <View style={[styles.toastWrapper, { bottom: 30 + (insets?.bottom || 0) }]} pointerEvents="box-none">
           <Animated.View 
             key={`toast_${toastConfig.id}`}
+            accessible={true}
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
             style={[
               styles.container, 
               { 
@@ -129,7 +135,12 @@ export const ToastProvider = ({ children }) => {
           >
             <Text style={[styles.message, { color: isDark ? colors.textPrimary : '#ffffff' }]}>{toastConfig.message}</Text>
             {toastConfig.actionLabel && toastConfig.onAction && (
-              <TouchableOpacity onPress={toastConfig.onAction} style={styles.actionButton}>
+              <TouchableOpacity
+                onPress={toastConfig.onAction}
+                style={styles.actionButton}
+                accessibilityRole="button"
+                accessibilityLabel={toastConfig.actionLabel}
+              >
                 <Text style={[styles.actionLabel, { color: isDark ? colors.primary : '#ffca28' }]}>{toastConfig.actionLabel}</Text>
               </TouchableOpacity>
             )}

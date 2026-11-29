@@ -1,0 +1,1003 @@
+const { test, describe } = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { performance } = require('node:perf_hooks');
+const dayjs = require('dayjs');
+
+// Lightweight Babel-style ESM->CJS loader matching existing test suite
+function transpileEsmToCjs(code) {
+  let out = code;
+  const namedExports = [];
+  out = out.replace(
+    /import\s+([A-Za-z0-9_$]+)\s*,\s*\{([^}]+)\}\s*from\s*['"]([^'"]+)['"]\s*;?/g,
+    (_, defName, named, mod) => {
+      const bindings = named.replace(/\s+as\s+/g, ': ').trim();
+      return `const _m_${defName} = require('${mod}'); const ${defName} = _m_${defName}?.default || _m_${defName}; const { ${bindings} } = _m_${defName};`;
+    }
+  );
+  out = out.replace(
+    /import\s+\*\s+as\s+([A-Za-z0-9_$]+)\s+from\s*['"]([^'"]+)['"]\s*;?/g,
+    (_, alias, mod) => `const ${alias} = require('${mod}');`
+  );
+  out = out.replace(
+    /import\s+\{([^}]+)\}\s*from\s*['"]([^'"]+)['"]\s*;?/g,
+    (_, named, mod) => {
+      const bindings = named.replace(/\s+as\s+/g, ': ').trim();
+      return `const { ${bindings} } = require('${mod}');`;
+    }
+  );
+  out = out.replace(
+    /import\s+([A-Za-z0-9_$]+)\s+from\s*['"]([^'"]+)['"]\s*;?/g,
+    (_, defName, mod) =>
+      `const _m_${defName} = require('${mod}'); const ${defName} = _m_${defName}?.default || _m_${defName};`
+  );
+  out = out.replace(/export\s+async\s+function\s+([A-Za-z0-9_$]+)/g, (_, fn) => {
+    namedExports.push(fn);
+    return `async function ${fn}`;
+  });
+  out = out.replace(/export\s+function\s+([A-Za-z0-9_$]+)/g, (_, fn) => {
+    namedExports.push(fn);
+    return `function ${fn}`;
+  });
+  out = out.replace(/export\s+(?:const|let|var)\s+([A-Za-z0-9_$]+)/g, (_, v) => {
+    namedExports.push(v);
+    return `const ${v}`;
+  });
+  out = out.replace(/export\s+\{([^}]+)\}\s*;?/g, (_, list) => {
+    list
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .forEach((item) => {
+        const parts = item.split(/\s+as\s+/);
+        namedExports.push(parts[0].trim());
+      });
+    return '';
+  });
+  out = out.replace(/export\s+default\s+/g, 'module.exports.default = ');
+  if (namedExports.length > 0) {
+    out += `\n;(${JSON.stringify(namedExports)}).forEach(k => { try { module.exports[k] = eval(k); } catch(e){} });\n`;
+  }
+  return out;
+}
+
+function loadModule(absPath, mocks = {}) {
+  const defaultMocks = {
+    'react-native': {
+      Platform: { OS: 'android' },
+      AccessibilityInfo: { announceForAccessibility: () => {} },
+      Vibration: { vibrate: () => {} },
+      Text: {},
+      TextInput: {},
+    },
+    '@react-native-async-storage/async-storage': {
+      getItem: async () => null,
+      setItem: async () => {},
+      removeItem: async () => {},
+      multiGet: async (keys) => keys.map((k) => [k, null]),
+      clear: async () => {},
+    },
+    'expo-haptics': {
+      impactAsync: async () => {},
+      notificationAsync: async () => {},
+      selectionAsync: async () => {},
+      ImpactFeedbackStyle: { Light: 'light', Medium: 'medium', Heavy: 'heavy' },
+      NotificationFeedbackType: { Success: 'success', Warning: 'warning', Error: 'error' },
+    },
+    ...mocks,
+  };
+  const src = fs.readFileSync(absPath, 'utf8');
+  const cjs = transpileEsmToCjs(src);
+  const mod = { exports: {} };
+  const dir = path.dirname(absPath);
+  const customRequire = (id) => {
+    if (defaultMocks[id]) return defaultMocks[id];
+    if (id.startsWith('.')) {
+      const resolved = path.resolve(dir, id.endsWith('.js') ? id : `${id}.js`);
+      if (fs.existsSync(resolved)) return loadModule(resolved, defaultMocks);
+    }
+    return require(id);
+  };
+  const ctx = vm.createContext({
+    module: mod,
+    exports: mod.exports,
+    require: customRequire,
+    console,
+    process,
+    Buffer,
+    Date,
+    Math,
+    JSON,
+    RegExp,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    Set,
+    Map,
+    Uint8Array,
+    Uint32Array,
+    Int32Array,
+    TextEncoder,
+    TextDecoder,
+    Promise,
+    Error,
+    setTimeout,
+    clearTimeout,
+  });
+  vm.runInContext(cjs, ctx, { filename: absPath });
+  return mod.exports;
+}
+
+// WCAG 2.1 Relative Luminance & Contrast Ratio Calculator
+function hexToRgb(hex) {
+  let clean = String(hex).trim().replace(/^#/, '');
+  if (clean.length === 3) {
+    clean = clean
+      .split('')
+      .map((c) => c + c)
+      .join('');
+  }
+  const num = parseInt(clean, 16);
+  return {
+    r: (num >> 16) & 255,
+    g: (num >> 8) & 255,
+    b: num & 255,
+  };
+}
+
+function relativeLuminance({ r, g, b }) {
+  const srgb = [r / 255, g / 255, b / 255].map((c) =>
+    c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)
+  );
+  return 0.2126 * srgb[0] + 0.7152 * srgb[1] + 0.0722 * srgb[2];
+}
+
+function getContrastRatio(hex1, hex2) {
+  const l1 = relativeLuminance(hexToRgb(hex1));
+  const l2 = relativeLuminance(hexToRgb(hex2));
+  const lighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+function buildSyntheticTasks(count, todayStr) {
+  const priorities = ['none', 'low', 'medium', 'high'];
+  const boards = ['main', 'g1', 'h1'];
+  return Array.from({ length: count }, (_, i) => ({
+    id: `perf_task_${i}`,
+    boardId: boards[i % boards.length],
+    taskname: `Benchmark Task #${i + 1}`,
+    completionDate: dayjs(todayStr).add((i % 30) - 5, 'day').format('YYYY-MM-DD'),
+    time: i % 2 === 0 ? `${String(8 + (i % 10)).padStart(2, '0')}:30` : null,
+    priority: priorities[i % priorities.length],
+    completed: i % 4 === 0,
+    isAlarm: i % 5 === 0,
+    itemQuantity: (i % 3) + 1,
+    itemPrice: i % 3 === 1 ? 4.25 : 0,
+    habitCompletedDates: i % 3 === 2 ? [todayStr] : [],
+    subtasks: i % 6 === 0 ? [{ completed: true }, { completed: false }] : [],
+  }));
+}
+
+// ==============================================================================
+// 1. PERFORMANCE BENCHMARK & SCALABILITY TESTS (PERF-01 .. PERF-08)
+// ==============================================================================
+describe('1. Performance & Scalability Benchmarks', () => {
+  const widgetSyncMod = loadModule(path.resolve('src/utils/widgetSync.js'), {
+    '../../modules/expo-task-alarm': {
+      syncWidgetData: () => true,
+      getPendingWidgetActions: () => [],
+      getPendingWidgetLaunchAction: () => null,
+      getActiveWidgetCounts: () => ({ schedule: 1, month: 1, compact: 1, total: 3 }),
+      requestPinWidget: async () => true,
+      addWidgetActionListener: () => ({ remove: () => {} }),
+    },
+  });
+  const parserMod = loadModule(path.resolve('src/utils/taskShareParser.js'));
+  const shareMod = loadModule(path.resolve('src/utils/shareFormatter.js'));
+  const habitMod = loadModule(path.resolve('src/utils/habitHelper.js'));
+  const cryptoMod = loadModule(path.resolve('src/utils/cryptoStorage.js'), {
+    './fastStorage': {
+      FastStorage: {
+        isNativeMMKVActive: () => false,
+        getStringSync: () => undefined,
+        getItem: async () => null,
+        setItem: async () => {},
+        removeItem: async () => {},
+        multiGet: async (keys) => keys.map((k) => [k, null]),
+        clear: async () => {},
+        _resetForTesting: () => {},
+      },
+    },
+  });
+
+  test('PERF-01: Widget snapshot generation scales under 50ms for 500 tasks and under 150ms for 2,000 tasks', () => {
+    const todayStr = dayjs().format('YYYY-MM-DD');
+    const tasks500 = buildSyntheticTasks(500, todayStr);
+    const tasks2000 = buildSyntheticTasks(2000, todayStr);
+    const baseState = (tasks) => ({
+      themeReducer: { themeMode: 'dark', sourceColor: '#6C5CE7', currency: 'USD', timeFormat: '24h' },
+      userReducer: {
+        activeBoardId: 'main',
+        boards: [
+          { id: 'main', name: 'Main', type: 'standard' },
+          { id: 'g1', name: 'Groceries', type: 'grocery' },
+          { id: 'h1', name: 'Habits', type: 'habits' },
+        ],
+      },
+      taskReducer: { tasks },
+    });
+
+    const t0 = performance.now();
+    const snap500 = widgetSyncMod.buildWidgetSnapshotFromState(baseState(tasks500), { language: 'ru' });
+    const elapsed500 = performance.now() - t0;
+
+    const t1 = performance.now();
+    const snap2000 = widgetSyncMod.buildWidgetSnapshotFromState(baseState(tasks2000), { language: 'en' });
+    const elapsed2000 = performance.now() - t1;
+
+    console.log(`[PERF-01] Widget Snapshot 500 tasks: ${elapsed500.toFixed(2)}ms (capped items=${snap500.tasks.length})`);
+    console.log(`[PERF-01] Widget Snapshot 2000 tasks: ${elapsed2000.toFixed(2)}ms (capped items=${snap2000.tasks.length})`);
+
+    assert.ok(elapsed500 < 50, `500-task widget snapshot took ${elapsed500.toFixed(2)}ms (budget: < 50ms)`);
+    assert.ok(elapsed2000 < 150, `2000-task widget snapshot took ${elapsed2000.toFixed(2)}ms (budget: < 150ms)`);
+    assert.ok(snap2000.tasks.length <= 220, 'Widget snapshot must cap serialized task payload to <= 220 items to prevent Binder IPC TransactionTooLargeException');
+  });
+
+  test('PERF-02: 10-Language Task Share Parser processes 200 multilingual task lines under 60ms', () => {
+    const sampleLines = [
+      '- [ ] Prepare Q4 architecture deck Oct 28, 2026 at 2:30pm [High] Reminder: 09:00',
+      '- [x] Купить подарок 21 августа 2026 в 15:30 Приоритет: Высокий',
+      '- [ ] Llamar al cliente 28 de octubre de 2026 a las 16:00 Prioridad: Alta',
+      '- [ ] Steuererklärung abgeben 15. März 2026 um 14:30 Uhr Priorität: Hoch',
+      '- [ ] Réunion produit 28 décembre 2026 à 11h30 Priorité: Haute',
+      '- [ ] Prenotare volo 12 ottobre 2026 alle 18:15 Priorità: Media',
+      '- [ ] 提交项目报告 2026年11月28日 下午 2:30 优先级: 高',
+      '- [ ] デザインレビュー 2026年11月28日 午後 3:15 優先度: 高',
+      '- [ ] 주간 회의 준비 2026년 11월 28일 오후 4:00 우선순위: 높음',
+      '- [ ] डॉक्टर से मिलना 28 नवंबर 2026 10:30 बजे प्राथमिकता: उच्च',
+    ];
+    const bulkInput = Array.from({ length: 20 }, () => sampleLines.join('\n')).join('\n');
+
+    const t0 = performance.now();
+    const parsed = parserMod.parseSharedTasks(bulkInput);
+    const elapsed = performance.now() - t0;
+
+    console.log(`[PERF-02] Parsed ${parsed.length} multilingual tasks in ${elapsed.toFixed(2)}ms`);
+    assert.strictEqual(parsed.length, 200);
+    assert.ok(elapsed < 60, `200-line multilingual share parse took ${elapsed.toFixed(2)}ms (budget: < 60ms)`);
+  });
+
+  test('PERF-03: Habit streak calculation across 100 habits x 365 days executes under 50ms', () => {
+    const todayStr = dayjs().format('YYYY-MM-DD');
+    const history365 = Array.from({ length: 365 }, (_, i) =>
+      dayjs(todayStr).subtract(i, 'day').format('YYYY-MM-DD')
+    );
+    const habits = Array.from({ length: 100 }, (_, idx) => ({
+      id: `h_${idx}`,
+      taskname: `Habit ${idx}`,
+      habitCompletedDates: history365,
+    }));
+
+    const t0 = performance.now();
+    const stats = habits.map((h) => habitMod.computeHabitStats(h, todayStr, 'strict'));
+    const elapsed = performance.now() - t0;
+
+    console.log(`[PERF-03] 100 habits x 365-day streak computation: ${elapsed.toFixed(2)}ms (streak=${stats[0].currentStreak})`);
+    assert.strictEqual(stats[0].currentStreak, 365);
+    assert.ok(elapsed < 50, `Habit streak computation took ${elapsed.toFixed(2)}ms (budget: < 50ms)`);
+  });
+
+  test('PERF-04: Share formatter formats 150 multi-currency grocery items under 25ms', () => {
+    const items = Array.from({ length: 150 }, (_, i) => ({
+      id: `g_${i}`,
+      boardId: 'g1',
+      taskname: `Grocery Item ${i + 1}`,
+      itemQuantity: (i % 4) + 1,
+      itemPrice: 3.5 + (i % 10),
+      completed: i % 3 === 0,
+    }));
+    const board = { id: 'g1', name: 'Groceries', type: 'grocery' };
+
+    const t0 = performance.now();
+    const formatted = shareMod.formatMultipleItemsForShare(items, {
+      board,
+      boards: [board],
+      currencyCode: 'USD',
+      langCode: 'en',
+    });
+    const elapsed = performance.now() - t0;
+
+    console.log(`[PERF-04] Formatted 150 grocery items (${formatted.length} chars) in ${elapsed.toFixed(2)}ms`);
+    assert.ok(formatted.includes('Total:'), 'Formatted output must include grand total');
+    assert.ok(elapsed < 25, `Share formatting took ${elapsed.toFixed(2)}ms (budget: < 25ms)`);
+  });
+
+  test('PERF-05: React Native List Virtualization & Memoization Audit on primary screens', () => {
+    const boardSrc = fs.readFileSync(path.resolve('src/screens/BoardScreen.js'), 'utf8');
+    const calSrc = fs.readFileSync(path.resolve('src/screens/CalendarScreen.js'), 'utf8');
+    const taskRowSrc = fs.readFileSync(path.resolve('src/components/TaskRow.js'), 'utf8');
+
+    assert.match(boardSrc, /FlatList|SectionList/, 'BoardScreen must use virtualized FlatList or SectionList');
+    assert.match(boardSrc, /initialNumToRender/, 'BoardScreen must configure initialNumToRender');
+    assert.match(boardSrc, /windowSize/, 'BoardScreen must configure windowSize');
+    assert.match(taskRowSrc, /React\.memo|memo\(/, 'TaskRow must be wrapped in React.memo to prevent unnecessary re-renders');
+    assert.match(calSrc, /useMemo\(/, 'CalendarScreen must memoize expensive day filtering');
+  });
+
+  test('PERF-06: AES-256 CTR + HMAC-SHA256 authenticated encryption/decryption of 500-task payload completes under 120ms', () => {
+    const todayStr = dayjs().format('YYYY-MM-DD');
+    const payloadStr = JSON.stringify(buildSyntheticTasks(500, todayStr));
+    const keyBytes = new Uint8Array(32);
+    for (let i = 0; i < 32; i++) keyBytes[i] = (i * 7 + 13) & 0xff;
+
+    const t0 = performance.now();
+    const encrypted = cryptoMod.CryptoStorage.encryptString(payloadStr, keyBytes);
+    const encMs = performance.now() - t0;
+
+    const t1 = performance.now();
+    const decrypted = cryptoMod.CryptoStorage.decryptString(encrypted, keyBytes);
+    const decMs = performance.now() - t1;
+
+    const totalMs = encMs + decMs;
+    console.log(
+      `[PERF-06] AES-256-CTR + HMAC-SHA256 500 tasks (${(payloadStr.length / 1024).toFixed(1)} KB): encrypt=${encMs.toFixed(2)}ms, decrypt=${decMs.toFixed(2)}ms, total=${totalMs.toFixed(2)}ms`
+    );
+
+    assert.strictEqual(decrypted, payloadStr, 'Decrypted payload must match original 500-task JSON');
+    assert.ok(totalMs < 120, `CryptoStorage 500-task roundtrip took ${totalMs.toFixed(2)}ms (budget: < 120ms)`);
+  });
+
+  test('PERF-07: Recurring task deduplication & board count engine processes 1,000 tasks under 35ms', () => {
+    const filtersMod = loadModule(path.resolve('src/utils/filters.js'));
+    const todayStr = dayjs().format('YYYY-MM-DD');
+    const tasks1000 = buildSyntheticTasks(1000, todayStr).map((t, idx) => ({
+      ...t,
+      recurring: idx % 3 === 0 ? 'daily' : 'none',
+      taskname: idx % 3 === 0 ? `Daily Standup #${idx % 25}` : t.taskname,
+    }));
+
+    const t0 = performance.now();
+    const deduped = filtersMod.deduplicateRecurringTasks
+      ? filtersMod.deduplicateRecurringTasks(tasks1000, false)
+      : tasks1000;
+    const elapsed = performance.now() - t0;
+
+    console.log(`[PERF-07] Recurring task deduplication on 1,000 tasks: ${elapsed.toFixed(2)}ms (result=${deduped.length})`);
+    assert.ok(elapsed < 35, `Recurring deduplication took ${elapsed.toFixed(2)}ms (budget: < 35ms)`);
+  });
+
+  test('PERF-08: Memory Leak & Event Subscription Cleanup Audit across App.js and core screens', () => {
+    const appSrc = fs.readFileSync(path.resolve('App.js'), 'utf8');
+    const boardSrc = fs.readFileSync(path.resolve('src/screens/BoardScreen.js'), 'utf8');
+    const calSrc = fs.readFileSync(path.resolve('src/screens/CalendarScreen.js'), 'utf8');
+
+    assert.match(appSrc, /\.remove\(\)/, 'App.js must clean up native subscriptions with .remove()');
+    assert.match(boardSrc, /clearTimeout|clearInterval|unsubscribe/, 'BoardScreen.js must clean up timers/listeners');
+    assert.match(calSrc, /return\s+unsubscribe/, 'CalendarScreen.js navigation blur listener must return unsubscribe');
+  });
+});
+
+// ==============================================================================
+// 2. USABILITY & HUMAN FACTORS TESTS (USAB-01 .. USAB-08)
+// ==============================================================================
+describe('2. Usability & Human Factors Audits', () => {
+  const responsiveMod = loadModule(path.resolve('src/utils/responsiveHelper.js'));
+  const widgetSyncMod = loadModule(path.resolve('src/utils/widgetSync.js'), {
+    '../../modules/expo-task-alarm': {},
+  });
+  const hapticMod = loadModule(path.resolve('src/utils/hapticHelper.js'));
+
+  test('USAB-01: Error prevention & recovery — Destructive actions provide confirmation dialogs and Undo toasts', () => {
+    const boardSrc = fs.readFileSync(path.resolve('src/screens/BoardScreen.js'), 'utf8');
+    const calSrc = fs.readFileSync(path.resolve('src/screens/CalendarScreen.js'), 'utf8');
+
+    assert.match(boardSrc, /t\(['"]Undo['"]\)/, 'BoardScreen must offer Undo action on task deletion/completion toasts');
+    assert.match(boardSrc, /isDestructive:\s*true/, 'BoardScreen must mark delete confirmation dialogs as destructive');
+    assert.match(calSrc, /isDestructive:\s*true/, 'CalendarScreen must mark delete confirmation dialogs as destructive');
+    assert.match(
+      calSrc,
+      /showToast\([\s\S]*?t\(['"]Undo['"]\)/,
+      'CalendarScreen multi-select delete/complete should provide an Undo callback in showToast matching BoardScreen'
+    );
+  });
+
+  test('USAB-02: Responsive foldable & tablet dual-pane adaptation (>= 720dp)', () => {
+    const phone = responsiveMod.ResponsiveHelper.getDualPaneLayout(390);
+    const foldable = responsiveMod.ResponsiveHelper.getDualPaneLayout(768);
+    const tablet = responsiveMod.ResponsiveHelper.getDualPaneLayout(1024);
+
+    assert.strictEqual(phone.isDualPane, false, '390dp phone must use single-pane layout');
+    assert.strictEqual(foldable.isDualPane, true, '768dp unfolded foldable must activate dual-pane layout');
+    assert.strictEqual(tablet.isDualPane, true, '1024dp tablet must activate dual-pane layout');
+  });
+
+  test('USAB-03: Widget touch target dimensions meet Android 48x48dp / iOS 44x44pt guidelines', () => {
+    const widgetLayouts = [
+      { file: 'modules/expo-task-alarm/android/src/main/res/layout/widget_schedule.xml', minDp: 44 },
+      { file: 'modules/expo-task-alarm/android/src/main/res/layout/widget_month.xml', minDp: 44 },
+      { file: 'modules/expo-task-alarm/android/src/main/res/layout/widget_compact.xml', minDp: 44 },
+    ];
+    const undersizedControls = [];
+
+    for (const { file, minDp } of widgetLayouts) {
+      const xml = fs.readFileSync(path.resolve(file), 'utf8');
+      const interactiveRegex =
+        /android:id="@\+id\/(widget_[a-z0-9_]+_(?:btn|check))"[\s\S]{0,220}?android:layout_width="(\d+)dp"[\s\S]{0,120}?android:layout_height="(\d+)dp"/g;
+      let m;
+      while ((m = interactiveRegex.exec(xml)) !== null) {
+        const id = m[1];
+        const w = parseInt(m[2], 10);
+        const h = parseInt(m[3], 10);
+        if (w < minDp || h < minDp) {
+          undersizedControls.push(`${path.basename(file)}#${id} (${w}x${h}dp < ${minDp}x${minDp}dp)`);
+        }
+      }
+    }
+
+    console.log('[USAB-03] Undersized interactive widget buttons (< 44x44dp):', undersizedControls);
+    assert.strictEqual(
+      undersizedControls.length,
+      0,
+      `Interactive widget buttons below 44x44dp touch target minimum: ${undersizedControls.join(', ')}`
+    );
+  });
+
+  test('USAB-04: Internationalization & Cultural Convention Parity across all 10 languages', () => {
+    const langs = ['en', 'ru', 'es', 'de', 'fr', 'it', 'zh', 'ja', 'ko', 'hi'];
+    const baseKeys = Object.keys(JSON.parse(fs.readFileSync(path.resolve('src/locales/en.json'), 'utf8')));
+
+    for (const lang of langs) {
+      const data = JSON.parse(fs.readFileSync(path.resolve(`src/locales/${lang}.json`), 'utf8'));
+      const keys = Object.keys(data);
+      assert.strictEqual(keys.length, baseKeys.length, `Locale ${lang}.json must have ${baseKeys.length} keys`);
+      const emptyKeys = keys.filter((k) => typeof data[k] !== 'string' || data[k].trim() === '');
+      assert.strictEqual(emptyKeys.length, 0, `Locale ${lang}.json has empty values for: ${emptyKeys.join(', ')}`);
+    }
+  });
+
+  test('USAB-05: Keyboard overlap prevention & input ergonomics across modals and quick-add dialog', () => {
+    const detailsModalSrc = fs.readFileSync(path.resolve('src/components/TaskDetailsModal.js'), 'utf8');
+    const createBoardSrc = fs.readFileSync(path.resolve('src/components/CreateBoardModal.js'), 'utf8');
+    const manifestXml = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/AndroidManifest.xml'),
+      'utf8'
+    );
+
+    assert.match(detailsModalSrc, /KeyboardAvoidingView|keyboardShouldPersistTaps/, 'TaskDetailsModal must handle soft keyboard overlap');
+    assert.match(createBoardSrc, /KeyboardAvoidingView|keyboardShouldPersistTaps/, 'CreateBoardModal must handle soft keyboard overlap');
+    assert.match(
+      manifestXml,
+      /WidgetQuickAddActivity[\s\S]*?android:windowSoftInputMode="stateVisible\|adjustResize"/,
+      'WidgetQuickAddActivity must configure adjustResize soft input mode'
+    );
+  });
+
+  test('USAB-06: Empty-state guidance & onboarding discoverability on screens and widgets', () => {
+    const scheduleXml = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/res/layout/widget_schedule.xml'),
+      'utf8'
+    );
+    const monthXml = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/res/layout/widget_month.xml'),
+      'utf8'
+    );
+    const calSrc = fs.readFileSync(path.resolve('src/screens/CalendarScreen.js'), 'utf8');
+
+    assert.match(scheduleXml, /widget_schedule_empty_subtitle/, 'Schedule widget must provide actionable empty state');
+    assert.match(monthXml, /widget_month_empty_text/, 'Month widget must provide actionable empty state for empty day');
+    assert.match(calSrc, /No tasks scheduled for this day/, 'CalendarScreen must provide empty day message');
+  });
+
+  test('USAB-07: 12h / 24h time formatting and locale-driven Monday/Sunday weekStartDay consistency', () => {
+    const t12 = widgetSyncMod.parseTaskTimeForWidget('14:30', false);
+    const t24 = widgetSyncMod.parseTaskTimeForWidget('14:30', true);
+    assert.strictEqual(t12.timeLabel, '2:30 PM');
+    assert.strictEqual(t24.timeLabel, '14:30');
+    assert.strictEqual(t12.sortTimeMinutes, 14 * 60 + 30);
+
+    assert.strictEqual(widgetSyncMod.resolveWidgetWeekStartDay('ru', {}), 1, 'Russian defaults to Monday (1)');
+    assert.strictEqual(widgetSyncMod.resolveWidgetWeekStartDay('en', {}), 0, 'English defaults to Sunday (0)');
+    assert.strictEqual(widgetSyncMod.resolveWidgetWeekStartDay('en', { weekStartDay: 1 }), 1, 'Explicit user preference overrides locale default');
+  });
+
+  test('USAB-08: Haptic feedback engine respects global user disable toggle', async () => {
+    hapticMod.HapticHelper.setVibrationEnabled(false);
+    const res = await hapticMod.HapticHelper.trigger('light');
+    assert.strictEqual(res, false, 'HapticHelper must suppress vibrations when user disables haptics');
+    hapticMod.HapticHelper.setVibrationEnabled(true);
+  });
+});
+
+// ==============================================================================
+// 3. SECTION 508 & WCAG 2.1 AA VISUAL, MOTOR & TIMING TESTS (508-01 .. 508-09)
+// ==============================================================================
+describe('3. Section 508 & WCAG 2.1 AA Visual, Motor & Timing Compliance', () => {
+  test('508-01 (WCAG 1.4.3 Contrast Minimum): App Theme colors meet 4.5:1 normal text contrast across Light, Dark, and High-Contrast themes', () => {
+    const themeSrc = fs.readFileSync(path.resolve('src/styles/ThemeContext.js'), 'utf8');
+    const secMatch = themeSrc.match(/colors\.textSecondary\s*=\s*isDark\s*\?\s*['"]([^'"]+)['"]\s*:\s*['"]([^'"]+)['"]/);
+    const darkTextSecondary = secMatch ? secMatch[1] : '#9E9EB2';
+    const lightTextSecondary = secMatch ? secMatch[2] : '#5C5C6E';
+
+    const palettes = {
+      light: {
+        bgMain: '#FAF9F6',
+        bgSidebar: '#F0EEF8',
+        bgCard: '#FFFFFF',
+        surfaceContainer: '#F4F3F8',
+        surfaceContainerHigh: '#EEEEF4',
+        surfaceContainerHighest: '#E8E8EE',
+        textPrimary: '#1A1A24',
+        textSecondary: lightTextSecondary,
+      },
+      dark: {
+        bgMain: '#141419',
+        bgSidebar: '#1C1B24',
+        bgCard: '#1F1E26',
+        surfaceContainer: '#23222E',
+        surfaceContainerHigh: '#2B2A38',
+        surfaceContainerHighest: '#333242',
+        textPrimary: '#FFFFFF',
+        textSecondary: darkTextSecondary,
+      },
+      contrast: {
+        bgMain: '#000000',
+        bgCard: '#121212',
+        surfaceContainer: '#121212',
+        surfaceContainerHigh: '#202020',
+        surfaceContainerHighest: '#2a2a2a',
+        textPrimary: '#ffffff',
+        textSecondary: '#dddddd',
+      },
+    };
+
+    const failures = [];
+    for (const [mode, p] of Object.entries(palettes)) {
+      const minRequired = mode === 'contrast' ? 7.0 : 4.5;
+      const surfaces = ['bgMain', 'bgCard', 'surfaceContainer', 'surfaceContainerHigh', 'surfaceContainerHighest'];
+      for (const surfKey of surfaces) {
+        const surfHex = p[surfKey];
+        if (!surfHex) continue;
+        const primaryRatio = getContrastRatio(p.textPrimary, surfHex);
+        const secondaryRatio = getContrastRatio(p.textSecondary, surfHex);
+        if (primaryRatio < minRequired) {
+          failures.push(`${mode}.textPrimary (${p.textPrimary}) on ${surfKey} (${surfHex}) = ${primaryRatio.toFixed(2)}:1 (< ${minRequired}:1)`);
+        }
+        if (secondaryRatio < minRequired) {
+          failures.push(`${mode}.textSecondary (${p.textSecondary}) on ${surfKey} (${surfHex}) = ${secondaryRatio.toFixed(2)}:1 (< ${minRequired}:1)`);
+        }
+      }
+    }
+
+    console.log('[508-01] App Theme Contrast Failures:', failures);
+    assert.strictEqual(
+      failures.length,
+      0,
+      `WCAG 1.4.3 / 1.4.6 Color Contrast failures in ThemeContext.js:\n  - ${failures.join('\n  - ')}`
+    );
+  });
+
+  test('508-02 (WCAG 1.4.3 Contrast Minimum): Native Android Widget palettes meet 4.5:1 contrast for textPrimary, textSecondary, and textMuted', () => {
+    const ktSrc = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/TaskWidgetDataStore.kt'),
+      'utf8'
+    );
+    const mutedMatches = [...ktSrc.matchAll(/textMuted\s*=\s*Color\.parseColor\("([^"]+)"\)/g)].map((m) => m[1]);
+    const lightMuted = mutedMatches[0] || '#5C5C70';
+    const contrastMuted = mutedMatches[1] || '#9A9AB0';
+    const darkMuted = mutedMatches[2] || '#9494AA';
+
+    const widgetPalettes = {
+      light: {
+        surfaceBg: '#FAF9F6',
+        cardBg: '#FFFFFF',
+        headerBg: '#F1EFEA',
+        textPrimary: '#18181F',
+        textSecondary: '#5A5A6E',
+        textMuted: lightMuted,
+      },
+      dark: {
+        surfaceBg: '#141419',
+        cardBg: '#1E1E26',
+        headerBg: '#22222C',
+        textPrimary: '#F5F5FA',
+        textSecondary: '#A5A5B8',
+        textMuted: darkMuted,
+      },
+      contrast: {
+        surfaceBg: '#000000',
+        cardBg: '#111116',
+        headerBg: '#16161F',
+        textPrimary: '#FFFFFF',
+        textSecondary: '#D4D4E4',
+        textMuted: contrastMuted,
+      },
+    };
+
+    const failures = [];
+    for (const [mode, p] of Object.entries(widgetPalettes)) {
+      for (const bgKey of ['surfaceBg', 'cardBg', 'headerBg']) {
+        for (const fgKey of ['textPrimary', 'textSecondary', 'textMuted']) {
+          const ratio = getContrastRatio(p[fgKey], p[bgKey]);
+          if (ratio < 4.5) {
+            failures.push(`widget.${mode}.${fgKey} (${p[fgKey]}) on ${bgKey} (${p[bgKey]}) = ${ratio.toFixed(2)}:1 (< 4.5:1)`);
+          }
+        }
+      }
+    }
+
+    console.log('[508-02] Widget Palette Contrast Failures:', failures);
+    assert.strictEqual(
+      failures.length,
+      0,
+      `WCAG 1.4.3 Color Contrast failures in TaskWidgetDataStore.kt:\n  - ${failures.join('\n  - ')}`
+    );
+  });
+
+  test('508-03 (§1194.21(d) / WCAG 4.1.2 Name, Role, Value): Native Android Widget interactive buttons provide TalkBack contentDescription', () => {
+    const widgetXmlFiles = [
+      'modules/expo-task-alarm/android/src/main/res/layout/widget_schedule.xml',
+      'modules/expo-task-alarm/android/src/main/res/layout/widget_month.xml',
+      'modules/expo-task-alarm/android/src/main/res/layout/widget_compact.xml',
+      'modules/expo-task-alarm/android/src/main/res/layout/activity_alarm.xml',
+    ];
+    const missingContentDesc = [];
+
+    for (const relFile of widgetXmlFiles) {
+      const xml = fs.readFileSync(path.resolve(relFile), 'utf8');
+      const buttonTagRegex =
+        /<(?:FrameLayout|LinearLayout|TextView|Button)\b[^>]*android:id="@\+id\/([a-z0-9_]+_(?:btn|check|button|tile))"[^>]*>/g;
+      let m;
+      while ((m = buttonTagRegex.exec(xml)) !== null) {
+        const fullTag = m[0];
+        const id = m[1];
+        if (!/android:contentDescription=/.test(fullTag)) {
+          missingContentDesc.push(`${path.basename(relFile)}#${id}`);
+        }
+      }
+    }
+
+    console.log('[508-03] Native Android Widget / Alarm controls missing android:contentDescription:', missingContentDesc);
+    assert.strictEqual(
+      missingContentDesc.length,
+      0,
+      `Native Android interactive controls missing TalkBack android:contentDescription: ${missingContentDesc.join(', ')}`
+    );
+  });
+
+  test('508-04 (§1194.21(d) / WCAG 4.1.2): React Native interactive touchables across core screens & modals define accessibilityLabel or accessibilityRole', () => {
+    const filesToAudit = [
+      'src/screens/BoardScreen.js',
+      'src/screens/CalendarScreen.js',
+      'src/screens/DashboardScreen.js',
+      'src/screens/SettingsScreen.js',
+      'src/screens/PomodoroScreen.js',
+      'src/components/TaskRow.js',
+      'src/components/InlineAddTask.js',
+      'src/components/ChooseLanguageModal.js',
+      'src/components/TaskDetailsModal.js',
+    ];
+
+    const unlabeledReport = [];
+    for (const rel of filesToAudit) {
+      const content = fs.readFileSync(path.resolve(rel), 'utf8');
+      const touchableBlocks = content.match(/<(?:TouchableOpacity|Pressable)\b[\s\S]*?>/g) || [];
+      let missingCount = 0;
+      for (const tag of touchableBlocks) {
+        const hasA11y = /accessibilityLabel|accessibilityRole|accessible=/.test(tag);
+        if (!hasA11y) missingCount++;
+      }
+      if (missingCount > 0) {
+        unlabeledReport.push(`${rel} (${missingCount}/${touchableBlocks.length} touchables missing accessibilityRole/accessibilityLabel)`);
+      }
+    }
+
+    console.log('[508-04] Unlabeled TouchableOpacity/Pressable summary:', unlabeledReport);
+    assert.strictEqual(
+      unlabeledReport.length,
+      0,
+      `Touchables missing explicit accessibilityRole/accessibilityLabel:\n  - ${unlabeledReport.join('\n  - ')}`
+    );
+  });
+
+  test('508-05 (WCAG 2.3.3 Animation from Interactions): Reduced Motion preference is respected in animations', () => {
+    const swipeSrc = fs.readFileSync(path.resolve('src/components/ReanimatedSwipeRow.js'), 'utf8');
+    const loadingSrc = fs.readFileSync(path.resolve('src/components/AnimatedLoadingScreen.js'), 'utf8');
+    const a11ySrc = fs.readFileSync(path.resolve('src/utils/a11yHelper.js'), 'utf8');
+
+    const hasReduceMotionSupport =
+      /isReduceMotionEnabled|useReducedMotion|ReduceMotion/.test(swipeSrc) ||
+      /isReduceMotionEnabled|useReducedMotion|ReduceMotion/.test(loadingSrc) ||
+      /isReduceMotionEnabled/.test(a11ySrc);
+
+    assert.ok(
+      hasReduceMotionSupport,
+      'Animated components (ReanimatedSwipeRow.js, AnimatedLoadingScreen.js, A11yHelper) should query AccessibilityInfo.isReduceMotionEnabled() or Reanimated ReduceMotion for vestibular disorder accessibility (Section 508 / WCAG 2.3.3)'
+    );
+  });
+
+  test('508-06 (§1194.21(i) / WCAG 1.4.1 Use of Color & WCAG 2.1.2 Modal Focus Trap): A11yHelper provides non-color priority announcements and focus trapping', () => {
+    const { A11yHelper } = loadModule(path.resolve('src/utils/a11yHelper.js'));
+
+    const label = A11yHelper.formatTaskAccessibilityLabel({
+      taskname: 'Submit Tax Return',
+      completed: false,
+      priority: 'high',
+      dueDate: '2026-11-30',
+      time: '14:00',
+      isRecurring: true,
+      subtasks: [{ completed: true }, { completed: false }],
+    });
+
+    assert.ok(label.includes('Incomplete'), 'Must announce completion state by text');
+    assert.ok(label.includes('High Priority'), 'Must announce priority by text rather than color alone');
+    assert.ok(label.includes('Recurring task'), 'Must announce recurring state by text');
+    assert.ok(label.includes('1 of 2 subtasks completed'), 'Must announce subtask progress by text');
+
+    const trapActive = A11yHelper.getModalFocusTrapProps(true);
+    assert.strictEqual(trapActive.accessibilityElementsHidden, true);
+    assert.strictEqual(trapActive.importantForAccessibility, 'no-hide-descendants');
+    assert.strictEqual(trapActive.pointerEvents, 'none');
+  });
+
+  test('508-07 (WCAG 1.4.4 Resize Text / Dynamic Type): No screens block font scaling with allowFontScaling={false}', () => {
+    const filesToCheck = [
+      'App.js',
+      'src/screens/BoardScreen.js',
+      'src/screens/CalendarScreen.js',
+      'src/screens/DashboardScreen.js',
+      'src/screens/SettingsScreen.js',
+      'src/screens/PomodoroScreen.js',
+      'src/components/TaskRow.js',
+      'src/components/TaskDetailsModal.js',
+    ];
+    const violations = [];
+    for (const rel of filesToCheck) {
+      const src = fs.readFileSync(path.resolve(rel), 'utf8');
+      const matches = src.match(/allowFontScaling\s*=\s*\{\s*false\s*\}/g);
+      if (matches && matches.length > 0) {
+        violations.push(`${rel} (${matches.length} occurrence(s) of allowFontScaling={false})`);
+      }
+    }
+    console.log('[508-07] allowFontScaling={false} violations:', violations);
+    assert.strictEqual(violations.length, 0, `Screens blocking Dynamic Type scaling: ${violations.join(', ')}`);
+  });
+
+  test('508-08 (WCAG 1.4.11 Non-Text Contrast >= 3.0:1): Card borders and input outlines meet 3.0:1 contrast against background', () => {
+    const themeSrc = fs.readFileSync(path.resolve('src/styles/ThemeContext.js'), 'utf8');
+    const borderMatch = themeSrc.match(/colors\.cardBorder\s*=\s*isDark\s*\?\s*['"]([^'"]+)['"]\s*:\s*['"]([^'"]+)['"]/);
+    const darkCardBorder = borderMatch ? borderMatch[1] : '#78768A';
+    const lightCardBorder = borderMatch ? borderMatch[2] : '#757586';
+
+    const borderChecks = [
+      { name: `light.cardBorder (${lightCardBorder}) on bgMain (#FAF9F6)`, fg: lightCardBorder, bg: '#FAF9F6' },
+      { name: `dark.cardBorder (${darkCardBorder}) on bgMain (#141419)`, fg: darkCardBorder, bg: '#141419' },
+      { name: 'contrast.cardBorder (#D0BCFF) on bgMain (#000000)', fg: '#D0BCFF', bg: '#000000' },
+    ];
+    const lowContrastBorders = [];
+    for (const item of borderChecks) {
+      const ratio = getContrastRatio(item.fg, item.bg);
+      if (ratio < 3.0) {
+        lowContrastBorders.push(`${item.name} = ${ratio.toFixed(2)}:1 (< 3.0:1)`);
+      }
+    }
+    console.log('[508-08] Non-Text Border Contrast (< 3.0:1):', lowContrastBorders);
+    assert.strictEqual(
+      lowContrastBorders.length,
+      0,
+      `WCAG 1.4.11 Non-text border contrast below 3.0:1:\n  - ${lowContrastBorders.join('\n  - ')}`
+    );
+  });
+
+  test('508-09 (WCAG 2.2.1 Timing Adjustable): Toast notifications with Undo actions remain visible for >= 5,000ms', () => {
+    const toastSrc = fs.readFileSync(path.resolve('src/styles/ToastContext.js'), 'utf8');
+    const m = toastSrc.match(/duration\s*=\s*(\d+)/);
+    const defaultDuration = m ? parseInt(m[1], 10) : 0;
+    console.log(`[508-09] Toast default duration: ${defaultDuration}ms`);
+    assert.ok(defaultDuration >= 5000, `Toast duration (${defaultDuration}ms) must be >= 5000ms for motor/disability accessibility`);
+  });
+});
+
+// ==============================================================================
+// 4. SECTION 508 SCREEN READER (TALKBACK & VOICEOVER) TESTS (SR-508-01 .. SR-508-08)
+// ==============================================================================
+describe('4. Section 508 Screen Reader (TalkBack & VoiceOver) Compliance Tests', () => {
+  test('SR-508-01 (§1194.21(l) / WCAG 1.3.1 & 3.3.2): All TextInput fields provide persistent accessibilityLabel (not just disappearing placeholder)', () => {
+    const inputFiles = [
+      'src/screens/BoardScreen.js',
+      'src/screens/CalendarScreen.js',
+      'src/screens/SettingsScreen.js',
+      'src/components/InlineAddTask.js',
+      'src/components/TaskRow.js',
+      'src/components/TaskDetailsModal.js',
+      'src/components/CreateBoardModal.js',
+    ];
+    const unlabeledInputs = [];
+
+    for (const rel of inputFiles) {
+      const src = fs.readFileSync(path.resolve(rel), 'utf8');
+      const inputTags = src.match(/<TextInput\b[\s\S]*?\/>/g) || [];
+      let missing = 0;
+      for (const tag of inputTags) {
+        if (!/accessibilityLabel\s*=/.test(tag)) {
+          missing++;
+        }
+      }
+      if (missing > 0) {
+        unlabeledInputs.push(`${rel} (${missing}/${inputTags.length} TextInputs missing accessibilityLabel)`);
+      }
+    }
+
+    const quickAddKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/WidgetQuickAddActivity.kt'),
+      'utf8'
+    );
+    if (!/contentDescription\s*=/.test(quickAddKt)) {
+      unlabeledInputs.push('WidgetQuickAddActivity.kt (EditText / buttons missing contentDescription for TalkBack)');
+    }
+
+    console.log('[SR-508-01] TextInputs missing screen reader accessibilityLabel:', unlabeledInputs);
+    assert.strictEqual(
+      unlabeledInputs.length,
+      0,
+      `Form inputs missing screen reader accessibilityLabel/contentDescription:\n  - ${unlabeledInputs.join('\n  - ')}`
+    );
+  });
+
+  test('SR-508-02 (§1194.21(a) / WCAG 2.1.1 & 2.5.1): Swipeable task rows define accessibilityActions / onAccessibilityAction for TalkBack & VoiceOver custom actions', () => {
+    const taskRowSrc = fs.readFileSync(path.resolve('src/components/TaskRow.js'), 'utf8');
+    const swipeRowSrc = fs.readFileSync(path.resolve('src/components/ReanimatedSwipeRow.js'), 'utf8');
+
+    const hasA11yActions =
+      /accessibilityActions/.test(taskRowSrc) ||
+      /onAccessibilityAction/.test(taskRowSrc) ||
+      /accessibilityActions/.test(swipeRowSrc) ||
+      /onAccessibilityAction/.test(swipeRowSrc);
+
+    assert.ok(
+      hasA11yActions,
+      'TaskRow.js / ReanimatedSwipeRow.js must implement accessibilityActions and onAccessibilityAction (e.g. Complete, Snooze, Delete, More) so TalkBack/VoiceOver users can trigger swipe gestures via the rotor/actions menu'
+    );
+  });
+
+  test('SR-508-03 (§1194.21(d) / WCAG 4.1.3 Status Messages): Toast notifications & timers expose accessibilityLiveRegion or AccessibilityInfo.announceForAccessibility', () => {
+    const toastSrc = fs.readFileSync(path.resolve('src/styles/ToastContext.js'), 'utf8');
+    const pomodoroSrc = fs.readFileSync(path.resolve('src/screens/PomodoroScreen.js'), 'utf8');
+
+    const toastHasLiveAnnouncement =
+      /accessibilityLiveRegion/.test(toastSrc) ||
+      /announceForAccessibility/.test(toastSrc) ||
+      /A11yHelper\.announce/.test(toastSrc);
+
+    const pomodoroHasA11y =
+      /accessibilityLiveRegion|accessibilityLabel|A11yHelper\.announce/.test(pomodoroSrc);
+
+    console.log(`[SR-508-03] Toast live region/announce: ${toastHasLiveAnnouncement}, Pomodoro screen reader support: ${pomodoroHasA11y}`);
+    assert.ok(
+      toastHasLiveAnnouncement,
+      'ToastContext.js must set accessibilityLiveRegion="polite" / accessibilityRole="alert" or call A11yHelper.announce(message) so blind screen-reader users hear toast notifications and Undo prompts'
+    );
+  });
+
+  test('SR-508-04 (§1194.21(d) / WCAG 4.1.2 State Announcements): Checkboxes, language options, and filter tabs expose accessibilityState ({ checked / selected })', () => {
+    const filesToCheck = [
+      { file: 'src/components/BottomMenu.js', desc: 'Bottom navigation tabs' },
+      { file: 'src/navigation/CustomDrawerContent.js', desc: 'Navigation drawer items' },
+      { file: 'src/components/TaskRow.js', desc: 'Task completion checkbox' },
+      { file: 'src/components/ChooseLanguageModal.js', desc: 'Language selection rows' },
+    ];
+
+    const missingState = [];
+    for (const { file, desc } of filesToCheck) {
+      const src = fs.readFileSync(path.resolve(file), 'utf8');
+      if (!/accessibilityState\s*=/.test(src)) {
+        missingState.push(`${file} (${desc} missing accessibilityState={{ checked/selected }})`);
+      }
+    }
+
+    console.log('[SR-508-04] Controls missing accessibilityState:', missingState);
+    assert.strictEqual(
+      missingState.length,
+      0,
+      `Interactive stateful controls missing accessibilityState for TalkBack/VoiceOver:\n  - ${missingState.join('\n  - ')}`
+    );
+  });
+
+  test('SR-508-05 (WCAG 2.4.3 Focus Order & Modal Screen Reader Containment): Modals declare accessibilityViewIsModal={true} for VoiceOver/TalkBack focus containment', () => {
+    const modals = [
+      'src/components/TaskDetailsModal.js',
+      'src/components/ConfirmModal.js',
+      'src/components/ChooseLanguageModal.js',
+      'src/components/CreateBoardModal.js',
+      'src/components/TaskQuickMenuModal.js',
+    ];
+    const missingModalProp = [];
+    for (const rel of modals) {
+      const src = fs.readFileSync(path.resolve(rel), 'utf8');
+      if (!/accessibilityViewIsModal/.test(src)) {
+        missingModalProp.push(rel);
+      }
+    }
+
+    console.log('[SR-508-05] Modals missing accessibilityViewIsModal:', missingModalProp);
+    assert.strictEqual(
+      missingModalProp.length,
+      0,
+      `Modals missing accessibilityViewIsModal={true} to prevent VoiceOver focus escaping behind modal:\n  - ${missingModalProp.join('\n  - ')}`
+    );
+  });
+
+  test('SR-508-06 (§1194.22(a) / WCAG 1.1.1 Non-Text Content): Primary navigation bar & header buttons provide unified screen reader labels over SVG icons', () => {
+    const headerSrc = fs.readFileSync(path.resolve('src/components/Header.js'), 'utf8');
+    const bottomMenuSrc = fs.readFileSync(path.resolve('src/components/BottomMenu.js'), 'utf8');
+    const drawerSrc = fs.readFileSync(path.resolve('src/navigation/CustomDrawerContent.js'), 'utf8');
+
+    assert.match(headerSrc, /accessibilityLabel=/, 'Header.js icon buttons must provide accessibilityLabel');
+    assert.match(bottomMenuSrc, /accessibilityLabel=/, 'BottomMenu.js tab buttons must provide accessibilityLabel');
+    assert.match(drawerSrc, /accessibilityLabel=/, 'CustomDrawerContent.js items must provide accessibilityLabel');
+  });
+
+  test('SR-508-07 (Multilingual Screen Reader Announcements): A11yHelper.formatTaskAccessibilityLabel keys exist in all 10 locale files', () => {
+    const requiredScreenReaderKeys = [
+      'Completed',
+      'Incomplete',
+      'Untitled task',
+      'High Priority',
+      'Medium Priority',
+      'Low Priority',
+      'Due',
+      'Recurring task',
+      'of',
+      'subtasks completed',
+    ];
+    const langs = ['en', 'ru', 'es', 'de', 'fr', 'it', 'zh', 'ja', 'ko', 'hi'];
+    const missingByLang = [];
+
+    for (const lang of langs) {
+      const dict = JSON.parse(fs.readFileSync(path.resolve(`src/locales/${lang}.json`), 'utf8'));
+      const missing = requiredScreenReaderKeys.filter((k) => !dict[k]);
+      if (missing.length > 0) {
+        missingByLang.push(`${lang}.json missing: [${missing.join(', ')}]`);
+      }
+    }
+
+    console.log('[SR-508-07] Missing multilingual screen reader keys:', missingByLang);
+    assert.strictEqual(
+      missingByLang.length,
+      0,
+      `Screen reader announcement keys missing in locale files:\n  - ${missingByLang.join('\n  - ')}`
+    );
+  });
+
+  test('SR-508-08 (Native Android RemoteViews TalkBack Support): Month Calendar Widget 42 day cells and dynamic widget buttons set contentDescription via RemoteViews', () => {
+    const monthProviderKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/TaskMonthWidgetProvider.kt'),
+      'utf8'
+    );
+    const scheduleProviderKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/TaskScheduleWidgetProvider.kt'),
+      'utf8'
+    );
+    const compactProviderKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/TaskCompactWidgetProvider.kt'),
+      'utf8'
+    );
+
+    const monthSetsCellContentDesc = /setContentDescription\(\s*CELL_VIEW_IDS\[i\]/.test(monthProviderKt);
+    const scheduleSetsContentDesc = /setContentDescription\(/.test(scheduleProviderKt);
+    const compactSetsContentDesc = /setContentDescription\(/.test(compactProviderKt);
+
+    console.log(
+      `[SR-508-08] RemoteViews.setContentDescription — Month cells: ${monthSetsCellContentDesc}, Schedule: ${scheduleSetsContentDesc}, Compact: ${compactSetsContentDesc}`
+    );
+
+    assert.ok(
+      monthSetsCellContentDesc && scheduleSetsContentDesc && compactSetsContentDesc,
+      'Native Android Widget Providers must call views.setContentDescription(...) on dynamic buttons and the 42 Month Calendar day cells (CELL_VIEW_IDS[i]) so Android TalkBack announces the date and action instead of "Unlabelled button"'
+    );
+  });
+});

@@ -46,6 +46,7 @@ export default function ConfirmModal({ isVisible, inline = false, title, message
       animationOut="fadeOut"
       backdropOpacity={0.5}
       onBackdropPress={onCancel}
+      accessibilityViewIsModal={true}
       style={{ margin: 20, justifyContent: 'center', alignItems: 'center' }}
     >
       {content}
