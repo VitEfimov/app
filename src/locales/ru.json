@@ -1118,5 +1118,10 @@
   "Time of Day": "Время дня",
   "Streak": "Серия",
   "Rating": "Рейтинг",
-  "Date": "Дата"
+  "Date": "Дата",
+  "Crimson": "Малиновый",
+  "Rose": "Розовый",
+  "Monochrome": "Монохромный",
+  "Monochrome theme (Material You disabled)": "Монохромная тема (Material You отключён)",
+  "Pure monochrome palette without Material You color tinting.": "Чистая монохромная палитра без цветового оттенка Material You."
 }

@@ -1118,5 +1118,10 @@
   "Time of Day": "Time of Day",
   "Streak": "Streak",
   "Rating": "Rating",
-  "Date": "Date"
+  "Date": "Date",
+  "Crimson": "Crimson",
+  "Rose": "Rose",
+  "Monochrome": "Monochrome",
+  "Monochrome theme (Material You disabled)": "Monochrome theme (Material You disabled)",
+  "Pure monochrome palette without Material You color tinting.": "Pure monochrome palette without Material You color tinting."
 }

@@ -1,7 +1,7 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { View, Text, Switch, StyleSheet, ScrollView, TouchableOpacity, Platform, useWindowDimensions } from 'react-native';
 import Modal from 'react-native-modal';
-import { useSelector, useDispatch } from 'react-redux';
+import { useSelector, useDispatch, useStore } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '../styles/ThemeContext';
 import { setAutoManageSettings, setBoardAutoManageSettings, removeBoardAutoManageSettings } from '../features/themeSlice';
@@ -11,42 +11,96 @@ import CustomDropdown from './CustomDropdown';
 import CustomTimePicker from './CustomTimePicker';
 import * as Localization from 'expo-localization';
 
-export default function AutoManageSettings({ isVisible, onClose, boardId, boardName }) {
-  const { t } = useTranslation();
+const DEFAULT_AUTOMATION_SETTINGS = {
+  overrideGlobal: true,
+  autoTransferMode: 'none',
+  increasePriorityWhenOverdue: false,
+  priorityFrequency: 'never',
+  removePriorityWhenCompleted: false,
+  autoDeleteOverdueDays: 0,
+  autoDeleteCompletedDays: 0,
+  confirmBeforeDeletion: true,
+  rescheduleTransferredReminders: true,
+  morningReminder: false,
+  morningReminderTime: '08:00',
+  eveningReminder: false,
+  eveningReminderTime: '20:00',
+  summaryReminder: false,
+  summaryReminderTime: '09:00',
+  autoRescheduleTime: '00:00',
+};
+
+const AUTOMATION_KEYS = Object.keys(DEFAULT_AUTOMATION_SETTINGS);
+
+function pickAutomationFields(source, fallbackOverride = true) {
+  if (!source || typeof source !== 'object') {
+    return { ...DEFAULT_AUTOMATION_SETTINGS, overrideGlobal: fallbackOverride };
+  }
+  const picked = {};
+  for (const key of AUTOMATION_KEYS) {
+    picked[key] = source[key] !== undefined ? source[key] : DEFAULT_AUTOMATION_SETTINGS[key];
+  }
+  if (source.overrideGlobal === undefined) {
+    picked.overrideGlobal = fallbackOverride;
+  }
+  return picked;
+}
+
+// Cache system 24-hour preference once at module load to avoid synchronous bridge calls on every render
+const SYSTEM_USES_24H = (() => {
+  try {
+    return Localization.getCalendars?.()?.[0]?.uses24hourClock ?? false;
+  } catch {
+    return false;
+  }
+})();
+
+const SettingToggle = React.memo(function SettingToggle({ label, value, onValueChange }) {
   const { colors } = useTheme();
+  return (
+    <View style={styles.toggleRow} accessible={true} accessibilityRole="switch" accessibilityState={{ checked: value }} accessibilityLabel={label}>
+      <Text style={[styles.toggleLabel, { color: colors.textPrimary }]}>{label}</Text>
+      <Switch
+        value={value}
+        onValueChange={onValueChange}
+        trackColor={{ true: colors.primary, false: colors.borderColor }}
+        thumbColor="#ffffff"
+        importantForAccessibility="no"
+      />
+    </View>
+  );
+});
+
+const RadioButton = React.memo(function RadioButton({ label, selected, onPress }) {
+  const { colors } = useTheme();
+  return (
+    <TouchableOpacity style={styles.radioRow} onPress={onPress} accessible={true} accessibilityRole="radio" accessibilityState={{ selected: selected }} accessibilityLabel={label}>
+      <View style={[styles.radioCircle, { borderColor: selected ? colors.primary : colors.textSecondary }]}>
+        {selected && <View style={[styles.radioInner, { backgroundColor: colors.primary }]} />}
+      </View>
+      <Text style={[styles.radioLabel, { color: colors.textPrimary }]}>{label}</Text>
+    </TouchableOpacity>
+  );
+});
+
+const AutoManageSettings = React.memo(function AutoManageSettings({ isVisible, onClose, boardId, boardName }) {
+  const { t } = useTranslation();
+  const { colors, isDark } = useTheme();
   const dispatch = useDispatch();
+  const store = useStore();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const isCompact = windowHeight < 820;
   const isWideScreen = windowWidth >= 768;
-  const themeState = useSelector(state => state.themeReducer);
-  const tasks = useSelector(state => state.taskReducer.tasks);
+  const timeFormat = useSelector(state => state.themeReducer?.timeFormat);
 
   const scrollViewRef = useRef(null);
-  const [scrollOffset, setScrollOffset] = useState(0);
+  const scrollOffsetRef = useRef(0);
+  const [isAtTop, setIsAtTop] = useState(true);
   const [scrollViewHeight, setScrollViewHeight] = useState(0);
   const [scrollContentHeight, setScrollContentHeight] = useState(0);
   const [timePickerTarget, setTimePickerTarget] = useState(null);
 
-  const defaultSettings = {
-    overrideGlobal: true,
-    autoTransferMode: 'none',
-    increasePriorityWhenOverdue: false,
-    priorityFrequency: 'never',
-    removePriorityWhenCompleted: false,
-    autoDeleteOverdueDays: 0,
-    autoDeleteCompletedDays: 0,
-    confirmBeforeDeletion: true,
-    rescheduleTransferredReminders: true,
-    morningReminder: false,
-    morningReminderTime: '08:00',
-    eveningReminder: false,
-    eveningReminderTime: '20:00',
-    summaryReminder: false,
-    summaryReminderTime: '09:00',
-    autoRescheduleTime: '00:00'
-  };
-
-  const formatDisplayTime = (timeStr) => {
+  const formatDisplayTime = useCallback((timeStr) => {
     if (!timeStr || timeStr === '--:--') return '--:--';
     try {
       const str = String(timeStr).trim();
@@ -63,44 +117,50 @@ export default function AutoManageSettings({ isVisible, onClose, boardId, boardN
       if (isPmStr && hour < 12) hour += 12;
       if (isAmStr && hour === 12) hour = 0;
 
-      const is24Hour = Localization.getCalendars?.()?.[0]?.uses24hourClock ?? false;
-      let ampm = '';
-
+      const is24Hour = timeFormat ? timeFormat === '24h' : SYSTEM_USES_24H;
       if (!is24Hour) {
-        ampm = hour >= 12 ? ' PM' : ' AM';
+        const ampm = hour >= 12 ? ' PM' : ' AM';
         if (hour > 12) hour -= 12;
         if (hour === 0) hour = 12;
         return `${hour}:${minute.toString().padStart(2, '0')}${ampm}`;
-      } else {
-        return `${hour.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')}`;
       }
+      return `${hour.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')}`;
     } catch {
       return timeStr;
     }
-  };
+  }, [timeFormat]);
 
-  const [localSettings, setLocalSettings] = useState(defaultSettings);
+  const [localSettings, setLocalSettings] = useState(DEFAULT_AUTOMATION_SETTINGS);
 
   useEffect(() => {
     if (isVisible) {
+      scrollOffsetRef.current = 0;
+      setIsAtTop(true);
+      const currentTheme = store.getState()?.themeReducer || DEFAULT_AUTOMATION_SETTINGS;
       if (boardId) {
-        const boardCustom = themeState.boardAutomations?.[boardId];
-        setLocalSettings(boardCustom || { ...themeState, overrideGlobal: true });
+        const boardCustom = currentTheme.boardAutomations?.[boardId];
+        setLocalSettings(pickAutomationFields(boardCustom || currentTheme, true));
       } else {
-        setLocalSettings(themeState || defaultSettings);
+        setLocalSettings(pickAutomationFields(currentTheme, true));
       }
     }
-  }, [isVisible, boardId]);
+  }, [isVisible, boardId, store]);
 
-  const handleUpdate = (updates) => {
-    let updated = { ...localSettings, ...updates };
-    if (boardId && updates.overrideGlobal === undefined) {
-      updated.overrideGlobal = true;
-    }
-    setLocalSettings(updated);
-  };
+  const handleUpdate = useCallback((updates) => {
+    setLocalSettings((prev) => {
+      const updated = { ...prev, ...updates };
+      if (boardId && updates.overrideGlobal === undefined) {
+        updated.overrideGlobal = true;
+      }
+      return updated;
+    });
+  }, [boardId]);
 
   const handleSave = () => {
+    const fullState = store.getState();
+    const themeState = fullState?.themeReducer || {};
+    const tasks = fullState?.taskReducer?.tasks || [];
+
     if (boardId) {
       const nextBoardAutomations = { ...(themeState?.boardAutomations || {}) };
       if (localSettings.overrideGlobal === false) {
@@ -110,21 +170,27 @@ export default function AutoManageSettings({ isVisible, onClose, boardId, boardN
         nextBoardAutomations[boardId] = localSettings;
         dispatch(setBoardAutoManageSettings({ boardId, settings: localSettings }));
       }
-      updateRecurringAutomations({ ...themeState, boardAutomations: nextBoardAutomations }, tasks, true);
+      onClose();
+      setTimeout(() => {
+        updateRecurringAutomations({ ...themeState, boardAutomations: nextBoardAutomations }, tasks, true);
+        dispatch(processAutoManageTasks(true));
+      }, 60);
     } else {
       const mergedTheme = { ...themeState, ...localSettings };
       dispatch(setAutoManageSettings(localSettings));
-      updateRecurringAutomations(mergedTheme, tasks, true);
+      onClose();
+      setTimeout(() => {
+        updateRecurringAutomations(mergedTheme, tasks, true);
+        dispatch(processAutoManageTasks(true));
+      }, 60);
     }
-    dispatch(processAutoManageTasks(true));
-    onClose();
   };
 
   const handleReset = () => {
     if (boardId) {
-      setLocalSettings({ ...defaultSettings, overrideGlobal: false });
+      setLocalSettings({ ...DEFAULT_AUTOMATION_SETTINGS, overrideGlobal: false });
     } else {
-      setLocalSettings(defaultSettings);
+      setLocalSettings(DEFAULT_AUTOMATION_SETTINGS);
     }
   };
 
@@ -146,45 +212,17 @@ export default function AutoManageSettings({ isVisible, onClose, boardId, boardN
     autoRescheduleTime = '00:00'
   } = localSettings;
 
-  const SettingToggle = ({ label, value, onValueChange }) => (
-    <View style={styles.toggleRow} accessible={true} accessibilityRole="switch" accessibilityState={{ checked: value }} accessibilityLabel={label}>
-      <Text style={[styles.toggleLabel, { color: colors.textPrimary }]}>{label}</Text>
-      <Switch 
-        value={value} 
-        onValueChange={onValueChange} 
-        trackColor={{ true: colors.primary, false: colors.borderColor }}
-        thumbColor="#ffffff"
-        importantForAccessibility="no"
-      />
-    </View>
-  );
-
-  const RadioButton = ({ label, selected, onPress }) => (
-    <TouchableOpacity style={styles.radioRow} onPress={onPress} accessible={true} accessibilityRole="radio" accessibilityState={{ selected: selected }} accessibilityLabel={label}>
-      <View style={[styles.radioCircle, { borderColor: selected ? colors.primary : colors.textSecondary }]}>
-        {selected && <View style={[styles.radioInner, { backgroundColor: colors.primary }]} />}
-      </View>
-      <Text style={[styles.radioLabel, { color: colors.textPrimary }]}>{label}</Text>
-    </TouchableOpacity>
-  );
-
-  const timeOptions = [
-    { label: '07:00', value: '07:00' },
-    { label: '08:00', value: '08:00' },
-    { label: '09:00', value: '09:00' },
-    { label: '10:00', value: '10:00' },
-    { label: '18:00', value: '18:00' },
-    { label: '19:00', value: '19:00' },
-    { label: '20:00', value: '20:00' },
-    { label: '21:00', value: '21:00' }
-  ];
-
   return (
     <Modal
       isVisible={isVisible}
       onSwipeComplete={onClose}
-      swipeDirection={(scrollOffset > 0 || timePickerTarget) ? undefined : ['down']}
+      swipeDirection={(!isAtTop || timePickerTarget) ? undefined : ['down']}
       propagateSwipe={true}
+      useNativeDriverForBackdrop={true}
+      animationInTiming={180}
+      animationOutTiming={160}
+      backdropTransitionInTiming={180}
+      backdropTransitionOutTiming={160}
       onBackdropPress={onClose}
       onBackButtonPress={() => {
         if (timePickerTarget) {
@@ -194,7 +232,7 @@ export default function AutoManageSettings({ isVisible, onClose, boardId, boardN
         onClose();
       }}
       scrollTo={(p) => scrollViewRef.current?.scrollTo(p)}
-      scrollOffset={scrollOffset}
+      scrollOffset={scrollOffsetRef.current}
       scrollOffsetMax={Math.max(0, scrollContentHeight - scrollViewHeight)}
       style={{ margin: 0, justifyContent: 'flex-end', height: '100%' }}
     >
@@ -236,7 +274,12 @@ export default function AutoManageSettings({ isVisible, onClose, boardId, boardN
 
         <ScrollView 
           ref={scrollViewRef}
-          onScroll={(e) => setScrollOffset(e.nativeEvent.contentOffset.y)}
+          onScroll={(e) => {
+            const y = e.nativeEvent.contentOffset.y;
+            scrollOffsetRef.current = y;
+            const atTop = y <= 2;
+            if (atTop !== isAtTop) setIsAtTop(atTop);
+          }}
           onLayout={(e) => setScrollViewHeight(e.nativeEvent.layout.height)}
           onContentSizeChange={(_, h) => setScrollContentHeight(h)}
           scrollEventThrottle={16}
@@ -425,7 +468,7 @@ export default function AutoManageSettings({ isVisible, onClose, boardId, boardN
               timePickerTarget === 'autoReschedule' ? autoRescheduleTime : '12:00'
             }
             colors={colors}
-            isDark={themeState?.isDark || false}
+            isDark={isDark || false}
             onClose={() => setTimePickerTarget(null)}
             onSave={(newTime) => {
               if (timePickerTarget === 'morning') handleUpdate({ morningReminderTime: newTime });
@@ -439,7 +482,9 @@ export default function AutoManageSettings({ isVisible, onClose, boardId, boardN
       </View>
     </Modal>
   );
-}
+});
+
+export default AutoManageSettings;
 
 const styles = StyleSheet.create({
   modalContent: {

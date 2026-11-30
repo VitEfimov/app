@@ -774,14 +774,14 @@ describe('Localization Parity Across All 10 Supported Languages', () => {
     }
 
     const enCount = Object.keys(loaded['en']).length;
-    assert.strictEqual(enCount, 1120, `English locale must contain 1120 keys, got ${enCount}`);
+    assert.strictEqual(enCount, 1125, `English locale must contain 1125 keys, got ${enCount}`);
 
     for (const lang of languages) {
       const count = Object.keys(loaded[lang]).length;
       assert.strictEqual(
         count,
-        1120,
-        `Language ${lang} has ${count} keys, expected 1120 (matching EN)`
+        1125,
+        `Language ${lang} has ${count} keys, expected 1125 (matching EN)`
       );
     }
 

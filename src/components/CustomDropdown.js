@@ -70,49 +70,51 @@ const CustomDropdown = ({
         </TouchableOpacity>
       </View>
       
-      <RNModal visible={isOpen} transparent animationType="fade">
-        <TouchableOpacity style={styles.dropdownOverlay} activeOpacity={1} onPress={() => setIsOpen(false)}>
-          <Pressable onPress={(e) => e?.stopPropagation && e.stopPropagation()}>
-            <View style={[styles.modalMenu, { backgroundColor: colors.bgCard, borderColor: colors.borderColor }]}>
-              {label && isHorizontal && (
-                 <Text style={[styles.modalMenuTitle, { color: colors.textSecondary }]}>{label}</Text>
-              )}
-              {searchable && (
-                <View style={[styles.searchContainer, { borderBottomColor: colors.borderColor }]}>
-                  <TextInput
-                    style={[styles.searchInput, { color: colors.textPrimary }]}
-                    placeholder={searchPlaceholder}
-                    placeholderTextColor={colors.textSecondary}
-                    value={searchQuery}
-                    onChangeText={setSearchQuery}
-                    autoCorrect={false}
-                  />
-                </View>
-              )}
-              <ScrollView style={{ maxHeight: 400 }} keyboardShouldPersistTaps="handled">
-                {filteredOptions.map((opt, idx) => {
-                  const isLast = idx === filteredOptions.length - 1;
-                  return (
-                    <TouchableOpacity 
-                      key={opt.value} 
-                      accessible={true} accessibilityRole="button" accessibilityLabel={`Select ${opt.label}`}
-                      style={[styles.modalMenuItem, { borderBottomColor: colors.borderColor }, isLast && { borderBottomWidth: 0 }]} 
-                      onPress={() => { onSelect(opt.value); setIsOpen(false); }}
-                    >
-                      <Text style={[styles.modalMenuItemText, { 
-                        color: opt.value === value ? colors.primary : colors.textPrimary, 
-                        fontWeight: opt.value === value ? 'bold' : 'normal' 
-                      }]}>
-                        {opt.label}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-            </View>
-          </Pressable>
-        </TouchableOpacity>
-      </RNModal>
+      {isOpen && (
+        <RNModal visible={true} transparent animationType="fade" onRequestClose={() => setIsOpen(false)}>
+          <TouchableOpacity style={styles.dropdownOverlay} activeOpacity={1} onPress={() => setIsOpen(false)}>
+            <Pressable onPress={(e) => e?.stopPropagation && e.stopPropagation()}>
+              <View style={[styles.modalMenu, { backgroundColor: colors.bgCard, borderColor: colors.borderColor }]}>
+                {label && isHorizontal && (
+                   <Text style={[styles.modalMenuTitle, { color: colors.textSecondary }]}>{label}</Text>
+                )}
+                {searchable && (
+                  <View style={[styles.searchContainer, { borderBottomColor: colors.borderColor }]}>
+                    <TextInput
+                      style={[styles.searchInput, { color: colors.textPrimary }]}
+                      placeholder={searchPlaceholder}
+                      placeholderTextColor={colors.textSecondary}
+                      value={searchQuery}
+                      onChangeText={setSearchQuery}
+                      autoCorrect={false}
+                    />
+                  </View>
+                )}
+                <ScrollView style={{ maxHeight: 400 }} keyboardShouldPersistTaps="handled">
+                  {filteredOptions.map((opt, idx) => {
+                    const isLast = idx === filteredOptions.length - 1;
+                    return (
+                      <TouchableOpacity 
+                        key={opt.value} 
+                        accessible={true} accessibilityRole="button" accessibilityLabel={`Select ${opt.label}`}
+                        style={[styles.modalMenuItem, { borderBottomColor: colors.borderColor }, isLast && { borderBottomWidth: 0 }]} 
+                        onPress={() => { onSelect(opt.value); setIsOpen(false); }}
+                      >
+                        <Text style={[styles.modalMenuItemText, { 
+                          color: opt.value === value ? colors.primary : colors.textPrimary, 
+                          fontWeight: opt.value === value ? 'bold' : 'normal' 
+                        }]}>
+                          {opt.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            </Pressable>
+          </TouchableOpacity>
+        </RNModal>
+      )}
     </View>
   );
 };

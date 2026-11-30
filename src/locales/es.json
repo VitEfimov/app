@@ -1118,5 +1118,10 @@
   "Time of Day": "Momento del día",
   "Streak": "Racha",
   "Rating": "Calificación",
-  "Date": "Fecha"
+  "Date": "Fecha",
+  "Crimson": "Carmesí",
+  "Rose": "Rosa",
+  "Monochrome": "Monocromo",
+  "Monochrome theme (Material You disabled)": "Tema monocromo (Material You desactivado)",
+  "Pure monochrome palette without Material You color tinting.": "Paleta monocromática pura sin tinte de color de Material You."
 }

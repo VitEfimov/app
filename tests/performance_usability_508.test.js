@@ -1239,4 +1239,55 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
       }
     }
   });
+
+  test('USAB-10: Appearance modal removes background image option, provides 12 relevant colors, and supports pure Monochrome mode bypassing Material You', () => {
+    const modalSrc = fs.readFileSync(path.resolve('src/components/ThemeSettingsModal.js'), 'utf8');
+    const themeCtxSrc = fs.readFileSync(path.resolve('src/styles/ThemeContext.js'), 'utf8');
+
+    // 1. Background image picker option must not exist in Appearance modal
+    assert.ok(!/Add custom background image/.test(modalSrc), 'Background image upload button must be removed from ThemeSettingsModal');
+    assert.ok(!/handlePickImage/.test(modalSrc), 'handlePickImage must be removed from ThemeSettingsModal');
+
+    // 2. 12 relevant colors including Monochrome
+    const expectedColors = ['Violet', 'Indigo', 'Blue', 'Teal', 'Green', 'Amber', 'Orange', 'Crimson', 'Rose', 'Purple', 'Slate', 'Monochrome'];
+    for (const cName of expectedColors) {
+      assert.ok(modalSrc.includes(`name: '${cName}'`), `THEME_ACCENT_COLORS must include ${cName}`);
+    }
+
+    // 3. Monochrome mode in ThemeContext bypasses Material You (themeFromSourceColor)
+    assert.match(themeCtxSrc, /export const isMonochromeColor/, 'ThemeContext must export isMonochromeColor');
+    assert.match(themeCtxSrc, /if\s*\(isMonochrome\)\s*\{/, 'ThemeContext must branch before themeFromSourceColor when isMonochrome is true');
+
+    // Verify contrast ratios of Monochrome light and dark primary buttons
+    assert.ok(getContrastRatio('#18181B', '#FFFFFF') >= 15.0, 'Monochrome Light primary (#18181B on #FFFFFF) must exceed 15:1 contrast');
+    assert.ok(getContrastRatio('#E4E4E7', '#141419') >= 12.0, 'Monochrome Dark primary (#E4E4E7 on #141419) must exceed 12:1 contrast');
+  });
+
+  test('USAB-11: Settings collapsible badges wrap cleanly, default reminders use dropdown selects, and AutoManageSettings is memoized for lag-free opening', () => {
+    const settingsSrc = fs.readFileSync(path.resolve('src/screens/SettingsScreen.js'), 'utf8');
+    const autoManageSrc = fs.readFileSync(path.resolve('src/components/AutoManageSettings.js'), 'utf8');
+    const dropdownSrc = fs.readFileSync(path.resolve('src/components/CustomDropdown.js'), 'utf8');
+
+    // 1. Collapsible section headers in SettingsScreen wrap cleanly so "Tap to expand" is never clipped
+    assert.match(
+      settingsSrc,
+      /flex:\s*1,\s*flexDirection:\s*'row',\s*alignItems:\s*'center',\s*flexWrap:\s*'wrap'/,
+      'SettingsScreen collapsible section headers must use flex: 1 and flexWrap: wrap so long localized headers never clip the Tap to expand pill'
+    );
+
+    // 2. Default reminder time and Board default reminders use dropdown selects for full visibility
+    assert.match(settingsSrc, /testID="global_default_reminder_dropdown"/);
+    assert.match(settingsSrc, /testID=\{`board_default_reminder_dropdown_\$\{bId\}`\}/);
+
+    // 3. AutoManageSettings performance optimizations
+    assert.match(autoManageSrc, /const SettingToggle = React\.memo/);
+    assert.match(autoManageSrc, /const RadioButton = React\.memo/);
+    assert.match(autoManageSrc, /const AutoManageSettings = React\.memo/);
+    assert.match(autoManageSrc, /useNativeDriverForBackdrop=\{true\}/);
+    assert.ok(
+      !autoManageSrc.includes('useSelector(state => state.taskReducer.tasks)'),
+      'AutoManageSettings must not subscribe to full taskReducer.tasks via useSelector while closed'
+    );
+    assert.match(dropdownSrc, /\{isOpen && \(\s*<RNModal/, 'CustomDropdown must lazily mount RNModal only when isOpen is true');
+  });
 });

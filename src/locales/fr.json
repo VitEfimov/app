@@ -1118,5 +1118,10 @@
   "Time of Day": "Moment de la journée",
   "Streak": "Série",
   "Rating": "Note",
-  "Date": "Date"
+  "Date": "Date",
+  "Crimson": "Cramoisi",
+  "Rose": "Rose",
+  "Monochrome": "Monochrome",
+  "Monochrome theme (Material You disabled)": "Thème monochrome (Material You désactivé)",
+  "Pure monochrome palette without Material You color tinting.": "Palette monochrome pure sans teinte de couleur Material You."
 }

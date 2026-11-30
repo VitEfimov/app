@@ -1118,5 +1118,10 @@
   "Time of Day": "時間帯",
   "Streak": "連続達成",
   "Rating": "評価",
-  "Date": "日付"
+  "Date": "日付",
+  "Crimson": "クリムゾン",
+  "Rose": "ローズ",
+  "Monochrome": "モノクロ",
+  "Monochrome theme (Material You disabled)": "モノクロテーマ（Material You 無効）",
+  "Pure monochrome palette without Material You color tinting.": "Material You の色合いを含まない純粋なモノクロパレット。"
 }

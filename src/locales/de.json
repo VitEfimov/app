@@ -1118,5 +1118,10 @@
   "Time of Day": "Tageszeit",
   "Streak": "Serie",
   "Rating": "Bewertung",
-  "Date": "Datum"
+  "Date": "Datum",
+  "Crimson": "Karmesinrot",
+  "Rose": "Rosa",
+  "Monochrome": "Monochrom",
+  "Monochrome theme (Material You disabled)": "Monochromes Design (Material You deaktiviert)",
+  "Pure monochrome palette without Material You color tinting.": "Reine monochrome Palette ohne Material You-Farbtönung."
 }

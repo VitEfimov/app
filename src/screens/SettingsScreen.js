@@ -506,6 +506,7 @@ export default function SettingsScreen({ navigation }) {
   };
 
   const [isNotificationSettingsOpen, setNotificationSettingsOpen] = useState(false);
+  const [openReminderDropdownId, setOpenReminderDropdownId] = useState(null);
   const [isSoundPickerOpen, setSoundPickerOpen] = useState(false);
   const [isAlarmSoundPickerOpen, setAlarmSoundPickerOpen] = useState(false);
   const [isAutoManageModalVisible, setAutoManageModalVisible] = useState(false);
@@ -1426,11 +1427,11 @@ export default function SettingsScreen({ navigation }) {
           accessibilityState={{ expanded: isNotificationsExpanded }}
           accessibilityLabel={`${t('Notifications') || 'Notifications'}. ${isNotificationsExpanded ? (t('Tap to collapse') || 'Tap to collapse') : (t('Tap to expand') || 'Tap to expand')}`}
         >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Text style={[styles.sectionHeadingText, { color: colors.textSecondary }]}>
+          <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginRight: 8 }}>
+            <Text style={[styles.sectionHeadingText, { color: colors.textSecondary, flexShrink: 1 }]}>
               {t('Notifications') || 'Notifications'}
             </Text>
-            <View style={[styles.badgePill, { backgroundColor: isDark ? 'rgba(93, 69, 219, 0.20)' : 'rgba(93, 69, 219, 0.10)' }]}>
+            <View style={[styles.badgePill, { backgroundColor: isDark ? 'rgba(93, 69, 219, 0.20)' : 'rgba(93, 69, 219, 0.10)', flexShrink: 0 }]}>
               <Text style={{ fontSize: 11, fontWeight: '700', color: primaryAccent }}>
                 {isNotificationsExpanded ? (t('Tap to collapse') || 'Tap to collapse') : (t('Tap to expand') || 'Tap to expand')}
               </Text>
@@ -1466,7 +1467,7 @@ export default function SettingsScreen({ navigation }) {
 
           {/* Expanded notification options */}
           {isNotificationSettingsOpen && (
-            <View style={styles.expandedSubOptions}>
+            <View style={[styles.expandedSubOptions, { paddingLeft: 16, paddingRight: 16 }]}>
               <View style={styles.subOptionRow}>
                 <Text style={[styles.subOptionLabel, { color: colors.textPrimary }]}>
                   {t('Vibration') || 'Vibration'}
@@ -1494,52 +1495,114 @@ export default function SettingsScreen({ navigation }) {
                 />
               </View>
 
-              {/* Global Default Reminder Time (Google Calendar style) */}
-              <View style={{ marginTop: 8, marginBottom: 6 }}>
-                <Text style={{ fontSize: 12, fontWeight: '700', color: colors.textSecondary, marginBottom: 6 }}>
-                  {t('Default reminder time') || 'Default reminder time'}
-                </Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingVertical: 2 }}>
-                  {DEFAULT_REMINDER_OPTIONS.map((opt) => {
-                    const currentGlobal = theme.defaultReminderEnabled
-                      ? (theme.defaultReminderTime || '30 min before')
-                      : 'None';
-                    const isSelected = currentGlobal === opt.value;
-                    return (
-                      <TouchableOpacity accessibilityRole="button"
-                        key={`global_rem_${opt.value}`}
-                        testID={`global_default_reminder_${opt.value}`}
-                        onPress={() => {
-                          if (opt.value === 'None') {
-                            dispatch(setDefaultReminderTime('None'));
-                            dispatch(setDefaultReminderEnabled(false));
-                          } else {
-                            dispatch(setDefaultReminderTime(opt.value));
-                            dispatch(setDefaultReminderEnabled(true));
-                          }
-                        }}
-                        style={{
-                          paddingHorizontal: 10,
-                          paddingVertical: 6,
-                          borderRadius: 10,
-                          backgroundColor: isSelected ? primaryAccent : (isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)'),
-                          borderWidth: 1,
-                          borderColor: isSelected ? primaryAccent : (colors.borderColor || '#E5E7EB'),
-                        }}
+              {/* Global Default Reminder Time (Dropdown Select for Full Visibility) */}
+              {(() => {
+                const currentGlobal = theme.defaultReminderEnabled
+                  ? (theme.defaultReminderTime || '30 min before')
+                  : 'None';
+                const currentGlobalOpt =
+                  DEFAULT_REMINDER_OPTIONS.find((o) => o.value === currentGlobal) || DEFAULT_REMINDER_OPTIONS[0];
+                const isGlobalOpen = openReminderDropdownId === 'global';
+                return (
+                  <View style={{ marginTop: 8, marginBottom: 6 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                      <Text style={{ fontSize: 13, fontWeight: '600', color: colors.textPrimary, flex: 1 }}>
+                        {t('Default reminder time') || 'Default reminder time'}
+                      </Text>
+                      <TouchableOpacity
+                        testID="global_default_reminder_dropdown"
+                        accessible={true}
+                        accessibilityRole="button"
+                        accessibilityState={{ expanded: isGlobalOpen }}
+                        accessibilityLabel={`${t('Default reminder time') || 'Default reminder time'}: ${t(currentGlobalOpt.label) || currentGlobalOpt.label}`}
+                        onPress={() => setOpenReminderDropdownId(isGlobalOpen ? null : 'global')}
+                        style={[
+                          styles.reminderDropdownBtn,
+                          {
+                            backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#F4F3F8',
+                            borderColor: isGlobalOpen ? primaryAccent : (colors.borderColor || '#E5E7EB'),
+                          },
+                        ]}
                       >
-                        <Text style={{ fontSize: 12, fontWeight: isSelected ? '700' : '500', color: isSelected ? '#FFFFFF' : colors.textPrimary }}>
-                          {t(opt.label) || opt.label}
+                        <Text
+                          numberOfLines={1}
+                          style={{
+                            fontSize: 13,
+                            fontWeight: '700',
+                            color: currentGlobal !== 'None' ? primaryAccent : colors.textPrimary,
+                            marginRight: 8,
+                            flexShrink: 1,
+                          }}
+                        >
+                          {t(currentGlobalOpt.label) || currentGlobalOpt.label}
                         </Text>
+                        <IconChevronDown color={colors.textSecondary} size={15} isExpanded={isGlobalOpen} />
                       </TouchableOpacity>
-                    );
-                  })}
-                </ScrollView>
-              </View>
+                    </View>
 
-              {/* Per-Board Default Reminders (Google Calendar per-calendar style) */}
+                    {isGlobalOpen && (
+                      <View
+                        style={[
+                          styles.reminderDropdownMenu,
+                          {
+                            backgroundColor: isDark ? '#23222E' : '#F8F7FC',
+                            borderColor: colors.borderColor || '#E5E7EB',
+                          },
+                        ]}
+                      >
+                        {DEFAULT_REMINDER_OPTIONS.map((opt, idx) => {
+                          const isSelected = currentGlobal === opt.value;
+                          const isLast = idx === DEFAULT_REMINDER_OPTIONS.length - 1;
+                          return (
+                            <TouchableOpacity
+                              key={`global_rem_${opt.value}`}
+                              testID={`global_default_reminder_${opt.value}`}
+                              accessible={true}
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: isSelected }}
+                              accessibilityLabel={t(opt.label) || opt.label}
+                              onPress={() => {
+                                if (opt.value === 'None') {
+                                  dispatch(setDefaultReminderTime('None'));
+                                  dispatch(setDefaultReminderEnabled(false));
+                                } else {
+                                  dispatch(setDefaultReminderTime(opt.value));
+                                  dispatch(setDefaultReminderEnabled(true));
+                                }
+                                setOpenReminderDropdownId(null);
+                              }}
+                              style={[
+                                styles.reminderDropdownItem,
+                                !isLast && { borderBottomWidth: 1, borderBottomColor: colors.borderColor || 'rgba(128,128,128,0.15)' },
+                                isSelected && { backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(103,80,164,0.08)' },
+                              ]}
+                            >
+                              <Text
+                                style={{
+                                  fontSize: 13,
+                                  fontWeight: isSelected ? '700' : '500',
+                                  color: isSelected ? primaryAccent : colors.textPrimary,
+                                  flex: 1,
+                                }}
+                              >
+                                {t(opt.label) || opt.label}
+                              </Text>
+                              {isSelected && (
+                                <Text style={{ fontSize: 14, fontWeight: '700', color: primaryAccent }}>✓</Text>
+                              )}
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    )}
+                  </View>
+                );
+              })()}
+
+              {/* Per-Board Default Reminders (Dropdown Selects for Full Visibility) */}
               {Array.isArray(boards) && boards.length > 0 && (
-                <View style={{ marginTop: 10, paddingTop: 8, borderTopWidth: 1, borderTopColor: colors.borderColor || 'rgba(128,128,128,0.15)' }}>
-                  <Text style={{ fontSize: 12, fontWeight: '700', color: colors.textSecondary, marginBottom: 6 }}>
+                <View style={{ marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: colors.borderColor || 'rgba(128,128,128,0.15)' }}>
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: colors.textSecondary, marginBottom: 8 }}>
                     {t('Board default reminders') || 'Board default reminders'}
                   </Text>
                   {boards.map((b) => {
@@ -1551,37 +1614,104 @@ export default function SettingsScreen({ navigation }) {
                       { label: t('Global') || 'Global', value: 'default' },
                       ...DEFAULT_REMINDER_OPTIONS,
                     ];
+                    const selectedBoardOpt =
+                      boardReminderOpts.find((o) => o.value === boardOverride) || boardReminderOpts[0];
+                    const isBoardDropdownOpen = openReminderDropdownId === `board_${bId}`;
+                    const boardDisplayName = b.name === 'Main' ? (t('Main') || 'Main') : b.name;
+
                     return (
                       <View key={`board_rem_row_${bId}`} style={{ marginBottom: 8 }}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-                          <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: bColor }} />
-                          <Text style={{ fontSize: 12, fontWeight: '600', color: colors.textPrimary }}>
-                            {b.name === 'Main' ? (t('Main') || 'Main') : b.name}
-                          </Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, marginRight: 6 }}>
+                            <View style={{ width: 9, height: 9, borderRadius: 4.5, backgroundColor: bColor }} />
+                            <Text numberOfLines={1} style={{ fontSize: 13, fontWeight: '600', color: colors.textPrimary, flex: 1 }}>
+                              {boardDisplayName}
+                            </Text>
+                          </View>
+
+                          <TouchableOpacity
+                            testID={`board_default_reminder_dropdown_${bId}`}
+                            accessible={true}
+                            accessibilityRole="button"
+                            accessibilityState={{ expanded: isBoardDropdownOpen }}
+                            accessibilityLabel={`${boardDisplayName}: ${t(selectedBoardOpt.label) || selectedBoardOpt.label}`}
+                            onPress={() => setOpenReminderDropdownId(isBoardDropdownOpen ? null : `board_${bId}`)}
+                            style={[
+                              styles.reminderDropdownBtn,
+                              {
+                                backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#F4F3F8',
+                                borderColor: isBoardDropdownOpen
+                                  ? primaryAccent
+                                  : boardOverride !== 'default'
+                                  ? primaryAccent
+                                  : (colors.borderColor || '#E5E7EB'),
+                              },
+                            ]}
+                          >
+                            <Text
+                              numberOfLines={1}
+                              style={{
+                                fontSize: 12,
+                                fontWeight: boardOverride !== 'default' ? '700' : '600',
+                                color: boardOverride !== 'default' ? primaryAccent : colors.textPrimary,
+                                marginRight: 8,
+                                flexShrink: 1,
+                              }}
+                            >
+                              {t(selectedBoardOpt.label) || selectedBoardOpt.label}
+                            </Text>
+                            <IconChevronDown color={colors.textSecondary} size={14} isExpanded={isBoardDropdownOpen} />
+                          </TouchableOpacity>
                         </View>
-                        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 5 }}>
-                          {boardReminderOpts.map((opt) => {
-                            const isSel = boardOverride === opt.value;
-                            return (
-                              <TouchableOpacity accessibilityRole="button"
-                                key={`b_rem_${bId}_${opt.value}`}
-                                onPress={() => dispatch(setBoardDefaultReminder({ boardId: bId, reminder: opt.value }))}
-                                style={{
-                                  paddingHorizontal: 9,
-                                  paddingVertical: 4,
-                                  borderRadius: 8,
-                                  backgroundColor: isSel ? primaryAccent : (isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)'),
-                                  borderWidth: 1,
-                                  borderColor: isSel ? primaryAccent : (colors.borderColor || '#E5E7EB'),
-                                }}
-                              >
-                                <Text style={{ fontSize: 11, fontWeight: isSel ? '700' : '500', color: isSel ? '#FFFFFF' : colors.textSecondary }}>
-                                  {t(opt.label) || opt.label}
-                                </Text>
-                              </TouchableOpacity>
-                            );
-                          })}
-                        </ScrollView>
+
+                        {isBoardDropdownOpen && (
+                          <View
+                            style={[
+                              styles.reminderDropdownMenu,
+                              {
+                                backgroundColor: isDark ? '#23222E' : '#F8F7FC',
+                                borderColor: colors.borderColor || '#E5E7EB',
+                              },
+                            ]}
+                          >
+                            {boardReminderOpts.map((opt, idx) => {
+                              const isSel = boardOverride === opt.value;
+                              const isLast = idx === boardReminderOpts.length - 1;
+                              return (
+                                <TouchableOpacity
+                                  key={`b_rem_${bId}_${opt.value}`}
+                                  accessible={true}
+                                  accessibilityRole="button"
+                                  accessibilityState={{ selected: isSel }}
+                                  accessibilityLabel={t(opt.label) || opt.label}
+                                  onPress={() => {
+                                    dispatch(setBoardDefaultReminder({ boardId: bId, reminder: opt.value }));
+                                    setOpenReminderDropdownId(null);
+                                  }}
+                                  style={[
+                                    styles.reminderDropdownItem,
+                                    !isLast && { borderBottomWidth: 1, borderBottomColor: colors.borderColor || 'rgba(128,128,128,0.15)' },
+                                    isSel && { backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(103,80,164,0.08)' },
+                                  ]}
+                                >
+                                  <Text
+                                    style={{
+                                      fontSize: 13,
+                                      fontWeight: isSel ? '700' : '500',
+                                      color: isSel ? primaryAccent : colors.textPrimary,
+                                      flex: 1,
+                                    }}
+                                  >
+                                    {t(opt.label) || opt.label}
+                                  </Text>
+                                  {isSel && (
+                                    <Text style={{ fontSize: 14, fontWeight: '700', color: primaryAccent }}>✓</Text>
+                                  )}
+                                </TouchableOpacity>
+                              );
+                            })}
+                          </View>
+                        )}
                       </View>
                     );
                   })}
@@ -1838,13 +1968,13 @@ export default function SettingsScreen({ navigation }) {
           accessibilityState={{ expanded: isPrivacyExpanded }}
           accessibilityLabel={`${t('Privacy & Data (GDPR)') || 'Privacy & Data (GDPR)'}. ${isPrivacyExpanded ? (t('Tap to collapse') || 'Tap to collapse') : (t('Tap to expand') || 'Tap to expand')}`}
         >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Text style={[styles.sectionHeadingText, { color: colors.textSecondary }]}>
+          <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginRight: 8 }}>
+            <Text style={[styles.sectionHeadingText, { color: colors.textSecondary, flexShrink: 1 }]}>
               {t('Privacy & Data (GDPR)') || 'Privacy & Data (GDPR)'}
             </Text>
-            <View style={[styles.badgePill, { backgroundColor: isDark ? 'rgba(93, 69, 219, 0.20)' : 'rgba(93, 69, 219, 0.10)' }]}>
+            <View style={[styles.badgePill, { backgroundColor: isDark ? 'rgba(93, 69, 219, 0.20)' : 'rgba(93, 69, 219, 0.10)', flexShrink: 0 }]}>
               <Text style={{ fontSize: 11, fontWeight: '700', color: primaryAccent }}>
-                {isPrivacyExpanded ? '6 options' : (t('Tap to expand') || 'Tap to expand')}
+                {isPrivacyExpanded ? (t('Tap to collapse') || 'Tap to collapse') : (t('Tap to expand') || 'Tap to expand')}
               </Text>
             </View>
           </View>
@@ -2023,11 +2153,11 @@ export default function SettingsScreen({ navigation }) {
           accessibilityState={{ expanded: isMoreExpanded }}
           accessibilityLabel={`${t('More') || 'More'}. ${isMoreExpanded ? (t('Tap to collapse') || 'Tap to collapse') : (t('Tap to expand') || 'Tap to expand')}`}
         >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Text style={[styles.sectionHeadingText, { color: colors.textSecondary }]}>
+          <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginRight: 8 }}>
+            <Text style={[styles.sectionHeadingText, { color: colors.textSecondary, flexShrink: 1 }]}>
               {t('More') || 'More'}
             </Text>
-            <View style={[styles.badgePill, { backgroundColor: isDark ? 'rgba(93, 69, 219, 0.20)' : 'rgba(93, 69, 219, 0.10)' }]}>
+            <View style={[styles.badgePill, { backgroundColor: isDark ? 'rgba(93, 69, 219, 0.20)' : 'rgba(93, 69, 219, 0.10)', flexShrink: 0 }]}>
               <Text style={{ fontSize: 11, fontWeight: '700', color: primaryAccent }}>
                 {isMoreExpanded ? (t('Tap to collapse') || 'Tap to collapse') : (t('Tap to expand') || 'Tap to expand')}
               </Text>
@@ -2263,6 +2393,33 @@ const styles = StyleSheet.create({
   },
   subOptionLabel: {
     fontSize: 13,
+    flex: 1,
+    flexShrink: 1,
+    marginRight: 12,
+  },
+  reminderDropdownBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    minWidth: 138,
+    maxWidth: 195,
+  },
+  reminderDropdownMenu: {
+    marginTop: 6,
+    borderRadius: 12,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  reminderDropdownItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 10,
+    paddingHorizontal: 14,
   },
   soundItemRow: {
     flexDirection: 'row',

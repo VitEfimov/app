@@ -3,23 +3,24 @@ import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Switch, Platform,
 import Modal from 'react-native-modal';
 import { useDispatch, useSelector } from 'react-redux';
 import { setSourceColor, resetTheme, setUserPicture, setThemeMode, setRandomColorDaily } from '../features/themeSlice';
-import { useTheme } from '../styles/ThemeContext';
-import { SecurityLockHelper } from '../utils/securityLockHelper';
-import * as ImagePicker from 'expo-image-picker';
-import * as FileSystem from 'expo-file-system';
+import { useTheme, isMonochromeColor, MONOCHROME_ACCENT_HEX } from '../styles/ThemeContext';
 import { useTranslation } from 'react-i18next';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { getDeviceLanguage } from '../i18n';
 import ConfirmModal from './ConfirmModal';
 import Svg, { Path, Circle, Rect, Line, Polyline } from 'react-native-svg';
 
-const THEME_ACCENT_COLORS = [
+export const THEME_ACCENT_COLORS = [
   { name: 'Violet', color: '#6750A4' },
-  { name: 'Green', color: '#2E7D32' },
+  { name: 'Indigo', color: '#3F51B5' },
   { name: 'Blue', color: '#1E88E5' },
+  { name: 'Teal', color: '#00897B' },
+  { name: 'Green', color: '#2E7D32' },
+  { name: 'Amber', color: '#D97706' },
   { name: 'Orange', color: '#FB8C00' },
+  { name: 'Crimson', color: '#D32F2F' },
+  { name: 'Rose', color: '#E11D48' },
   { name: 'Purple', color: '#8E24AA' },
   { name: 'Slate', color: '#455A64' },
+  { name: 'Monochrome', color: MONOCHROME_ACCENT_HEX, isMonochrome: true },
 ];
 
 const IconArrowLeft = ({ color = '#000', size = 20 }) => (
@@ -47,10 +48,8 @@ export default function ThemeSettingsModal({ isVisible, onClose }) {
   const currentUserPicture = useSelector(state => state.themeReducer.userPicture);
   const currentThemeMode = useSelector(state => state.themeReducer.themeMode);
   const currentRandomColorDaily = useSelector(state => state.themeReducer.randomColorDaily);
-  const isPremium = useSelector(state => state.entitlementReducer?.isPremium);
 
   const [tempColor, setTempColor] = useState(currentSourceColor || '#6750A4');
-  const [tempImage, setTempImage] = useState(currentUserPicture);
   const [tempThemeMode, setTempThemeMode] = useState(currentThemeMode || 'system');
   const [tempRandomColorDaily, setTempRandomColorDaily] = useState(currentRandomColorDaily || false);
   const [confirmConfig, setConfirmConfig] = useState({ isVisible: false, title: '', message: '', confirmText: 'Confirm', cancelText: 'Cancel', isDestructive: false, hideCancel: false, onConfirm: null });
@@ -58,57 +57,16 @@ export default function ThemeSettingsModal({ isVisible, onClose }) {
   useEffect(() => {
     if (isVisible) {
       setTempColor(currentSourceColor || '#6750A4');
-      setTempImage(currentUserPicture);
       setTempThemeMode(currentThemeMode || 'system');
       setTempRandomColorDaily(currentRandomColorDaily || false);
     }
-  }, [isVisible, currentSourceColor, currentUserPicture, currentThemeMode, currentRandomColorDaily]);
-
-  const handlePickImage = async () => {
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') {
-      setConfirmConfig({
-        isVisible: true,
-        title: t('Permission needed') || 'Permission needed',
-        message: t('Sorry, we need camera roll permissions to upload an image.') || 'Sorry, we need camera roll permissions to upload an image.',
-        confirmText: t('OK'),
-        hideCancel: true,
-        onConfirm: () => setConfirmConfig(prev => ({ ...prev, isVisible: false }))
-      });
-      return;
-    }
-
-    SecurityLockHelper.markPickingAttachment(true);
-    let result;
-    try {
-      result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        allowsEditing: true,
-        quality: 0.8,
-      });
-    } finally {
-      SecurityLockHelper.markPickingAttachment(false);
-    }
-
-    if (!result.canceled) {
-      const sourceUri = result.assets[0].uri;
-      try {
-        const filename = sourceUri.split('/').pop() || `bg_${Date.now()}.jpg`;
-        const destUri = `${FileSystem.documentDirectory}${filename}`;
-        await FileSystem.copyAsync({ from: sourceUri, to: destUri });
-        setTempImage(destUri);
-      } catch (e) {
-        console.error("Failed to copy image", e);
-        setTempImage(sourceUri);
-      }
-    }
-  };
+  }, [isVisible, currentSourceColor, currentThemeMode, currentRandomColorDaily]);
 
   const handleSave = () => {
     const finalColor = tempColor.startsWith('#') ? tempColor : `#${tempColor}`;
     dispatch(setSourceColor(finalColor));
-    if (tempImage !== currentUserPicture) {
-      dispatch(setUserPicture(tempImage));
+    if (currentUserPicture) {
+      dispatch(setUserPicture(null));
     }
     if (tempThemeMode !== currentThemeMode) {
       dispatch(setThemeMode(tempThemeMode));
@@ -119,9 +77,12 @@ export default function ThemeSettingsModal({ isVisible, onClose }) {
     onClose();
   };
 
-  const currentColorObj = THEME_ACCENT_COLORS.find(
-    c => c.color.toLowerCase() === (tempColor || '').toLowerCase()
-  ) || { name: 'Custom', color: tempColor };
+  const isTempMonochrome = isMonochromeColor(tempColor);
+  const currentColorObj = isTempMonochrome
+    ? THEME_ACCENT_COLORS.find((c) => c.isMonochrome) || { name: 'Monochrome', color: MONOCHROME_ACCENT_HEX, isMonochrome: true }
+    : THEME_ACCENT_COLORS.find(
+        c => c.color.toLowerCase() === (tempColor || '').toLowerCase()
+      ) || { name: 'Custom', color: tempColor };
 
   const renderPhonePreview = (modeOption) => {
     const isSelected = tempThemeMode === modeOption.value;
@@ -285,23 +246,32 @@ export default function ThemeSettingsModal({ isVisible, onClose }) {
               ].map(renderPhonePreview)}
             </View>
 
-            {/* Section: Material You theme */}
-            <Text style={[styles.sectionHeading, { color: colors.textPrimary, marginTop: isCompact ? 14 : 22, marginBottom: isCompact ? 10 : 14 }]}>{t('Material You theme') || 'Material You theme'}</Text>
+            {/* Section: Material You theme / Monochrome */}
+            <Text style={[styles.sectionHeading, { color: colors.textPrimary, marginTop: isCompact ? 14 : 22, marginBottom: isCompact ? 10 : 14 }]}>
+              {isTempMonochrome
+                ? (t('Monochrome theme (Material You disabled)') || 'Monochrome theme (Material You disabled)')
+                : (t('Material You theme') || 'Material You theme')}
+            </Text>
             
             <View style={[styles.themeCard, isCompact && { padding: 14, marginBottom: 8 }, { backgroundColor: isDark ? '#22212C' : '#FFFFFF', borderColor: colors.borderColor }]}>
               {/* Accent Color Header */}
               <View style={[styles.accentHeaderRow, isCompact && { marginBottom: 10 }]}>
                 <Text style={[styles.accentLabel, { color: colors.textPrimary }]}>{t('Accent color') || 'Accent color'}</Text>
-                <Text style={[styles.accentValue, { color: colors.primary || '#6750A4' }]}>{t(currentColorObj.name) || currentColorObj.name}</Text>
+                <Text style={[styles.accentValue, { color: isTempMonochrome ? colors.textPrimary : (colors.primary || '#6750A4') }]}>
+                  {t(currentColorObj.name) || currentColorObj.name}
+                </Text>
               </View>
 
-              {/* Accent Color Circles */}
+              {/* Accent Color Circles (12 colors including Monochrome in a 2x6 grid) */}
               <View style={[styles.colorSwatchesRow, isCompact && { marginBottom: 10 }]}>
                 {THEME_ACCENT_COLORS.map((item) => {
-                  const isSelected = (tempColor || '').toLowerCase() === item.color.toLowerCase();
+                  const isSelected = item.isMonochrome
+                    ? isTempMonochrome
+                    : !isTempMonochrome && (tempColor || '').toLowerCase() === item.color.toLowerCase();
                   return (
                     <TouchableOpacity
-                      key={item.color}
+                      key={item.name}
+                      testID={`theme_color_${item.name.toLowerCase()}`}
                       activeOpacity={0.75}
                       onPress={() => setTempColor(item.color)}
                       accessible={true}
@@ -311,14 +281,34 @@ export default function ThemeSettingsModal({ isVisible, onClose }) {
                       style={[
                         styles.colorDot,
                         isCompact && { width: 36, height: 36, borderRadius: 18 },
-                        { backgroundColor: item.color }
+                        {
+                          backgroundColor: item.isMonochrome ? '#18181B' : item.color,
+                          borderWidth: item.isMonochrome ? 2.5 : (isSelected ? 2 : 0),
+                          borderColor: item.isMonochrome ? '#D4D4D8' : '#FFFFFF',
+                        }
                       ]}
                     >
+                      {item.isMonochrome && !isSelected && (
+                        <View
+                          style={{
+                            width: isCompact ? 12 : 14,
+                            height: isCompact ? 12 : 14,
+                            borderRadius: 7,
+                            backgroundColor: '#E4E4E7',
+                          }}
+                        />
+                      )}
                       {isSelected && <IconCheck color="#FFFFFF" size={16} />}
                     </TouchableOpacity>
                   );
                 })}
               </View>
+
+              {isTempMonochrome && (
+                <Text style={{ fontSize: 12, color: colors.textSecondary, marginBottom: 8 }}>
+                  {t('Pure monochrome palette without Material You color tinting.') || 'Pure monochrome palette without Material You color tinting.'}
+                </Text>
+              )}
 
               <View style={[styles.divider, isCompact && { marginVertical: 10 }, { backgroundColor: colors.borderColor || (isDark ? '#2E2D3A' : '#F0F0F4') }]} />
 
@@ -340,16 +330,6 @@ export default function ThemeSettingsModal({ isVisible, onClose }) {
             <Text style={[styles.captionText, isCompact && { marginBottom: 10 }, { color: colors.textSecondary }]}>
               {t('System follows your device. Contrast uses stronger borders and clearer text.') || 'System follows your device. Contrast uses stronger borders and clearer text.'}
             </Text>
-
-            {/* Background image upload option (retained as modification) */}
-            <TouchableOpacity 
-              onPress={handlePickImage}
-              style={[styles.bgPictureBtn, isCompact && { paddingVertical: 8, marginBottom: 4 }, { borderColor: colors.borderColor }]}
-            >
-              <Text style={[styles.bgPictureText, { color: colors.textSecondary }]}>
-                {tempImage ? t('🖼 Custom background active (Tap to change)') : t('🖼 Add custom background image')}
-              </Text>
-            </TouchableOpacity>
           </View>
         </ScrollView>
 
@@ -368,7 +348,7 @@ export default function ThemeSettingsModal({ isVisible, onClose }) {
             onPress={handleSave}
             style={[styles.saveButton, isCompact && { height: 46, borderRadius: 23 }, { backgroundColor: colors.primary || '#6750A4' }]}
           >
-            <Text style={styles.saveButtonText}>{t('Save appearance') || 'Save appearance'}</Text>
+            <Text style={[styles.saveButtonText, { color: colors.onPrimary || '#FFFFFF' }]}>{t('Save appearance') || 'Save appearance'}</Text>
           </TouchableOpacity>
         </View>
 
@@ -524,8 +504,11 @@ const styles = StyleSheet.create({
   },
   colorSwatchesRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
+    rowGap: 12,
+    columnGap: 10,
     marginBottom: 16,
   },
   colorDot: {
@@ -557,17 +540,6 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     marginHorizontal: 4,
     marginBottom: 16,
-  },
-  bgPictureBtn: {
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-    alignItems: 'center',
-    marginBottom: 10,
-  },
-  bgPictureText: {
-    fontSize: 12,
   },
   bottomBar: {
     paddingHorizontal: 20,
