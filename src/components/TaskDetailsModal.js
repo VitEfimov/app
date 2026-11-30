@@ -82,7 +82,7 @@ const MemoizedNotesInput = React.memo(React.forwardRef(({ initialValue, placehol
 
   return (
     <TextInput
-      accessible={true} 
+      accessible={true}
       accessibilityRole="text"
       accessibilityLabel="Task Notes"
       style={[{ outlineStyle: 'none', outlineWidth: 0, borderWidth: 0, backgroundColor: 'transparent' }, style]}
@@ -324,7 +324,7 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
 
   const finishSwipeDownDrag = (_, gestureState) => {
     if (gestureState.dy > 45 || gestureState.vy > 0.45) {
-      try { Keyboard?.dismiss?.(); } catch (_) {}
+      try { Keyboard?.dismiss?.(); } catch (_) { }
       const dirty = hasUnsavedChangesRef.current ? hasUnsavedChangesRef.current() : false;
       if (dirty) {
         Animated.spring(sheetTranslateY, {
@@ -468,19 +468,19 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
         await voiceSessionRef.current.cancel();
         voiceSessionRef.current = null;
       }
-    } catch (_) {}
+    } catch (_) { }
     try {
       if (dictationSessionRef.current) {
         await dictationSessionRef.current.stop();
         dictationSessionRef.current = null;
       }
-    } catch (_) {}
+    } catch (_) { }
     try {
       if (activeSoundRef.current) {
         await activeSoundRef.current.unloadAsync();
         activeSoundRef.current = null;
       }
-    } catch (_) {}
+    } catch (_) { }
     setVoiceRecordState('idle');
     setVoiceRecordDurationMs(0);
     setVoiceLiveTranscript('');
@@ -554,7 +554,7 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
     let deviceCur = null;
     try {
       deviceCur = Localization.getLocales?.()?.[0]?.currencyCode || null;
-    } catch (e) {}
+    } catch (e) { }
     return resolveCurrencyCode({
       boardCurrencyCode: themeState?.boardCurrencies?.[selectedBoardId],
       settingCode: themeState?.currencyCode || 'auto',
@@ -582,11 +582,11 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
   };
 
   const getCalendarMarkedDates = () => {
-    const rawActiveDate = datePickerType === 'due' 
-      ? selectedDate 
-      : datePickerType === 'repeatStart' 
-      ? repeatStartDate 
-      : repeatEndDate;
+    const rawActiveDate = datePickerType === 'due'
+      ? selectedDate
+      : datePickerType === 'repeatStart'
+        ? repeatStartDate
+        : repeatEndDate;
 
     const activeDate = rawActiveDate ? getValidDateString(rawActiveDate) : null;
     const todayStr = dayjs().format('YYYY-MM-DD');
@@ -638,7 +638,7 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
     if (isVisible && hasTask && task.id !== '__empty__') {
       const initialTaskName = task.taskname || task.name || '';
       const initialNotesText = stripHtml(task.description?.text) || '';
-      
+
       // Backwards compatibility for old base64 img
       const existingAttachments = task.description?.attachments ? [...task.description.attachments] : [];
       if (task.description?.img && existingAttachments.length === 0) {
@@ -751,31 +751,31 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
   }, [isVisible, task?.id]);
 
 
-useEffect(() => {
-  if (Platform.OS !== 'android') return;
-  const recoverPickerResult = async () => {
-    try {
-      const pending = await ImagePicker.getPendingResultAsync();
-      if (pending && !pending.canceled && pending.assets) {
-        await processPickedImages(pending);
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const recoverPickerResult = async () => {
+      try {
+        const pending = await ImagePicker.getPendingResultAsync();
+        if (pending && !pending.canceled && pending.assets) {
+          await processPickedImages(pending);
+        }
+      } catch (error) {
+        console.error('Pending ImagePicker recovery failed:', error);
       }
-    } catch (error) {
-      console.error('Pending ImagePicker recovery failed:', error);
-    }
-  };
-  recoverPickerResult();
-}, []);
+    };
+    recoverPickerResult();
+  }, []);
 
   const formatDisplayTime = (timeStr) => {
     if (!timeStr || timeStr === '--:--') return '--:--';
     try {
       const [h, m] = timeStr.split(':');
       if (!h || !m || isNaN(h) || isNaN(m)) return timeStr;
-      
+
       const is24Hour = Localization.getCalendars()[0]?.uses24hourClock ?? false;
       let hour = parseInt(h, 10);
       let ampm = '';
-      
+
       if (!is24Hour) {
         ampm = hour >= 12 ? ' PM' : ' AM';
         if (hour > 12) hour -= 12;
@@ -783,7 +783,7 @@ useEffect(() => {
       } else {
         hour = hour.toString().padStart(2, '0');
       }
-      
+
       return `${hour}:${m.padStart(2, '0')}${ampm}`;
     } catch {
       return timeStr;
@@ -856,10 +856,10 @@ useEffect(() => {
         subtasksOverride: subtasks,
         t,
       });
-      
+
       if (attachments.length > 0 && Platform.OS !== 'web') {
         await Clipboard.setStringAsync(message);
-        
+
         setConfirmConfig({
           isVisible: true,
           title: t('Sharing with Attachments'),
@@ -870,7 +870,7 @@ useEffect(() => {
             setConfirmConfig(prev => ({ ...prev, isVisible: false }));
             try {
               const urlsToShare = await prepareAttachmentsForShare();
-              
+
               if (urlsToShare.length === 0) {
                 return;
               }
@@ -948,17 +948,17 @@ useEffect(() => {
     const currentNotes = notesRef.current ? notesRef.current.getText() : notes;
     let updates = {};
     if (taskName !== task.taskname) updates.name = taskName;
-    
+
     const initialAttachments = task.description?.attachments || (task.description?.img ? [{ id: 'legacy_img', type: 'image', uri: task.description.img }] : []);
     if (currentNotes !== stripHtml(task.description?.text) || JSON.stringify(attachments) !== JSON.stringify(initialAttachments)) {
-      updates.description = { 
-        text: currentNotes, 
+      updates.description = {
+        text: currentNotes,
         img: attachments.length > 0 && attachments[0].type === 'image' ? attachments[0].uri : '', // keep first img for legacy support
         attachments: attachments,
-        url: '' 
+        url: ''
       };
     }
-    
+
     const snap = initialSnapshotRef.current;
     const baseTime = snap ? snap.time : (task.time || null);
     const baseDate = snap ? snap.date : (task.completionDate || '');
@@ -972,7 +972,7 @@ useEffect(() => {
     if (selectedDate !== (task.completionDate || '')) updates.completionDate = selectedDate;
     if (priority !== (task.priority || 'none').toLowerCase()) updates.priority = priority;
     if (selectedBoardId !== (task.boardId || 'main')) updates.boardId = selectedBoardId;
-    
+
     const effectiveStartDate = selectedDate || repeatStartDate || dayjs().format('YYYY-MM-DD');
     const effectiveEndDate = repeatEndDate || dayjs(effectiveStartDate).add(1, 'year').format('YYYY-MM-DD');
 
@@ -986,10 +986,10 @@ useEffect(() => {
       updates.repeatConfig = repeatConfig;
       updates.repeatFrequency = repeatConfig.preset; // backwards compatibility
     }
-    
+
     if (repeatStartDateChanged || effectiveStartDate !== (task.repeatStartDate || '')) updates.repeatStartDate = effectiveStartDate;
     if (repeatEndDateChanged || effectiveEndDate !== (task.repeatEndDate || '')) updates.repeatEndDate = effectiveEndDate;
-    
+
     const timeChanged = (selectedTime || null) !== (baseTime || null);
     const reminderChanged = reminder !== baseReminder;
     const isAlarmChanged = isAlarm !== baseIsAlarm;
@@ -1034,10 +1034,10 @@ useEffect(() => {
           if (notifIds && notifIds.length > 0) {
             dispatch(updateTask({ taskId: effectiveTaskId, skipReschedule: true, notificationId: notifIds }));
           }
-        } catch (e) {}
+        } catch (e) { }
       };
     }
-    
+
     if (JSON.stringify(subtasks) !== JSON.stringify(task.subtasks || [])) {
       updates.subtasks = subtasks;
     }
@@ -1102,29 +1102,29 @@ useEffect(() => {
       updates.habitLastCompleted = nextHabitStats.lastCompletedDate;
       updates.habitLastRolloverDate = todayKey;
     }
-    
+
     // If repeat is newly configured or task does not have a recurring series yet
     if (repeatConfig.preset !== 'None' && effectiveEndDate && !task.recurringSeriesId) {
       const result = generateRepeatingTasks(
-        task, 
-        { 
-          name: taskName, 
-          priority, 
+        task,
+        {
+          name: taskName,
+          priority,
           date: selectedDate,
           completionDate: selectedDate,
-          time: selectedTime, 
-          reminder, 
-          isAlarm, 
+          time: selectedTime,
+          reminder,
+          isAlarm,
           keepNotificationAllDay,
-          attachments, 
-          subtasks, 
+          attachments,
+          subtasks,
           description: { text: currentNotes, img: attachments.length > 0 && attachments[0].type === 'image' ? attachments[0].uri : '', url: '', attachments },
           itemPrice: effectivePrice,
           itemCurrency: effectiveCurrency,
           itemQuantity: effectiveQuantity,
           itemCategory: effectiveCategory,
           itemRating: updates.itemRating !== undefined ? updates.itemRating : task.itemRating
-        }, 
+        },
         { ...repeatConfig, startDate: effectiveStartDate, endDate: effectiveEndDate }
       );
       if (result && result.seriesId) {
@@ -1157,25 +1157,25 @@ useEffect(() => {
         }));
 
         generateRepeatingTasks(
-          task, 
-          { 
-            name: taskName, 
-            priority, 
+          task,
+          {
+            name: taskName,
+            priority,
             date: selectedDate,
             completionDate: selectedDate,
-            time: selectedTime, 
-            reminder, 
-            isAlarm, 
+            time: selectedTime,
+            reminder,
+            isAlarm,
             keepNotificationAllDay,
-            attachments, 
-            subtasks, 
+            attachments,
+            subtasks,
             description: { text: currentNotes, img: attachments.length > 0 && attachments[0].type === 'image' ? attachments[0].uri : '', url: '', attachments },
             itemPrice: effectivePrice,
             itemCurrency: effectiveCurrency,
             itemQuantity: effectiveQuantity,
             itemCategory: effectiveCategory,
             itemRating: updates.itemRating !== undefined ? updates.itemRating : task.itemRating
-          }, 
+          },
           { ...repeatConfig, startDate: effectiveStartDate, endDate: effectiveEndDate }
         );
 
@@ -1225,7 +1225,7 @@ useEffect(() => {
     }
 
     HapticHelper.trigger('success');
-    try { Keyboard?.dismiss?.(); } catch (e) {}
+    try { Keyboard?.dismiss?.(); } catch (e) { }
     onClose();
   };
 
@@ -1472,9 +1472,9 @@ useEffect(() => {
       if (Platform.OS === 'android') {
         const uri = await takePhotoAsync();
         if (uri) {
-           result = { canceled: false, assets: [{ uri }] };
+          result = { canceled: false, assets: [{ uri }] };
         } else {
-           result = { canceled: true };
+          result = { canceled: true };
         }
       } else {
         result = await ImagePicker.launchCameraAsync({
@@ -1648,7 +1648,7 @@ useEffect(() => {
       try {
         await activeSoundRef.current.stopAsync();
         await activeSoundRef.current.unloadAsync();
-      } catch (_) {}
+      } catch (_) { }
       activeSoundRef.current = null;
       setPlayingAudioId(null);
       setAudioPlaybackPosMs(0);
@@ -1684,7 +1684,7 @@ useEffect(() => {
         try {
           await activeSoundRef.current.stopAsync();
           await activeSoundRef.current.unloadAsync();
-        } catch (_) {}
+        } catch (_) { }
         activeSoundRef.current = null;
         setPlayingAudioId(null);
       }
@@ -1857,7 +1857,7 @@ useEffect(() => {
         try {
           await activeSoundRef.current.stopAsync();
           await activeSoundRef.current.unloadAsync();
-        } catch (_) {}
+        } catch (_) { }
         activeSoundRef.current = null;
       }
 
@@ -1898,14 +1898,14 @@ useEffect(() => {
       try {
         await activeSoundRef.current.setPositionAsync(targetMs);
         setAudioPlaybackPosMs(targetMs);
-      } catch (_) {}
+      } catch (_) { }
     } else {
       await handleTogglePlayAudio(att);
       if (activeSoundRef.current) {
         try {
           await activeSoundRef.current.setPositionAsync(targetMs);
           setAudioPlaybackPosMs(targetMs);
-        } catch (_) {}
+        } catch (_) { }
       }
     }
   };
@@ -1916,7 +1916,7 @@ useEffect(() => {
     if (activeSoundRef.current) {
       try {
         await activeSoundRef.current.setRateAsync(nextRate, true);
-      } catch (_) {}
+      } catch (_) { }
     }
     HapticHelper.trigger('selection');
   };
@@ -2016,9 +2016,9 @@ useEffect(() => {
   };
 
   return (
-    <Modal accessibilityViewIsModal={true} 
+    <Modal accessibilityViewIsModal={true}
       testID="task_details_modal"
-      isVisible={Boolean(isVisible && hasTask)} 
+      isVisible={Boolean(isVisible && hasTask)}
       onSwipeComplete={handleClose}
       swipeDirection={(scrollOffset > 2 || showTimePicker) ? undefined : ['down']}
       propagateSwipe={true}
@@ -2041,104 +2041,174 @@ useEffect(() => {
           },
         ]}
       >
-          <View
-            {...dragHandlePanResponder.panHandlers}
-            style={[styles.dragHandleContainer, { paddingTop: 4, paddingBottom: isVeryCompact ? 6 : 8, width: '100%' }]}
+        <View
+          {...dragHandlePanResponder.panHandlers}
+          style={[styles.dragHandleContainer, { paddingTop: 4, paddingBottom: isVeryCompact ? 6 : 8, width: '100%' }]}
+        >
+          <View style={[styles.dragHandle, { backgroundColor: colors.textSecondary }]} />
+        </View>
+
+        {/* Top navigation row with Back button and Cancel */}
+        <View
+          {...headerSwipePanResponder.panHandlers}
+          style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: isWideScreen ? 32 : 20, marginBottom: isVeryCompact ? 4 : (isCompact ? 6 : 10), maxWidth: isWideScreen ? 680 : '100%', width: '100%', alignSelf: 'center' }}
+        >
+          <TouchableOpacity
+            onPress={handleClose}
+            activeOpacity={0.7}
+            accessible={true}
+            accessibilityRole="button"
+            accessibilityLabel={t('Back') || 'Back'}
+            accessibilityHint={t('Close task details and return') || 'Close task details and return'}
+            style={{ width: isVeryCompact ? 32 : 36, height: isVeryCompact ? 32 : 36, borderRadius: 18, borderWidth: 1, borderColor: colors.borderColor || '#E5E5EA', backgroundColor: colors.bgCard, justifyContent: 'center', alignItems: 'center' }}
           >
-            <View style={[styles.dragHandle, { backgroundColor: colors.textSecondary }]} />
-          </View>
-          
-          {/* Top navigation row with Back button and Cancel */}
-          <View
-            {...headerSwipePanResponder.panHandlers}
-            style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: isWideScreen ? 32 : 20, marginBottom: isVeryCompact ? 4 : (isCompact ? 6 : 10), maxWidth: isWideScreen ? 680 : '100%', width: '100%', alignSelf: 'center' }}
-          >
-            <TouchableOpacity 
-              onPress={handleClose} 
+            <Svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke={colors.textPrimary} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+              <Path d="M19 12H5M12 19l-7-7 7-7" />
+            </Svg>
+          </TouchableOpacity>
+
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <TouchableOpacity
+              onPress={handleShare}
+              activeOpacity={0.7}
+              style={{ padding: 4 }}
+              accessible={true}
+              accessibilityRole="button"
+              accessibilityLabel={t('Share task') || 'Share task'}
+              accessibilityHint={t('Share task details with other apps') || 'Share task details with other apps'}
+            >
+              <IconShare color={colors.primary} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={handleClose}
               activeOpacity={0.7}
               accessible={true}
               accessibilityRole="button"
-              accessibilityLabel={t('Back') || 'Back'}
-              accessibilityHint={t('Close task details and return') || 'Close task details and return'}
-              style={{ width: isVeryCompact ? 32 : 36, height: isVeryCompact ? 32 : 36, borderRadius: 18, borderWidth: 1, borderColor: colors.borderColor || '#E5E5EA', backgroundColor: colors.bgCard, justifyContent: 'center', alignItems: 'center' }}
+              accessibilityLabel={t('Cancel') || 'Cancel'}
+              accessibilityHint={t('Discard changes and close') || 'Discard changes and close'}
             >
-              <Svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke={colors.textPrimary} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                <Path d="M19 12H5M12 19l-7-7 7-7" />
-              </Svg>
+              <Text style={{ fontSize: 14, fontWeight: '500', color: colors.textSecondary }}>{t('Cancel') || 'Cancel'}</Text>
             </TouchableOpacity>
-
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              <TouchableOpacity 
-                onPress={handleShare} 
-                activeOpacity={0.7} 
-                style={{ padding: 4 }}
-                accessible={true}
-                accessibilityRole="button"
-                accessibilityLabel={t('Share task') || 'Share task'}
-                accessibilityHint={t('Share task details with other apps') || 'Share task details with other apps'}
-              >
-                <IconShare color={colors.primary} />
-              </TouchableOpacity>
-              <TouchableOpacity 
-                onPress={handleClose} 
-                activeOpacity={0.7}
-                accessible={true}
-                accessibilityRole="button"
-                accessibilityLabel={t('Cancel') || 'Cancel'}
-                accessibilityHint={t('Discard changes and close') || 'Discard changes and close'}
-              >
-                <Text style={{ fontSize: 14, fontWeight: '500', color: colors.textSecondary }}>{t('Cancel') || 'Cancel'}</Text>
-              </TouchableOpacity>
-            </View>
           </View>
+        </View>
 
-          <ScrollView 
-            ref={scrollViewRef}
-            onScroll={(e) => {
-              const y = e.nativeEvent.contentOffset.y;
-              scrollOffsetRef.current = y;
-              setScrollOffset(y);
-            }}
-            onLayout={(e) => setScrollViewHeight(e.nativeEvent.layout.height)}
-            onContentSizeChange={(_, h) => setScrollContentHeight(h)}
-            scrollEventThrottle={16}
-            showsVerticalScrollIndicator={false}
-            bounces={false}
-            style={styles.body} 
-            contentContainerStyle={[
-              styles.bodyContent,
-              {
-                paddingHorizontal: isWideScreen ? 32 : 20,
-                paddingTop: 2,
-                paddingBottom: isVeryCompact ? 6 : 12,
-                maxWidth: isWideScreen ? 680 : '100%',
-                width: '100%',
-                alignSelf: 'center',
-                justifyContent: (isTaskOptionsCollapsed && subtasks.length === 0 && attachments.length === 0) ? 'space-between' : 'flex-start',
+        {/* <ScrollView
+          ref={scrollViewRef}
+          onScroll={(e) => {
+            const y = e.nativeEvent.contentOffset.y;
+            scrollOffsetRef.current = y;
+            setScrollOffset(y);
+          }}
+          onLayout={(e) => setScrollViewHeight(e.nativeEvent.layout.height)}
+          // onContentSizeChange={(_, h) => setScrollContentHeight(h)}
+          //             onContentSizeChange={(event) => {
+          //   const newHeight = event.nativeEvent.contentSize.height;
+
+          //   setNotesHeight((prevHeight) => {
+          //     if (Math.abs(prevHeight - newHeight) < 1) {
+          //       return prevHeight;
+          //     }
+
+          //     return newHeight;
+          //   });
+          // }}
+          onContentSizeChange={(_, contentHeight) => {
+            setScrollContentHeight((prev) => {
+              if (Math.abs((prev ?? 0) - contentHeight) < 1) {
+                return prev;
               }
-            ]} 
-            keyboardShouldPersistTaps="handled"
-          >
-            <View>
+
+              return contentHeight;
+            });
+          }}
+          scrollEventThrottle={16}
+          showsVerticalScrollIndicator={false}
+          bounces={false}
+          style={styles.body}
+          contentContainerStyle={[
+            styles.bodyContent,
+            {
+              paddingHorizontal: isWideScreen ? 32 : 20,
+              paddingTop: 2,
+              paddingBottom: isVeryCompact ? 6 : 12,
+              maxWidth: isWideScreen ? 680 : '100%',
+              width: '100%',
+              alignSelf: 'center',
+              justifyContent: (isTaskOptionsCollapsed && subtasks.length === 0 && attachments.length === 0) ? 'space-between' : 'flex-start',
+            }
+          ]}
+          keyboardShouldPersistTaps="handled"
+        > */}
+
+
+        <ScrollView
+          ref={scrollViewRef}
+          onScroll={(e) => {
+            const y = e.nativeEvent.contentOffset.y;
+            scrollOffsetRef.current = y;
+            setScrollOffset(y);
+          }}
+          onLayout={(e) => {
+            const height = e.nativeEvent.layout.height;
+
+            setScrollViewHeight((prev) =>
+              Math.abs((prev ?? 0) - height) < 1 ? prev : height
+            );
+          }}
+          onContentSizeChange={(_, contentHeight) => {
+            if (!Number.isFinite(contentHeight)) return;
+
+            setScrollContentHeight((prev) => {
+              if (Math.abs((prev ?? 0) - contentHeight) < 1) {
+                return prev;
+              }
+
+              return contentHeight;
+            });
+          }}
+          scrollEventThrottle={16}
+          showsVerticalScrollIndicator={false}
+          bounces={false}
+          style={styles.body}
+          contentContainerStyle={[
+            styles.bodyContent,
+            {
+              paddingHorizontal: isWideScreen ? 32 : 20,
+              paddingTop: 2,
+              paddingBottom: isVeryCompact ? 6 : 12,
+              maxWidth: isWideScreen ? 680 : '100%',
+              width: '100%',
+              alignSelf: 'center',
+              justifyContent:
+                isTaskOptionsCollapsed &&
+                  subtasks.length === 0 &&
+                  attachments.length === 0
+                  ? 'space-between'
+                  : 'flex-start',
+            },
+          ]}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View>
             {/* Screen Title: Edit task */}
             <View {...headerSwipePanResponder.panHandlers}>
-              <Text 
+              <Text
                 accessibilityRole="header"
                 style={{ fontSize: isVeryCompact ? 20 : (isCompact ? 22 : 25), fontWeight: '700', letterSpacing: -0.5, color: colors.textPrimary, marginBottom: isVeryCompact ? 6 : (isCompact ? 8 : 12) }}
               >
                 {t('Edit task') || 'Edit task'}
               </Text>
             </View>
-            
+
             {/* Task Name Section */}
             <View style={{ marginBottom: isVeryCompact ? 8 : (isCompact ? 10 : 12) }}>
               <Text style={{ fontSize: 12, fontWeight: '600', color: colors.textSecondary, marginBottom: 2 }}>
                 {t('Task name') || 'Task name'}
               </Text>
-              
-              <TextInput
+
+              {/* <TextInput
                 testID="task_details_name_input"
-                accessible={true} 
+                accessible={true}
                 accessibilityRole="text"
                 accessibilityLabel={t('Task name') || 'Task name'}
                 accessibilityHint={t('Edit task name') || 'Edit task name'}
@@ -2161,7 +2231,15 @@ useEffect(() => {
                     outlineStyle: 'none',
                     outlineWidth: 0,
                   },
-                  Platform.OS === 'web' && { fieldSizing: 'content', height: Math.max(isVeryCompact ? 26 : 30, nameInputHeight) },
+                  // Platform.OS === 'web' && { fieldSizing: 'content', height: Math.max(isVeryCompact ? 26 : 30, nameInputHeight) },
+                  Platform.OS === 'web' && {
+                    fieldSizing: 'content',
+                    minHeight: isVeryCompact ? 26 : 30,
+                  },
+
+                  Platform.OS !== 'web' && {
+                    height: Math.max(isVeryCompact ? 26 : 30, nameInputHeight),
+                  },
                 ]}
                 value={taskName}
                 onChangeText={(val) => {
@@ -2169,21 +2247,117 @@ useEffect(() => {
                   const est = estimateTaskNameHeight(val, isVeryCompact);
                   setNameInputHeight((prev) => Math.max(prev, est));
                 }}
-                onContentSizeChange={(e) => {
-                  const h = e.nativeEvent?.contentSize?.height;
-                  if (h && h > 0) {
-                    setNameInputHeight(Math.max(Math.ceil(h) + 4, estimateTaskNameHeight(taskName, isVeryCompact)));
-                  }
-                }}
+                // onContentSizeChange={(e) => {
+                //   const h = e.nativeEvent?.contentSize?.height;
+                //   if (h && h > 0) {
+                //     setNameInputHeight(Math.max(Math.ceil(h) + 4, estimateTaskNameHeight(taskName, isVeryCompact)));
+                //   }
+                // }}
+                value={taskName}
+
+                onChangeText={setTaskName}
+
+                onContentSizeChange={
+                  Platform.OS === 'web'
+                    ? undefined
+                    : (e) => {
+                      const h = e.nativeEvent?.contentSize?.height;
+
+                      if (!Number.isFinite(h) || h <= 0) return;
+
+                      const minHeight = isVeryCompact ? 26 : 30;
+                      const newHeight = Math.max(minHeight, Math.ceil(h) + 4);
+
+                      setNameInputHeight((prev) => {
+                        if (Math.abs(prev - newHeight) < 1) {
+                          return prev;
+                        }
+
+                        return newHeight;
+                      });
+                    }
+                }
                 onBlur={handleNameBlur}
                 placeholder={t("What needs to be done?")}
+                placeholderTextColor={colors.textSecondary}
+                multiline={true}
+                scrollEnabled={false}
+              /> */}
+
+
+
+
+              <TextInput
+                testID="task_details_name_input"
+                accessible={true}
+                accessibilityRole="text"
+                accessibilityLabel={t('Task name') || 'Task name'}
+                accessibilityHint={t('Edit task name') || 'Edit task name'}
+                style={[
+                  styles.input,
+                  {
+                    color: colors.textPrimary,
+                    borderColor: 'transparent',
+                    borderWidth: 0,
+                    backgroundColor: 'transparent',
+                    width: '100%',
+                    minHeight: isVeryCompact ? 26 : 30,
+                    fontSize: isVeryCompact ? 18 : 20,
+                    lineHeight: isVeryCompact ? 22 : 25,
+                    fontWeight: '700',
+                    padding: 0,
+                    paddingHorizontal: 0,
+                    paddingVertical: 2,
+                    textAlignVertical: 'top',
+                    outlineStyle: 'none',
+                    outlineWidth: 0,
+                  },
+
+                  Platform.OS === 'web' && {
+                    fieldSizing: 'content',
+                  },
+
+                  Platform.OS !== 'web' && {
+                    height: Math.max(
+                      isVeryCompact ? 26 : 30,
+                      nameInputHeight
+                    ),
+                  },
+                ]}
+                value={taskName}
+                onChangeText={setTaskName}
+                onContentSizeChange={
+                  Platform.OS === 'web'
+                    ? undefined
+                    : (e) => {
+                      const h = e.nativeEvent?.contentSize?.height;
+
+                      if (!Number.isFinite(h) || h <= 0) return;
+
+                      const minHeight = isVeryCompact ? 26 : 30;
+                      const newHeight = Math.max(
+                        minHeight,
+                        Math.ceil(h) + 4
+                      );
+
+                      setNameInputHeight((prev) => {
+                        if (Math.abs(prev - newHeight) < 1) {
+                          return prev;
+                        }
+
+                        return newHeight;
+                      });
+                    }
+                }
+                onBlur={handleNameBlur}
+                placeholder={t('What needs to be done?')}
                 placeholderTextColor={colors.textSecondary}
                 multiline={true}
                 scrollEnabled={false}
               />
 
               {/* Category indicator below task name */}
-              <View 
+              <View
                 style={{ flexDirection: 'row', alignItems: 'center', marginTop: 2 }}
                 accessible={true}
                 accessibilityRole="text"
@@ -2198,9 +2372,9 @@ useEffect(() => {
 
             {/* Date and Time picker pills row */}
             <View style={{ flexDirection: 'row', gap: 10, marginBottom: isVeryCompact ? 8 : (isCompact ? 10 : 12) }}>
-              <TouchableOpacity 
-                accessible={true} 
-                accessibilityRole="button" 
+              <TouchableOpacity
+                accessible={true}
+                accessibilityRole="button"
                 accessibilityLabel={`${t('Due date') || 'Due date'}: ${selectedDate ? dayjs(selectedDate).format('MMM D, YYYY') : (t('Not set') || 'Not set')}`}
                 accessibilityHint={t('Opens calendar to select due date') || 'Opens calendar to select due date'}
                 style={[styles.dateTimePill, { borderWidth: 1, borderColor: colors.borderColor || '#E5E5EA', backgroundColor: colors.bgCard, borderRadius: 12, height: isVeryCompact ? 38 : (isCompact ? 42 : 44), paddingHorizontal: 12, flex: 1, justifyContent: 'space-between', outlineStyle: 'none' }]}
@@ -2215,9 +2389,9 @@ useEffect(() => {
                 <Svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={colors.textSecondary} strokeWidth="2.5"><Path d="M6 9l6 6 6-6" /></Svg>
               </TouchableOpacity>
 
-              <TouchableOpacity 
-                accessible={true} 
-                accessibilityRole="button" 
+              <TouchableOpacity
+                accessible={true}
+                accessibilityRole="button"
                 accessibilityLabel={`${t('Time') || 'Time'}: ${formatDisplayTime(selectedTime) || (t('No time') || 'No time')}`}
                 accessibilityHint={t('Opens time picker') || 'Opens time picker'}
                 style={[styles.dateTimePill, { borderWidth: 1, borderColor: colors.borderColor || '#E5E5EA', backgroundColor: colors.bgCard, borderRadius: 12, height: isVeryCompact ? 38 : (isCompact ? 42 : 44), paddingHorizontal: 12, flex: 1, justifyContent: 'space-between', outlineStyle: 'none' }]}
@@ -2439,16 +2613,16 @@ useEffect(() => {
                         dot.state === 'done'
                           ? '#10B981'
                           : dot.state === 'missed'
-                          ? '#EF444440'
-                          : 'transparent';
+                            ? '#EF444440'
+                            : 'transparent';
                       const dotBorder =
                         dot.state === 'done'
                           ? '#10B981'
                           : dot.state === 'pending_today'
-                          ? '#F59E0B'
-                          : dot.state === 'missed'
-                          ? '#EF4444'
-                          : (colors.borderColor || '#D1D5DB');
+                            ? '#F59E0B'
+                            : dot.state === 'missed'
+                              ? '#EF4444'
+                              : (colors.borderColor || '#D1D5DB');
                       return (
                         <TouchableOpacity accessibilityRole="button"
                           key={dot.dateStr}
@@ -2616,60 +2790,60 @@ useEffect(() => {
                 <View style={styles.optionsExpandedContent}>
                   <View style={[styles.twoColumnRow, { marginBottom: 14 }]}>
                     <View style={styles.column}>
-                      <CustomDropdown 
-                        label={t("Priority")} 
-                        value={priority.charAt(0).toUpperCase() + priority.slice(1)} 
+                      <CustomDropdown
+                        label={t("Priority")}
+                        value={priority.charAt(0).toUpperCase() + priority.slice(1)}
                         options={[
-                          {label: t('None'), value: 'None'}, 
-                          {label: t('Low'), value: 'Low'}, 
-                          {label: t('Medium'), value: 'Medium'}, 
-                          {label: t('High'), value: 'High'}
-                        ]} 
-                        onSelect={handlePrioritySelect} 
-                        colors={colors} 
+                          { label: t('None'), value: 'None' },
+                          { label: t('Low'), value: 'Low' },
+                          { label: t('Medium'), value: 'Medium' },
+                          { label: t('High'), value: 'High' }
+                        ]}
+                        onSelect={handlePrioritySelect}
+                        colors={colors}
                         leftIcon={<IconFlag color={priority === 'high' ? (colors.danger || '#f87171') : priority === 'medium' ? '#fb923c' : priority === 'low' ? '#4ade80' : colors.textSecondary} />}
-                        customBtnStyle={{ height: 46, borderRadius: 12, backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)', borderWidth: 0 }} 
+                        customBtnStyle={{ height: 46, borderRadius: 12, backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)', borderWidth: 0 }}
                       />
                     </View>
                     <View style={styles.column}>
-                      <CustomDropdown 
-                        label={t("Reminder")} 
-                        value={reminder === 'Nag Mode (Every 10 min)' ? t('Nag Mode (Every 10 min)') : reminder === 'Escalating Reminder' ? t('Escalating Reminder') : (t(reminder) || reminder)} 
+                      <CustomDropdown
+                        label={t("Reminder")}
+                        value={reminder === 'Nag Mode (Every 10 min)' ? t('Nag Mode (Every 10 min)') : reminder === 'Escalating Reminder' ? t('Escalating Reminder') : (t(reminder) || reminder)}
                         options={[
-                          {label: t('None'), value: 'None'}, 
-                          {label: t('At time of task') || 'At time of task', value: 'At time of task'},
-                          {label: t('5 min before') || '5 min before', value: '5 min before'},
-                          {label: t('10 min before') || '10 min before', value: '10 min before'},
-                          {label: t('15 min before'), value: '15 min before'}, 
-                          {label: t('30 min before'), value: '30 min before'}, 
-                          {label: t('1 hr before'), value: '1 hr before'}, 
-                          {label: t('1 day before'), value: '1 day before'}, 
-                          {label: t('Day of'), value: 'Day of'},
-                          {label: t('Custom...'), value: 'custom'}
-                        ]} 
-                        onSelect={handleReminderSelect} 
-                        colors={colors} 
-                        customBtnStyle={{ height: 46, borderRadius: 12, backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)', borderWidth: 0 }} 
+                          { label: t('None'), value: 'None' },
+                          { label: t('At time of task') || 'At time of task', value: 'At time of task' },
+                          { label: t('5 min before') || '5 min before', value: '5 min before' },
+                          { label: t('10 min before') || '10 min before', value: '10 min before' },
+                          { label: t('15 min before'), value: '15 min before' },
+                          { label: t('30 min before'), value: '30 min before' },
+                          { label: t('1 hr before'), value: '1 hr before' },
+                          { label: t('1 day before'), value: '1 day before' },
+                          { label: t('Day of'), value: 'Day of' },
+                          { label: t('Custom...'), value: 'custom' }
+                        ]}
+                        onSelect={handleReminderSelect}
+                        colors={colors}
+                        customBtnStyle={{ height: 46, borderRadius: 12, backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)', borderWidth: 0 }}
                       />
                     </View>
                   </View>
 
                   {boards.length > 1 && (
                     <View style={{ marginBottom: 14 }}>
-                      <CustomDropdown 
-                        label={t("Board")} 
-                        value={selectedBoardName} 
-                        options={boards.map(b => ({ label: b.name === 'Main' ? t('Main') : b.name, value: b.id }))} 
-                        onSelect={(val) => setSelectedBoardId(val)} 
-                        colors={colors} 
-                        customBtnStyle={{ height: 46, borderRadius: 12, backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)', borderWidth: 0 }} 
+                      <CustomDropdown
+                        label={t("Board")}
+                        value={selectedBoardName}
+                        options={boards.map(b => ({ label: b.name === 'Main' ? t('Main') : b.name, value: b.id }))}
+                        onSelect={(val) => setSelectedBoardId(val)}
+                        colors={colors}
+                        customBtnStyle={{ height: 46, borderRadius: 12, backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)', borderWidth: 0 }}
                       />
                     </View>
                   )}
 
                   <View style={{ marginBottom: 16 }}>
                     <Text style={[styles.label, { color: colors.textSecondary }]}>{t('Repeat')}</Text>
-                    <TouchableOpacity 
+                    <TouchableOpacity
                       accessible={true}
                       accessibilityRole="button"
                       accessibilityLabel={`${t('Repeat') || 'Repeat'}: ${repeatConfig.preset === 'custom' ? (t('Custom...') || 'Custom...') : repeatConfig.preset === 'None' ? (t('None') || 'None') : (t(repeatConfig.preset) || repeatConfig.preset.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()))}`}
@@ -2678,9 +2852,9 @@ useEffect(() => {
                       onPress={() => setIsRepeatModalVisible(true)}
                     >
                       <Text style={{ color: colors.textPrimary, fontSize: 14, fontWeight: '500' }}>
-                        {repeatConfig.preset === 'custom' ? t('Custom...') : 
-                         repeatConfig.preset === 'None' ? t('None') : 
-                         (t(repeatConfig.preset) || repeatConfig.preset.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()))}
+                        {repeatConfig.preset === 'custom' ? t('Custom...') :
+                          repeatConfig.preset === 'None' ? t('None') :
+                            (t(repeatConfig.preset) || repeatConfig.preset.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()))}
                       </Text>
                       <IconChevronDown color={colors.textSecondary} isCollapsed={true} />
                     </TouchableOpacity>
@@ -2692,7 +2866,7 @@ useEffect(() => {
                       <View style={styles.twoColumnRow}>
                         <View style={styles.column}>
                           <Text style={[styles.label, { color: colors.textSecondary, marginTop: 6 }]}>{t('From')}</Text>
-                          <TouchableOpacity 
+                          <TouchableOpacity
                             accessible={true}
                             accessibilityRole="button"
                             accessibilityLabel={`${t('From') || 'From'}: ${repeatStartDate || selectedDate ? dayjs(repeatStartDate || selectedDate).format('MM/DD/YYYY') : (t('Select') || 'Select')}`}
@@ -2708,7 +2882,7 @@ useEffect(() => {
                         </View>
                         <View style={styles.column}>
                           <Text style={[styles.label, { color: colors.textSecondary, marginTop: 6 }]}>{t('To')}</Text>
-                          <TouchableOpacity 
+                          <TouchableOpacity
                             accessible={true}
                             accessibilityRole="button"
                             accessibilityLabel={`${t('To') || 'To'}: ${repeatEndDate ? dayjs(repeatEndDate).format('MM/DD/YYYY') : (t('Select') || 'Select')}`}
@@ -2737,15 +2911,15 @@ useEffect(() => {
                         {t('Use an alarm instead of a notification.')}
                       </Text>
                     </View>
-                    <Switch 
+                    <Switch
                       accessible={true}
                       accessibilityRole="switch"
                       accessibilityState={{ checked: isAlarm }}
                       accessibilityLabel={t('Play Reminder as Alarm') || 'Play Reminder as Alarm'}
                       accessibilityHint={t('Use an alarm instead of a notification') || 'Use an alarm instead of a notification'}
-                      value={isAlarm} 
-                      onValueChange={setIsAlarm} 
-                      trackColor={{ true: colors.primary, false: colors.borderColor }} 
+                      value={isAlarm}
+                      onValueChange={setIsAlarm}
+                      trackColor={{ true: colors.primary, false: colors.borderColor }}
                     />
                   </View>
 
@@ -2779,7 +2953,7 @@ useEffect(() => {
               <Text style={{ fontSize: 12, fontWeight: '600', color: colors.textSecondary, marginBottom: 4 }}>
                 {t('Notes & attachments') || 'Notes & attachments'}
               </Text>
-              
+
               <View style={{ borderWidth: 1, borderColor: colors.borderColor || '#E5E5EA', borderRadius: 14, paddingVertical: isVeryCompact ? 8 : 10, paddingHorizontal: 12, backgroundColor: colors.bgCard }}>
                 <MemoizedNotesInput
                   ref={notesRef}
@@ -3075,15 +3249,15 @@ useEffect(() => {
                 )}
 
                 {/* Image & Document Attachments Scroll */}
-                {attachments.some(att => att.type !== 'audio' && !att.mimeType?.startsWith('audio/')) && (
+                {/* {attachments.some(att => att.type !== 'audio' && !att.mimeType?.startsWith('audio/')) && (
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.attachmentsScroll}>
                     {attachments
                       .filter(att => att.type !== 'audio' && !att.mimeType?.startsWith('audio/'))
                       .map(att => (
                         <View key={att.id} style={styles.attachmentItem}>
                           {att.type === 'image' ? (
-                            <TouchableOpacity accessibilityRole="button" 
-                              onPress={() => setSelectedFullscreenImage(att.uri)} 
+                            <TouchableOpacity accessibilityRole="button"
+                              onPress={() => setSelectedFullscreenImage(att.uri)}
                               activeOpacity={0.8}
                               accessible={true}
                               accessibilityRole="button"
@@ -3093,8 +3267,8 @@ useEffect(() => {
                               <Image source={{ uri: att.uri }} style={styles.attachmentThumb} />
                             </TouchableOpacity>
                           ) : (
-                            <TouchableOpacity accessibilityRole="button" 
-                              onPress={() => openDocument(att.uri, att.mimeType)} 
+                            <TouchableOpacity accessibilityRole="button"
+                              onPress={() => openDocument(att.uri, att.mimeType)}
                               activeOpacity={0.8}
                               accessible={true}
                               accessibilityRole="button"
@@ -3107,8 +3281,8 @@ useEffect(() => {
                               </View>
                             </TouchableOpacity>
                           )}
-                          <TouchableOpacity accessibilityRole="button" 
-                            style={styles.attachmentRemoveBtn} 
+                          <TouchableOpacity accessibilityRole="button"
+                            style={styles.attachmentRemoveBtn}
                             onPress={() => removeAttachment(att.id)}
                             accessible={true}
                             accessibilityRole="button"
@@ -3121,7 +3295,90 @@ useEffect(() => {
                         </View>
                       ))}
                   </ScrollView>
-                )}
+                )} */}
+
+
+                {attachments.some(
+                  att => att.type !== 'audio' && !att.mimeType?.startsWith('audio/')
+                ) && (
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      style={styles.attachmentsScroll}
+                    >
+                      {attachments
+                        .filter(
+                          att => att.type !== 'audio' && !att.mimeType?.startsWith('audio/')
+                        )
+                        .map(att => (
+                          <View key={att.id} style={styles.attachmentItem}>
+                            {att.type === 'image' ? (
+                              <TouchableOpacity
+                                onPress={() => setSelectedFullscreenImage(att.uri)}
+                                activeOpacity={0.8}
+                                accessible={true}
+                                accessibilityRole="button"
+                                accessibilityLabel={t('View image attachment') || 'View image attachment'}
+                                accessibilityHint={t('Double tap to view full screen') || 'Double tap to view full screen'}
+                              >
+                                <Image
+                                  source={{ uri: att.uri }}
+                                  style={styles.attachmentThumb}
+                                />
+                              </TouchableOpacity>
+                            ) : (
+                              <TouchableOpacity
+                                onPress={() => openDocument(att.uri, att.mimeType)}
+                                activeOpacity={0.8}
+                                accessible={true}
+                                accessibilityRole="button"
+                                accessibilityLabel={`${t('Open document') || 'Open document'}: ${att.name || 'File'}`}
+                                accessibilityHint={t('Double tap to view document') || 'Double tap to view document'}
+                              >
+                                <View
+                                  style={[
+                                    styles.attachmentThumb,
+                                    {
+                                      backgroundColor: colors.bgMain,
+                                      justifyContent: 'center',
+                                      alignItems: 'center',
+                                      borderColor: colors.borderColor,
+                                      borderWidth: 1,
+                                    },
+                                  ]}
+                                >
+                                  <IconFile color={colors.primary} />
+                                  <Text
+                                    style={{
+                                      color: colors.textSecondary,
+                                      fontSize: 10,
+                                      marginTop: 4,
+                                      textAlign: 'center',
+                                      paddingHorizontal: 2,
+                                    }}
+                                    numberOfLines={1}
+                                  >
+                                    {att.name}
+                                  </Text>
+                                </View>
+                              </TouchableOpacity>
+                            )}
+
+                            <TouchableOpacity
+                              style={styles.attachmentRemoveBtn}
+                              onPress={() => removeAttachment(att.id)}
+                              accessible={true}
+                              accessibilityRole="button"
+                              accessibilityLabel={`${t('Remove attachment') || 'Remove attachment'}: ${att.name || 'Image'}`}
+                              accessibilityHint={t('Deletes this attachment from task') || 'Deletes this attachment from task'}
+                              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                            >
+                              <IconClose color="#fff" />
+                            </TouchableOpacity>
+                          </View>
+                        ))}
+                    </ScrollView>
+                  )}
 
                 {/* Bottom Action Footer: Add attachment (plus active dictation stop chip when dictating) */}
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: isVeryCompact ? 6 : 8, flexWrap: 'wrap', gap: 8 }}>
@@ -3182,28 +3439,28 @@ useEffect(() => {
               {subtasks.length > 0 && (
                 <View style={{ marginBottom: 6 }}>
                   {subtasks.map((subtask) => (
-                    <View 
-                      key={subtask.id} 
+                    <View
+                      key={subtask.id}
                       style={[styles.subtaskPillRow, { borderWidth: 0, backgroundColor: 'transparent' }]}
                     >
-                      <TouchableOpacity 
-                        accessible={true} 
-                        accessibilityRole="checkbox" 
-                        accessibilityState={{ checked: subtask.completed }} 
+                      <TouchableOpacity
+                        accessible={true}
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: subtask.completed }}
                         accessibilityLabel={subtask.completed ? (t('Mark subtask as incomplete') || 'Mark subtask as incomplete') : (t('Mark subtask as complete') || 'Mark subtask as complete')}
                         accessibilityHint={subtask.text}
                         onPress={() => {
                           const next = !subtask.completed;
                           A11yHelper.announce(next ? (t('Subtask completed') || 'Subtask completed') : (t('Subtask uncompleted') || 'Subtask uncompleted'));
                           toggleSubtask(subtask.id);
-                        }} 
+                        }}
                         style={styles.subtaskCheckBtn}
                         hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                       >
                         {subtask.completed ? <IconCheckCircle color={colors.primary} size={20} /> : <IconCircle color={colors.textSecondary} size={20} />}
                       </TouchableOpacity>
                       <TextInput
-                        accessible={true} 
+                        accessible={true}
                         accessibilityRole="text"
                         accessibilityLabel={t('Subtask text') || 'Subtask text'}
                         accessibilityHint={t('Type subtask description') || 'Type subtask description'}
@@ -3218,12 +3475,12 @@ useEffect(() => {
                         placeholderTextColor={colors.textSecondary}
                         blurOnSubmit={true}
                       />
-                      <TouchableOpacity 
-                        accessible={true} 
-                        accessibilityRole="button" 
+                      <TouchableOpacity
+                        accessible={true}
+                        accessibilityRole="button"
                         accessibilityLabel={t('Delete subtask') || 'Delete subtask'}
                         accessibilityHint={subtask.text}
-                        onPress={() => removeSubtask(subtask.id)} 
+                        onPress={() => removeSubtask(subtask.id)}
                         style={styles.subtaskDeleteBtn}
                         hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                       >
@@ -3247,60 +3504,60 @@ useEffect(() => {
                 </Text>
               </TouchableOpacity>
             </View>
-            </View>
+          </View>
 
-            {/* Bottom Actions */}
-            <View style={{ marginTop: isVeryCompact ? 6 : 10, marginBottom: 4 }}>
-              <Animated.View style={{ transform: [{ scale: saveBtnScaleAnim }] }}>
-                <TouchableOpacity 
-                  testID="task_details_save_btn_bottom"
-                  accessible={true}
-                  accessibilityRole="button"
-                  accessibilityLabel={isSaving ? (t('Saved') || 'Saved') : (t('Save changes') || 'Save changes')}
-                  accessibilityHint={t('Saves all changes made to this task') || 'Saves all changes made to this task'}
-                  onPress={handleSave}
-                  disabled={isSaving}
-                  style={[
-                    styles.saveBtnFull,
-                    {
-                      backgroundColor: isSaving ? '#10B981' : colors.primary,
-                      height: isVeryCompact ? 42 : (isCompact ? 46 : 48),
-                      borderRadius: 24,
-                      justifyContent: 'center',
-                      alignItems: 'center',
-                      borderWidth: 0,
-                      outlineStyle: 'none',
-                    },
-                  ]}
-                  activeOpacity={0.85}
-                >
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <IconCheck color="#ffffff" />
-                    <Text style={[styles.saveBtnText, { color: '#ffffff', fontSize: 15, fontWeight: '700' }]}>
-                      {isSaving ? (t('Saved') || 'Saved') : (t('Save changes') || 'Save changes')}
-                    </Text>
-                  </View>
-                </TouchableOpacity>
-              </Animated.View>
-
-              <TouchableOpacity 
-                testID="task_details_delete_btn_bottom"
-                accessible={true} 
-                accessibilityRole="button" 
-                accessibilityLabel={t('Delete task') || 'Delete task'}
-                accessibilityHint={t('Permanently deletes this task') || 'Permanently deletes this task'}
-                onPress={handleDelete} 
-                style={[styles.deleteLink, { marginTop: isVeryCompact ? 4 : 6, marginBottom: 0, paddingVertical: isVeryCompact ? 4 : 6, borderWidth: 0, backgroundColor: 'transparent', outlineStyle: 'none' }]}
-                activeOpacity={0.7}
+          {/* Bottom Actions */}
+          <View style={{ marginTop: isVeryCompact ? 6 : 10, marginBottom: 4 }}>
+            <Animated.View style={{ transform: [{ scale: saveBtnScaleAnim }] }}>
+              <TouchableOpacity
+                testID="task_details_save_btn_bottom"
+                accessible={true}
+                accessibilityRole="button"
+                accessibilityLabel={isSaving ? (t('Saved') || 'Saved') : (t('Save changes') || 'Save changes')}
+                accessibilityHint={t('Saves all changes made to this task') || 'Saves all changes made to this task'}
+                onPress={handleSave}
+                disabled={isSaving}
+                style={[
+                  styles.saveBtnFull,
+                  {
+                    backgroundColor: isSaving ? '#10B981' : colors.primary,
+                    height: isVeryCompact ? 42 : (isCompact ? 46 : 48),
+                    borderRadius: 24,
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                    borderWidth: 0,
+                    outlineStyle: 'none',
+                  },
+                ]}
+                activeOpacity={0.85}
               >
-                <IconTrash color={colors.danger || '#f87171'} />
-                <Text style={[styles.deleteLinkText, { color: colors.danger || '#f87171', fontSize: 13, fontWeight: '600', marginLeft: 6 }]}>
-                  {t('Delete task') || 'Delete task'}
-                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <IconCheck color="#ffffff" />
+                  <Text style={[styles.saveBtnText, { color: '#ffffff', fontSize: 15, fontWeight: '700' }]}>
+                    {isSaving ? (t('Saved') || 'Saved') : (t('Save changes') || 'Save changes')}
+                  </Text>
+                </View>
               </TouchableOpacity>
-            </View>
-            
-          </ScrollView>
+            </Animated.View>
+
+            <TouchableOpacity
+              testID="task_details_delete_btn_bottom"
+              accessible={true}
+              accessibilityRole="button"
+              accessibilityLabel={t('Delete task') || 'Delete task'}
+              accessibilityHint={t('Permanently deletes this task') || 'Permanently deletes this task'}
+              onPress={handleDelete}
+              style={[styles.deleteLink, { marginTop: isVeryCompact ? 4 : 6, marginBottom: 0, paddingVertical: isVeryCompact ? 4 : 6, borderWidth: 0, backgroundColor: 'transparent', outlineStyle: 'none' }]}
+              activeOpacity={0.7}
+            >
+              <IconTrash color={colors.danger || '#f87171'} />
+              <Text style={[styles.deleteLinkText, { color: colors.danger || '#f87171', fontSize: 13, fontWeight: '600', marginLeft: 6 }]}>
+                {t('Delete task') || 'Delete task'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+        </ScrollView>
 
         <ConfirmModal
           isVisible={confirmConfig.isVisible}
@@ -3347,7 +3604,7 @@ useEffect(() => {
                 }
               ]}
             >
-              <Text 
+              <Text
                 accessibilityRole="header"
                 style={{ fontSize: 18, fontWeight: '700', color: colors.textPrimary, marginBottom: 4 }}
               >
@@ -3522,11 +3779,11 @@ useEffect(() => {
             <View style={[styles.calendarContainer, { backgroundColor: colors.bgCard, zIndex: 1 }]}>
               {(() => {
                 const activeCalendarDate = getValidDateString(
-                  datePickerType === 'due' 
-                    ? selectedDate 
+                  datePickerType === 'due'
+                    ? selectedDate
                     : datePickerType === 'repeatStart'
-                    ? (repeatStartDate || selectedDate)
-                    : (repeatEndDate || repeatStartDate || selectedDate)
+                      ? (repeatStartDate || selectedDate)
+                      : (repeatEndDate || repeatStartDate || selectedDate)
                 );
                 return (
                   <Calendar
@@ -3556,43 +3813,43 @@ useEffect(() => {
                       );
                     }}
                     theme={{
-                  backgroundColor: colors.bgCard,
-                  calendarBackground: colors.bgCard,
-                  textSectionTitleColor: colors.textSecondary,
-                  selectedDayBackgroundColor: colors.primary,
-                  selectedDayTextColor: colors.textInverse,
-                  todayTextColor: colors.primary,
-                  dayTextColor: colors.textPrimary,
-                  textDisabledColor: colors.surfaceContainerHigh,
-                  dotColor: colors.primary,
-                  selectedDotColor: colors.textInverse,
-                  arrowColor: colors.textPrimary,
-                  monthTextColor: colors.textPrimary,
-                  indicatorColor: colors.primary,
-                  textDayFontWeight: '600',
-                  todayButtonFontWeight: 'bold',
-                  textMonthFontWeight: 'bold',
-                  textDayHeaderFontWeight: '600',
-                  textDayFontSize: 14,
-                  textMonthFontSize: 16,
-                  textDayHeaderFontSize: 12,
-                  'stylesheet.calendar.header': {
-                    header: {
-                      flexDirection: 'row',
-                      justifyContent: 'space-between',
-                      paddingLeft: 10,
-                      paddingRight: 10,
-                      marginTop: 6,
-                      alignItems: 'center'
-                    }
-                  }
-                }}
-              />
-              );
-            })()}
+                      backgroundColor: colors.bgCard,
+                      calendarBackground: colors.bgCard,
+                      textSectionTitleColor: colors.textSecondary,
+                      selectedDayBackgroundColor: colors.primary,
+                      selectedDayTextColor: colors.textInverse,
+                      todayTextColor: colors.primary,
+                      dayTextColor: colors.textPrimary,
+                      textDisabledColor: colors.surfaceContainerHigh,
+                      dotColor: colors.primary,
+                      selectedDotColor: colors.textInverse,
+                      arrowColor: colors.textPrimary,
+                      monthTextColor: colors.textPrimary,
+                      indicatorColor: colors.primary,
+                      textDayFontWeight: '600',
+                      todayButtonFontWeight: 'bold',
+                      textMonthFontWeight: 'bold',
+                      textDayHeaderFontWeight: '600',
+                      textDayFontSize: 14,
+                      textMonthFontSize: 16,
+                      textDayHeaderFontSize: 12,
+                      'stylesheet.calendar.header': {
+                        header: {
+                          flexDirection: 'row',
+                          justifyContent: 'space-between',
+                          paddingLeft: 10,
+                          paddingRight: 10,
+                          marginTop: 6,
+                          alignItems: 'center'
+                        }
+                      }
+                    }}
+                  />
+                );
+              })()}
               <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 15, paddingRight: 10 }}>
-                <TouchableOpacity accessibilityRole="button" 
-                  style={{ padding: 10, paddingHorizontal: 20 }} 
+                <TouchableOpacity accessibilityRole="button"
+                  style={{ padding: 10, paddingHorizontal: 20 }}
                   onPress={() => setShowDatePicker(false)}
                 >
                   <Text style={{ color: colors.primary, fontWeight: 'bold' }}>{t('Cancel')}</Text>
@@ -3607,18 +3864,18 @@ useEffect(() => {
           inline={true}
           onClose={() => setYearPickerVisible(false)}
           currentYear={dayjs(
-            datePickerType === 'due' 
+            datePickerType === 'due'
               ? (selectedDate || dayjs().format('YYYY-MM-DD'))
               : datePickerType === 'repeatStart'
-              ? (repeatStartDate || selectedDate || dayjs().format('YYYY-MM-DD'))
-              : (repeatEndDate || repeatStartDate || selectedDate || dayjs().format('YYYY-MM-DD'))
+                ? (repeatStartDate || selectedDate || dayjs().format('YYYY-MM-DD'))
+                : (repeatEndDate || repeatStartDate || selectedDate || dayjs().format('YYYY-MM-DD'))
           ).year()}
           currentMonth={dayjs(
-            datePickerType === 'due' 
+            datePickerType === 'due'
               ? (selectedDate || dayjs().format('YYYY-MM-DD'))
               : datePickerType === 'repeatStart'
-              ? (repeatStartDate || selectedDate || dayjs().format('YYYY-MM-DD'))
-              : (repeatEndDate || repeatStartDate || selectedDate || dayjs().format('YYYY-MM-DD'))
+                ? (repeatStartDate || selectedDate || dayjs().format('YYYY-MM-DD'))
+                : (repeatEndDate || repeatStartDate || selectedDate || dayjs().format('YYYY-MM-DD'))
           ).month()}
           onSelectYear={(year) => {
             if (datePickerType === 'due') {
@@ -3669,7 +3926,7 @@ useEffect(() => {
           <View style={[StyleSheet.absoluteFillObject, styles.fullscreenImageOverlay, { zIndex: 999999, elevation: 999999 }]}>
             <View style={styles.fullscreenImageContainer}>
               <View style={styles.fullscreenImageTopBar}>
-                <TouchableOpacity accessibilityRole="button" 
+                <TouchableOpacity accessibilityRole="button"
                   style={styles.fullscreenActionButton}
                   onPress={() => openDocument(selectedFullscreenImage, 'image/jpeg')}
                   activeOpacity={0.8}
@@ -3688,8 +3945,8 @@ useEffect(() => {
                   </Text>
                 </TouchableOpacity>
 
-                <TouchableOpacity accessibilityRole="button" 
-                  style={styles.fullscreenImageClose} 
+                <TouchableOpacity accessibilityRole="button"
+                  style={styles.fullscreenImageClose}
                   onPress={() => setSelectedFullscreenImage(null)}
                   activeOpacity={0.8}
                   accessible={true}
@@ -3700,164 +3957,164 @@ useEffect(() => {
                 </TouchableOpacity>
               </View>
 
-              <Image 
-                source={{ uri: selectedFullscreenImage }} 
+              <Image
+                source={{ uri: selectedFullscreenImage }}
                 style={styles.fullscreenImage}
                 resizeMode="contain"
               />
             </View>
           </View>
         )}
-      <CustomRepeatModal
-        isVisible={isRepeatModalVisible}
-        inline={true}
-        onClose={() => setIsRepeatModalVisible(false)}
-        initialConfig={repeatConfig}
-        onSave={(newConfig) => {
-          setRepeatConfig(newConfig);
-          if (newConfig && newConfig.preset && newConfig.preset !== 'None') {
-            const currentStart = selectedDate || repeatStartDate || dayjs().format('YYYY-MM-DD');
-            setRepeatStartDate(currentStart);
-            if (!repeatEndDate || !dayjs(repeatEndDate).isAfter(dayjs(currentStart))) {
-              setRepeatEndDate(dayjs(currentStart).add(1, 'year').format('YYYY-MM-DD'));
-            }
-          }
-        }}
-      />
-      <CustomReminderModal
-        isVisible={isCustomReminderModalVisible}
-        inline={true}
-        initialValue={reminder}
-        onClose={() => setIsCustomReminderModalVisible(false)}
-        onSave={handleCustomReminderSave}
-      />
-      {showTimePicker && (
-        <CustomTimePicker
-          visible={showTimePicker}
+        <CustomRepeatModal
+          isVisible={isRepeatModalVisible}
           inline={true}
-          value={selectedTime}
-          colors={colors}
-          isDark={isDark}
-          onClose={() => setShowTimePicker(false)}
-          onSave={(newTime) => {
-            setSelectedTime(newTime);
-            if (newTime && (!reminder || reminder === 'None')) {
-              const autoReminder = resolveEffectiveDefaultReminder(
-                themeState,
-                selectedBoardId,
-                { whenSelectingTime: true }
-              );
-              if (autoReminder && autoReminder !== 'None') {
-                setReminder(autoReminder);
+          onClose={() => setIsRepeatModalVisible(false)}
+          initialConfig={repeatConfig}
+          onSave={(newConfig) => {
+            setRepeatConfig(newConfig);
+            if (newConfig && newConfig.preset && newConfig.preset !== 'None') {
+              const currentStart = selectedDate || repeatStartDate || dayjs().format('YYYY-MM-DD');
+              setRepeatStartDate(currentStart);
+              if (!repeatEndDate || !dayjs(repeatEndDate).isAfter(dayjs(currentStart))) {
+                setRepeatEndDate(dayjs(currentStart).add(1, 'year').format('YYYY-MM-DD'));
               }
             }
-            setShowTimePicker(false);
           }}
         />
-      )}
-
-      {/* Quick Currency Selector Overlay */}
-      {Boolean(showCurrencyModal) && (
-        <View style={[StyleSheet.absoluteFillObject, styles.calendarOverlay, { zIndex: 99999, elevation: 99999 }]}>
-          <TouchableOpacity accessibilityRole="button"
-            style={StyleSheet.absoluteFill}
-            activeOpacity={1}
-            onPress={() => setShowCurrencyModal(false)}
-          />
-          <View
-            style={{
-              width: '88%',
-              maxWidth: 380,
-              backgroundColor: colors.bgCard || '#FFFFFF',
-              borderRadius: 18,
-              padding: 16,
-              borderWidth: 1,
-              borderColor: colors.borderColor || '#E5E7EB',
-              elevation: 10,
-              shadowColor: '#000',
-              shadowOffset: { width: 0, height: 4 },
-              shadowOpacity: 0.15,
-              shadowRadius: 12,
-              alignSelf: 'center',
-              zIndex: 1,
+        <CustomReminderModal
+          isVisible={isCustomReminderModalVisible}
+          inline={true}
+          initialValue={reminder}
+          onClose={() => setIsCustomReminderModalVisible(false)}
+          onSave={handleCustomReminderSave}
+        />
+        {showTimePicker && (
+          <CustomTimePicker
+            visible={showTimePicker}
+            inline={true}
+            value={selectedTime}
+            colors={colors}
+            isDark={isDark}
+            onClose={() => setShowTimePicker(false)}
+            onSave={(newTime) => {
+              setSelectedTime(newTime);
+              if (newTime && (!reminder || reminder === 'None')) {
+                const autoReminder = resolveEffectiveDefaultReminder(
+                  themeState,
+                  selectedBoardId,
+                  { whenSelectingTime: true }
+                );
+                if (autoReminder && autoReminder !== 'None') {
+                  setReminder(autoReminder);
+                }
+              }
+              setShowTimePicker(false);
             }}
-            onStartShouldSetResponder={() => true}
-          >
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <Text style={{ fontSize: 16, fontWeight: 'bold', color: colors.textPrimary }}>
-                {t('Currency') || 'Currency'}
-              </Text>
-              <TouchableOpacity accessibilityRole="button"
-                onPress={() => setShowCurrencyModal(false)}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                style={{ padding: 4 }}
-              >
-                <Text style={{ fontSize: 16, color: colors.textSecondary, fontWeight: 'bold' }}>✕</Text>
-              </TouchableOpacity>
-            </View>
+          />
+        )}
 
-            <TextInput accessibilityLabel={t('Type currency code e.g. USD, EUR, $') || 'USD, EUR, RUB, $...'}
+        {/* Quick Currency Selector Overlay */}
+        {Boolean(showCurrencyModal) && (
+          <View style={[StyleSheet.absoluteFillObject, styles.calendarOverlay, { zIndex: 99999, elevation: 99999 }]}>
+            <TouchableOpacity accessibilityRole="button"
+              style={StyleSheet.absoluteFill}
+              activeOpacity={1}
+              onPress={() => setShowCurrencyModal(false)}
+            />
+            <View
               style={{
-                backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.04)',
+                width: '88%',
+                maxWidth: 380,
+                backgroundColor: colors.bgCard || '#FFFFFF',
+                borderRadius: 18,
+                padding: 16,
                 borderWidth: 1,
                 borderColor: colors.borderColor || '#E5E7EB',
-                borderRadius: 10,
-                paddingHorizontal: 12,
-                paddingVertical: 8,
-                fontSize: 14,
-                fontWeight: '600',
-                color: colors.textPrimary,
-                marginBottom: 12,
+                elevation: 10,
+                shadowColor: '#000',
+                shadowOffset: { width: 0, height: 4 },
+                shadowOpacity: 0.15,
+                shadowRadius: 12,
+                alignSelf: 'center',
+                zIndex: 1,
               }}
-              placeholder={t('Type currency code e.g. USD, EUR, $') || 'USD, EUR, RUB, $...'}
-              placeholderTextColor={colors.textSecondary}
-              autoCapitalize="characters"
-              onChangeText={(txt) => {
-                const cleaned = txt.trim().toUpperCase();
-                const matched = SYMBOL_TO_CURRENCY_CODE[cleaned] || (CURRENCIES[cleaned] ? cleaned : null);
-                if (matched) {
-                  setItemCurrencyState(matched);
-                  setShowCurrencyModal(false);
-                }
-              }}
-            />
+              onStartShouldSetResponder={() => true}
+            >
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                <Text style={{ fontSize: 16, fontWeight: 'bold', color: colors.textPrimary }}>
+                  {t('Currency') || 'Currency'}
+                </Text>
+                <TouchableOpacity accessibilityRole="button"
+                  onPress={() => setShowCurrencyModal(false)}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  style={{ padding: 4 }}
+                >
+                  <Text style={{ fontSize: 16, color: colors.textSecondary, fontWeight: 'bold' }}>✕</Text>
+                </TouchableOpacity>
+              </View>
 
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-              {['USD', 'EUR', 'RUB', 'UAH', 'GBP', 'KZT', 'TRY', 'CNY', 'JPY', 'INR', 'KRW'].map((code) => {
-                const isSel = (itemCurrencyState || modalCurrencyCode) === code;
-                const meta = getCurrencyMeta(code);
-                return (
-                  <TouchableOpacity accessibilityRole="button"
-                    key={code}
-                    onPress={() => {
-                      setItemCurrencyState(code);
-                      setShowCurrencyModal(false);
-                    }}
-                    style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: 4,
-                      paddingHorizontal: 10,
-                      paddingVertical: 7,
-                      borderRadius: 10,
-                      backgroundColor: isSel ? '#10B981' : (isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)'),
-                      borderWidth: 1,
-                      borderColor: isSel ? '#10B981' : (isDark ? 'rgba(255,255,255,0.12)' : (colors.borderColor || '#E5E7EB')),
-                    }}
-                  >
-                    <Text style={{ fontSize: 13, fontWeight: '700', color: isSel ? '#FFFFFF' : '#10B981' }}>
-                      {meta.symbol}
-                    </Text>
-                    <Text style={{ fontSize: 12, fontWeight: isSel ? '700' : '500', color: isSel ? '#FFFFFF' : colors.textPrimary }}>
-                      {code}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
+              <TextInput accessibilityLabel={t('Type currency code e.g. USD, EUR, $') || 'USD, EUR, RUB, $...'}
+                style={{
+                  backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.04)',
+                  borderWidth: 1,
+                  borderColor: colors.borderColor || '#E5E7EB',
+                  borderRadius: 10,
+                  paddingHorizontal: 12,
+                  paddingVertical: 8,
+                  fontSize: 14,
+                  fontWeight: '600',
+                  color: colors.textPrimary,
+                  marginBottom: 12,
+                }}
+                placeholder={t('Type currency code e.g. USD, EUR, $') || 'USD, EUR, RUB, $...'}
+                placeholderTextColor={colors.textSecondary}
+                autoCapitalize="characters"
+                onChangeText={(txt) => {
+                  const cleaned = txt.trim().toUpperCase();
+                  const matched = SYMBOL_TO_CURRENCY_CODE[cleaned] || (CURRENCIES[cleaned] ? cleaned : null);
+                  if (matched) {
+                    setItemCurrencyState(matched);
+                    setShowCurrencyModal(false);
+                  }
+                }}
+              />
+
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                {['USD', 'EUR', 'RUB', 'UAH', 'GBP', 'KZT', 'TRY', 'CNY', 'JPY', 'INR', 'KRW'].map((code) => {
+                  const isSel = (itemCurrencyState || modalCurrencyCode) === code;
+                  const meta = getCurrencyMeta(code);
+                  return (
+                    <TouchableOpacity accessibilityRole="button"
+                      key={code}
+                      onPress={() => {
+                        setItemCurrencyState(code);
+                        setShowCurrencyModal(false);
+                      }}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 4,
+                        paddingHorizontal: 10,
+                        paddingVertical: 7,
+                        borderRadius: 10,
+                        backgroundColor: isSel ? '#10B981' : (isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)'),
+                        borderWidth: 1,
+                        borderColor: isSel ? '#10B981' : (isDark ? 'rgba(255,255,255,0.12)' : (colors.borderColor || '#E5E7EB')),
+                      }}
+                    >
+                      <Text style={{ fontSize: 13, fontWeight: '700', color: isSel ? '#FFFFFF' : '#10B981' }}>
+                        {meta.symbol}
+                      </Text>
+                      <Text style={{ fontSize: 12, fontWeight: isSel ? '700' : '500', color: isSel ? '#FFFFFF' : colors.textPrimary }}>
+                        {code}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
             </View>
           </View>
-        </View>
-      )}
+        )}
       </Animated.View>
     </Modal>
   );
