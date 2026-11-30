@@ -772,7 +772,6 @@
   "Deep Orange": "진한 주황",
   "Indigo": "남색",
   "Light Green": "연두",
-  "Amber": "호박색",
   "Red": "빨강",
   "Teal": "틸",
   "Yellow": "노랑",
@@ -1120,8 +1119,9 @@
   "Rating": "평점",
   "Date": "날짜",
   "Crimson": "크림슨",
-  "Rose": "로즈",
   "Monochrome": "모노크롬",
   "Monochrome theme (Material You disabled)": "모노크롬 테마 (Material You 비활성화)",
-  "Pure monochrome palette without Material You color tinting.": "Material You 색상 틴팅이 없는 순수 모노크롬 팔레트입니다."
+  "Pure monochrome palette without Material You color tinting.": "Material You 색상 틴팅이 없는 순수 모노크롬 팔레트입니다.",
+  "Golden": "골드",
+  "Brown": "브라운"
 }

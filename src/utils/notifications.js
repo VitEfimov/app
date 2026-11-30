@@ -1243,6 +1243,26 @@ export async function scheduleTaskReminder(taskName, reminderValue, completionDa
     await cancelNotification(null, taskId);
   }
 
+  // Google Clock / Calendar style snooze: a snoozed task swaps its reminder for a single
+  // "Snoozed N min" reminder that fires at `snoozedUntil`. Once that time has passed the task
+  // falls back to the reminder it had before it was snoozed.
+  if (typeof reminderValue === 'string' && /^Snoozed\s+\d+\s*min$/i.test(reminderValue.trim())) {
+    const snoozeUntil = advancedOptions.snoozedUntil ? dayjs(advancedOptions.snoozedUntil) : null;
+    if (snoozeUntil && snoozeUntil.isValid() && snoozeUntil.isAfter(dayjs())) {
+      const snoozeId = await scheduleExactTaskReminder(
+        taskName,
+        snoozeUntil.toDate(),
+        taskId,
+        isAlarm,
+        isAlarm ? 'task_reminder' : 'task_regular',
+        themeState,
+        { ...advancedOptions, deterministicSlot: 'snooze', baseTaskName: taskName }
+      );
+      return snoozeId ? [snoozeId] : [];
+    }
+    reminderValue = advancedOptions.reminderBeforeSnooze || 'None';
+  }
+
   const ids = [];
 
   let targetDate = dayjs(completionDateStr);
@@ -1833,7 +1853,9 @@ export async function rescheduleAllActiveTasks(tasks, themeState, dispatch, upda
         {
           isNagMode: task.isNagMode,
           escalationLevel: task.escalationLevel,
-          keepNotificationAllDay: task.keepNotificationAllDay
+          keepNotificationAllDay: task.keepNotificationAllDay,
+          snoozedUntil: task.snoozedUntil,
+          reminderBeforeSnooze: task.reminderBeforeSnooze
         }
       );
       

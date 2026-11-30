@@ -772,7 +772,6 @@
   "Deep Orange": "Orange foncé",
   "Indigo": "Indigo",
   "Light Green": "Vert clair",
-  "Amber": "Ambre",
   "Red": "Rouge",
   "Teal": "Sarcelle",
   "Yellow": "Jaune",
@@ -1120,8 +1119,9 @@
   "Rating": "Note",
   "Date": "Date",
   "Crimson": "Cramoisi",
-  "Rose": "Rose",
   "Monochrome": "Monochrome",
   "Monochrome theme (Material You disabled)": "Thème monochrome (Material You désactivé)",
-  "Pure monochrome palette without Material You color tinting.": "Palette monochrome pure sans teinte de couleur Material You."
+  "Pure monochrome palette without Material You color tinting.": "Palette monochrome pure sans teinte de couleur Material You.",
+  "Golden": "Doré",
+  "Brown": "Marron"
 }

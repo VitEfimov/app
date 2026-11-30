@@ -772,7 +772,6 @@
   "Deep Orange": "深橙色",
   "Indigo": "靛蓝色",
   "Light Green": "浅绿色",
-  "Amber": "琥珀色",
   "Red": "红色",
   "Teal": "水鸭色",
   "Yellow": "黄色",
@@ -1120,8 +1119,9 @@
   "Rating": "评分",
   "Date": "日期",
   "Crimson": "深红",
-  "Rose": "玫瑰红",
   "Monochrome": "单色黑白",
   "Monochrome theme (Material You disabled)": "单色主题（已禁用 Material You）",
-  "Pure monochrome palette without Material You color tinting.": "纯黑白灰度调色板，不使用 Material You 色彩渲染。"
+  "Pure monochrome palette without Material You color tinting.": "纯黑白灰度调色板，不使用 Material You 色彩渲染。",
+  "Golden": "金色",
+  "Brown": "棕色"
 }

@@ -487,8 +487,8 @@ function InitApp() {
             const today = dayjs().format('YYYY-MM-DD');
             if (themeData.lastRandomColorDate !== today) {
               const PREDEFINED_COLORS = [
-                '#6750A4', '#3F51B5', '#1E88E5', '#00897B', '#2E7D32', '#D97706',
-                '#FB8C00', '#D32F2F', '#E11D48', '#8E24AA', '#455A64', '#52525B'
+                '#6750A4', '#3F51B5', '#1E88E5', '#00897B', '#2E7D32', '#C9A227',
+                '#FB8C00', '#D32F2F', '#795548', '#8E24AA', '#455A64', '#52525B'
               ];
               themeData.sourceColor = PREDEFINED_COLORS[Math.floor(Math.random() * PREDEFINED_COLORS.length)];
               themeData.lastRandomColorDate = today;

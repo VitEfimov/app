@@ -772,7 +772,6 @@
   "Deep Orange": "Arancione scuro",
   "Indigo": "Indaco",
   "Light Green": "Verde chiaro",
-  "Amber": "Ambra",
   "Red": "Rosso",
   "Teal": "Verde petrolio",
   "Yellow": "Giallo",
@@ -1120,8 +1119,9 @@
   "Rating": "Valutazione",
   "Date": "Data",
   "Crimson": "Cremisi",
-  "Rose": "Rosa",
   "Monochrome": "Monocromatico",
   "Monochrome theme (Material You disabled)": "Tema monocromatico (Material You disattivato)",
-  "Pure monochrome palette without Material You color tinting.": "Palette monocromatica pura senza sfumature di colore Material You."
+  "Pure monochrome palette without Material You color tinting.": "Palette monocromatica pura senza sfumature di colore Material You.",
+  "Golden": "Dorato",
+  "Brown": "Marrone"
 }

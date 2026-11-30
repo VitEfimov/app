@@ -772,7 +772,6 @@
   "Deep Orange": "Dunkelorange",
   "Indigo": "Indigoblau",
   "Light Green": "Hellgrün",
-  "Amber": "Bernstein",
   "Red": "Rot",
   "Teal": "Blaugrün",
   "Yellow": "Gelb",
@@ -1120,8 +1119,9 @@
   "Rating": "Bewertung",
   "Date": "Datum",
   "Crimson": "Karmesinrot",
-  "Rose": "Rosa",
   "Monochrome": "Monochrom",
   "Monochrome theme (Material You disabled)": "Monochromes Design (Material You deaktiviert)",
-  "Pure monochrome palette without Material You color tinting.": "Reine monochrome Palette ohne Material You-Farbtönung."
+  "Pure monochrome palette without Material You color tinting.": "Reine monochrome Palette ohne Material You-Farbtönung.",
+  "Golden": "Gold",
+  "Brown": "Braun"
 }

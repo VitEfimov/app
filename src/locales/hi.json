@@ -772,7 +772,6 @@
   "Deep Orange": "गहरा नारंगी",
   "Indigo": "जामुनी",
   "Light Green": "हल्का हरा",
-  "Amber": "अम्बर",
   "Red": "लाल",
   "Teal": "टील",
   "Yellow": "पीला",
@@ -1120,8 +1119,9 @@
   "Rating": "रेटिंग",
   "Date": "तारीख",
   "Crimson": "क्रिमसन",
-  "Rose": "गुलाबी",
   "Monochrome": "मोनोक्रोम",
   "Monochrome theme (Material You disabled)": "मोनोक्रोम थीम (Material You अक्षम)",
-  "Pure monochrome palette without Material You color tinting.": "Material You रंग टिंटिंग के बिना शुद्ध मोनोक्रोम पैलेट।"
+  "Pure monochrome palette without Material You color tinting.": "Material You रंग टिंटिंग के बिना शुद्ध मोनोक्रोम पैलेट।",
+  "Golden": "सुनहरा",
+  "Brown": "भूरा"
 }

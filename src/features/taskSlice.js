@@ -359,6 +359,19 @@ const taskSlice = createSlice({
                 }
                 task.time = time !== undefined ? time : task.time;
                 task.reminder = action.payload.reminder !== undefined ? action.payload.reminder : task.reminder;
+                if (action.payload.snoozedUntil !== undefined) task.snoozedUntil = action.payload.snoozedUntil;
+                if (action.payload.snoozeMinutes !== undefined) task.snoozeMinutes = action.payload.snoozeMinutes;
+                if (action.payload.reminderBeforeSnooze !== undefined) task.reminderBeforeSnooze = action.payload.reminderBeforeSnooze;
+                // Manually choosing a different (non-snoozed) reminder clears any active snooze state
+                if (
+                    action.payload.reminder !== undefined &&
+                    action.payload.snoozedUntil === undefined &&
+                    !/^Snoozed\s+\d+\s*min$/i.test(String(action.payload.reminder).trim())
+                ) {
+                    task.snoozedUntil = null;
+                    task.snoozeMinutes = null;
+                    task.reminderBeforeSnooze = null;
+                }
                 if (action.payload.boardId !== undefined) task.boardId = action.payload.boardId;
                 if (action.payload.isAlarm !== undefined) task.isAlarm = action.payload.isAlarm;
                 task.notificationId = action.payload.notificationId !== undefined ? action.payload.notificationId : task.notificationId;
@@ -1200,6 +1213,7 @@ export const updateTask = (payload) => async (dispatch, getState) => {
                     payload.reminder !== undefined ||
                     payload.isAlarm !== undefined ||
                     payload.isNagMode !== undefined ||
+                    payload.snoozedUntil !== undefined ||
                     payload.escalationLevel !== undefined ||
                     payload.keepNotificationAllDay !== undefined ||
                     payload.name !== undefined
@@ -1231,7 +1245,9 @@ export const updateTask = (payload) => async (dispatch, getState) => {
                                     dateString: updatedTask.dateString,
                                     isNagMode: updatedTask.isNagMode,
                                     escalationLevel: updatedTask.escalationLevel,
-                                    keepNotificationAllDay: updatedTask.keepNotificationAllDay
+                                    keepNotificationAllDay: updatedTask.keepNotificationAllDay,
+                                    snoozedUntil: updatedTask.snoozedUntil,
+                                    reminderBeforeSnooze: updatedTask.reminderBeforeSnooze
                                 }
                             );
                             dispatch(updateTaskSync({ taskId: effectiveId, notificationId: Array.isArray(notifIds) ? notifIds : [] }));
@@ -2060,7 +2076,7 @@ export const processAutoManageTasks = (force = false) => async (dispatch, getSta
                                     updatedTask.id,
                                     !!updatedTask.isAlarm,
                                     themeState,
-                                    { isNagMode: updatedTask.isNagMode, escalationLevel: updatedTask.escalationLevel, keepNotificationAllDay: updatedTask.keepNotificationAllDay }
+                                    { isNagMode: updatedTask.isNagMode, escalationLevel: updatedTask.escalationLevel, keepNotificationAllDay: updatedTask.keepNotificationAllDay, snoozedUntil: updatedTask.snoozedUntil, reminderBeforeSnooze: updatedTask.reminderBeforeSnooze }
                                 );
                                 if (newNotifIds && newNotifIds.length > 0) {
                                     updatedTask.notificationId = newNotifIds;

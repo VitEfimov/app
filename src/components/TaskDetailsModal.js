@@ -20,7 +20,7 @@ import { useTheme, hexToRgba } from '../styles/ThemeContext';
 import { getFirstDayOfWeek } from '../utils/filters';
 import dayjs from 'dayjs';
 import * as Localization from 'expo-localization';
-import Svg, { Path, Circle, Rect, Polyline } from 'react-native-svg';
+import Svg, { Path, Circle, Rect, Polyline, Line } from 'react-native-svg';
 import { Calendar } from 'react-native-calendars';
 import { scheduleTaskReminder, cancelNotification } from '../utils/notifications';
 import { useTaskRepeat } from '../custom-hooks/useTaskRepeat';
