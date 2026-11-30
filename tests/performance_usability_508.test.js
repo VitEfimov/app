@@ -1213,5 +1213,30 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
     const parsed = parserMod.parseSharedTasks(longTitle);
     assert.strictEqual(parsed.length, 1);
     assert.strictEqual(parsed[0].taskname, longTitle);
+
+    // Verify all React hooks used across src/ and App.js are explicitly imported from 'react'
+    function walkJs(dir) {
+      let res = [];
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) res = res.concat(walkJs(full));
+        else if (full.endsWith('.js') || full.endsWith('.jsx')) res.push(full);
+      }
+      return res;
+    }
+    const reactHooks = ['useState', 'useEffect', 'useRef', 'useMemo', 'useCallback', 'useContext', 'useReducer', 'useLayoutEffect'];
+    for (const f of [...walkJs(path.resolve('src')), path.resolve('App.js')]) {
+      const src = fs.readFileSync(f, 'utf8');
+      for (const h of reactHooks) {
+        const bareHookCall = new RegExp(`(?<!React\\.)\\b${h}\\s*\\(`);
+        if (bareHookCall.test(src)) {
+          const importCheck = new RegExp(`import\\s+[\\s\\S]*?\\b${h}\\b[\\s\\S]*?from\\s+['"]react['"]`);
+          assert.ok(
+            importCheck.test(src),
+            `File ${path.relative(process.cwd(), f)} calls ${h}(...) without importing ${h} from 'react'`
+          );
+        }
+      }
+    }
   });
 });
