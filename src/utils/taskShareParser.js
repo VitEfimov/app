@@ -656,7 +656,7 @@ export function parseSingleTaskBlock(blockText, options = {}) {
 
   return {
     id: (Date.now() + index).toString(),
-    taskname: taskname.slice(0, 100),
+    taskname: taskname.slice(0, 500),
     description: { text: notesList.join('\n'), img: defaultImg, attachments: defaultAttachments, url: '' },
     subtasks,
     completed: false,
@@ -713,7 +713,7 @@ export function parseSharedTasks(text, options = {}) {
 
           return {
             id: (Date.now() + idx).toString(),
-            taskname: String(title).slice(0, 100),
+            taskname: String(title).slice(0, 500),
             description: { text: notes, img: idx === 0 ? defaultImg : '', attachments: idx === 0 ? defaultAttachments : [], url: '' },
             subtasks,
             completed,
@@ -783,7 +783,7 @@ export function parseSharedTasks(text, options = {}) {
 
         return {
           id: (Date.now() + idx).toString(),
-          taskname: (attrs.cleanTitle || rawContent).slice(0, 100),
+          taskname: (attrs.cleanTitle || rawContent).slice(0, 500),
           description: { text: attrs.notes, img: idx === 0 ? defaultImg : '', attachments: idx === 0 ? defaultAttachments : [], url: '' },
           subtasks: [],
           completed: isCompleted,
@@ -807,7 +807,7 @@ export function parseSharedTasks(text, options = {}) {
         const { line, attrs } = item;
         return {
           id: (Date.now() + idx).toString(),
-          taskname: (attrs.cleanTitle || line).slice(0, 100),
+          taskname: (attrs.cleanTitle || line).slice(0, 500),
           description: { text: attrs.notes, img: idx === 0 ? defaultImg : '', attachments: idx === 0 ? defaultAttachments : [], url: '' },
           subtasks: [],
           completed: false,

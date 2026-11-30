@@ -1028,3 +1028,190 @@ describe('4. Section 508 Screen Reader (TalkBack & VoiceOver) Compliance Tests',
     );
   });
 });
+
+// ==============================================================================
+// 5. WEB & MOBILE SECURITY (SAMESITE, CORS, IFRAME/TAPJACKING, REDIRECT/INTENT)
+//    & FULL TASK NAME REPRESENTATION IN EDIT TASK
+// ==============================================================================
+describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representation', () => {
+  const secMod = loadModule(path.resolve('src/utils/securitySanitizer.js'));
+  const parserMod = loadModule(path.resolve('src/utils/taskShareParser.js'));
+
+  test('SEC-01: SameSite Cookie Restrictions enforce SameSite=Strict/Lax, Secure attribute, and block CRLF/semicolon smuggling', () => {
+    const strictCookie = secMod.validateAndFormatSameSiteCookie('session_token', 'abc123xyz', {
+      secure: true,
+      httpOnly: true,
+    });
+    assert.match(strictCookie, /SameSite=Strict/);
+    assert.match(strictCookie, /Secure/);
+    assert.match(strictCookie, /HttpOnly/);
+    assert.match(strictCookie, /Path=\//);
+
+    const laxCookie = secMod.validateAndFormatSameSiteCookie('pref_lang', 'ru', {
+      sameSite: 'Lax',
+      secure: true,
+    });
+    assert.match(laxCookie, /SameSite=Lax/);
+
+    assert.throws(
+      () => secMod.validateAndFormatSameSiteCookie('session', 'val', { sameSite: 'None', secure: false }),
+      /SameSite=None cookies require the Secure attribute/
+    );
+    assert.throws(
+      () => secMod.validateAndFormatSameSiteCookie('session', 'val;\r\nSet-Cookie: evil=1', { secure: true }),
+      /Invalid cookie value/
+    );
+  });
+
+  test('SEC-02: CORS & Origin Guard strips credentials and auth headers for untrusted origins and sets maxRedirects: 0', () => {
+    assert.strictEqual(secMod.isTrustedApiOrigin('https://task-manager-v2-indol.vercel.app/api/tasks'), true);
+    assert.strictEqual(secMod.isTrustedApiOrigin('/api/auth/me'), true);
+    assert.strictEqual(secMod.isTrustedApiOrigin('//evil.attacker.com/api'), false);
+    assert.strictEqual(secMod.isTrustedApiOrigin('https://evil.attacker.com/api/tasks'), false);
+
+    const trustedReq = secMod.validateCorsRequestConfig({
+      baseURL: 'https://task-manager-v2-indol.vercel.app',
+      url: '/api/tasks',
+      withCredentials: true,
+      headers: { Authorization: 'Bearer secret_jwt' },
+    });
+    assert.strictEqual(trustedReq.isTrustedOrigin, true);
+    assert.strictEqual(trustedReq.config.withCredentials, true);
+    assert.strictEqual(trustedReq.config.headers['X-Requested-With'], 'XMLHttpRequest');
+    assert.strictEqual(trustedReq.config.headers.Authorization, 'Bearer secret_jwt');
+    assert.strictEqual(trustedReq.config.maxRedirects, 0);
+
+    const untrustedReq = secMod.validateCorsRequestConfig({
+      baseURL: 'https://task-manager-v2-indol.vercel.app',
+      url: 'https://evil-phishing.example.com/steal',
+      withCredentials: true,
+      headers: { Authorization: 'Bearer secret_jwt', Cookie: 'sid=123' },
+    });
+    assert.strictEqual(untrustedReq.isTrustedOrigin, false);
+    assert.strictEqual(untrustedReq.config.withCredentials, false);
+    assert.strictEqual(untrustedReq.config.headers.Authorization, undefined);
+    assert.strictEqual(untrustedReq.config.headers.Cookie, undefined);
+    assert.strictEqual(untrustedReq.config.maxRedirects, 0);
+  });
+
+  test('SEC-03: Iframe Clickjacking (Web) & Overlay Tapjacking (Mobile) protections are enforced', () => {
+    // 1. Runtime frame-busting guard blocks cross-origin iframe embedding
+    const topWindow = { location: { origin: 'https://task-manager-v2-indol.vercel.app', href: 'https://task-manager-v2-indol.vercel.app/' } };
+    topWindow.self = topWindow;
+    topWindow.top = topWindow;
+    const topResult = secMod.enforceAntiFramingGuard(topWindow);
+    assert.strictEqual(topResult.framed, false);
+    assert.strictEqual(topResult.allowed, true);
+
+    const crossOriginFramedWindow = {
+      self: { location: { origin: 'https://task-manager-v2-indol.vercel.app', href: 'https://task-manager-v2-indol.vercel.app/' } },
+      top: {
+        get location() {
+          throw new Error('SecurityError: Blocked a frame with origin from accessing a cross-origin frame.');
+        },
+      },
+      document: { documentElement: { style: { display: 'block' } } },
+    };
+    const frameResult = secMod.enforceAntiFramingGuard(crossOriginFramedWindow);
+    assert.strictEqual(frameResult.framed, true);
+    assert.strictEqual(frameResult.allowed, false);
+    assert.strictEqual(crossOriginFramedWindow.document.documentElement.style.display, 'none');
+
+    // 2. Web deployment headers (vercel.json) enforce X-Frame-Options: DENY and CSP frame-ancestors 'none'
+    const vercelConfig = JSON.parse(fs.readFileSync(path.resolve('vercel.json'), 'utf8'));
+    const headerMap = Object.fromEntries(vercelConfig.headers[0].headers.map((h) => [h.key, h.value]));
+    assert.strictEqual(headerMap['X-Frame-Options'], 'DENY');
+    assert.match(headerMap['Content-Security-Policy'], /frame-ancestors 'none'/);
+
+    // 3. Mobile Android activities enforce filterTouchesWhenObscured = true against overlay tapjacking
+    const quickAddKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/WidgetQuickAddActivity.kt'),
+      'utf8'
+    );
+    const alarmKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/AlarmActivity.kt'),
+      'utf8'
+    );
+    assert.match(quickAddKt, /filterTouchesWhenObscured\s*=\s*true/);
+    assert.match(alarmKt, /filterTouchesWhenObscured\s*=\s*true/);
+  });
+
+  test('SEC-04: Redirect, Deep-Link & Mobile Share-Intent Validation blocks open redirects, intent:// hijacking, and sandbox file exfiltration', () => {
+    // Web & Mobile Redirect validation
+    assert.strictEqual(secMod.validateSafeRedirectUrl('/board').isValid, true);
+    assert.strictEqual(
+      secMod.validateSafeRedirectUrl('https://task-manager-v2-indol.vercel.app/calendar', { requireTrustedOrigin: true }).isValid,
+      true
+    );
+    assert.strictEqual(secMod.validateSafeRedirectUrl('javascript:alert(1)').isValid, false);
+    assert.strictEqual(secMod.validateSafeRedirectUrl('data:text/html,<script>alert(1)</script>').isValid, false);
+    assert.strictEqual(secMod.validateSafeRedirectUrl('//evil.com/phish').isValid, false);
+    assert.strictEqual(secMod.validateSafeRedirectUrl('https:\\\\evil.com').isValid, false);
+    assert.strictEqual(secMod.validateSafeRedirectUrl('https://admin:pass@evil.com').isValid, false);
+    assert.strictEqual(
+      secMod.validateSafeRedirectUrl('https://evil.com/login', { requireTrustedOrigin: true }).isValid,
+      false
+    );
+    assert.strictEqual(
+      secMod.validateSafeRedirectUrl('intent://board#Intent;package=com.evil.app;end').isValid,
+      false
+    );
+
+    // Mobile Deep-Link & Inter-App Intent validation
+    const validDeepLink = secMod.validateIncomingDeepLinkOrIntent(
+      'taskcalendar://board?editTaskId=task_123&selectedDate=2026-11-29'
+    );
+    assert.strictEqual(validDeepLink.isValid, true);
+    assert.strictEqual(validDeepLink.route, 'board');
+    assert.strictEqual(validDeepLink.params.editTaskId, 'task_123');
+
+    const hijackedDeepLink = secMod.validateIncomingDeepLinkOrIntent(
+      'intent://board#Intent;scheme=taskcalendar;component=com.evil/.StealActivity;end'
+    );
+    assert.strictEqual(hijackedDeepLink.isValid, false);
+
+    // Mobile Inter-App Share-Sheet Sandbox File Exfiltration defense
+    const maliciousShare = secMod.sanitizeIncomingShareIntent({
+      type: 'file',
+      text: 'Check this task javascript:evil() and intent://hijack#Intent;end',
+      files: [
+        {
+          uri: 'file:///data/data/com.vitvalef.taskcalendar/shared_prefs/taskflow_theme.xml',
+          fileName: 'taskflow_theme.xml',
+        },
+        {
+          uri: 'content://com.other.app/files/../../mmkv/mmkv.default',
+          fileName: 'mmkv.default',
+        },
+        {
+          uri: 'content://media/external/images/media/42',
+          fileName: 'receipt.jpg',
+          mimeType: 'image/jpeg',
+        },
+      ],
+    });
+    assert.strictEqual(maliciousShare.isValid, true);
+    assert.strictEqual(maliciousShare.blockedUris.length, 2, 'Both sandbox exfiltration URIs must be blocked');
+    assert.strictEqual(maliciousShare.safeFiles.length, 1, 'Legitimate external media content:// URI must be preserved');
+    assert.ok(!maliciousShare.cleanText.includes('javascript:evil()'));
+  });
+
+  test('USAB-09: Task name is fully represented and auto-expands in Edit Task (TaskDetailsModal) without single-line clipping', () => {
+    const modalSrc = fs.readFileSync(path.resolve('src/components/TaskDetailsModal.js'), 'utf8');
+    const nameInputBlockMatch = modalSrc.match(/testID="task_details_name_input"[\s\S]{0,2500}?multiline=\{true\}/);
+    assert.ok(nameInputBlockMatch, 'task_details_name_input block must exist in TaskDetailsModal.js');
+    const block = nameInputBlockMatch[0];
+
+    assert.ok(!/\brows=\{1\}/.test(block), 'task_details_name_input must NOT lock rows={1}');
+    assert.ok(!/overflow:\s*['"]hidden['"]/.test(block), 'task_details_name_input must NOT clip multi-line titles with overflow: hidden');
+    assert.match(block, /minHeight:\s*Math\.max\(/, 'task_details_name_input must bind dynamic minHeight to nameInputHeight');
+    assert.match(modalSrc, /estimateTaskNameHeight/, 'TaskDetailsModal must pre-calculate multi-line height when opening a task with a long name');
+
+    // Verify long task names (> 100 chars) are preserved without truncation in taskShareParser
+    const longTitle =
+      'Prepare comprehensive quarterly architecture, accessibility (Section 508), localization across all 10 languages, and mobile security review deck for leadership';
+    const parsed = parserMod.parseSharedTasks(longTitle);
+    assert.strictEqual(parsed.length, 1);
+    assert.strictEqual(parsed[0].taskname, longTitle);
+  });
+});

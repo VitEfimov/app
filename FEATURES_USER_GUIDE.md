@@ -10,7 +10,7 @@ TaskFlow Redux provides an end-to-end task management environment designed for h
 
 ### A. Task Management & Editing (`TaskRow.js` & `TaskDetailsModal.js`)
 - **Task Creation**: Quick inline task addition or full creation with title, notes, due date, time, priority, and subtasks.
-- **Task Details Modal**: Edit task name, due date, execution time, priority (`High`, `Medium`, `Low`, `None`), reminder alarms, repeat schedules, subtasks, notes, and attachments.
+- **Task Details Modal (Full Task Name Representation)**: Edit task name with automatic multi-line height expansion so long task titles are always 100% visible without single-line clipping, alongside due date, execution time, priority (`High`, `Medium`, `Low`, `None`), reminder alarms, repeat schedules, subtasks, voice notes with live speech-to-text transcription, notes, and attachments.
 - **Subtask Management**: Add subtasks with progress tracking (`X/Y completed`) and interactive checkbox toggling.
 - **Inline Title Editing**: Double-tap / inline title edit option with single-line or multi-line wrap (`numberOfLines={2}`).
 

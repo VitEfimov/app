@@ -39,13 +39,16 @@ class AlarmActivity : Activity() {
 
         val layoutId = resources.getIdentifier("activity_alarm", "layout", packageName)
         setContentView(layoutId)
+        window?.decorView?.filterTouchesWhenObscured = true
 
         val lang = TaskTranslations.getSavedLanguage(this)
         val locale = TaskTranslations.getLocale(lang)
-        val taskName = intent.getStringExtra("taskName") ?: TaskTranslations.t(this, "untitled_task", lang)
+        val rawTaskName = intent.getStringExtra("taskName") ?: TaskTranslations.t(this, "untitled_task", lang)
+        val taskName = rawTaskName.replace("\u0000", "").take(500)
         val channelId = intent.getStringExtra("channelId") ?: "task_alarm_channel"
         val requestCode = intent.getIntExtra("requestCode", 0)
-        val taskId = intent.getStringExtra("taskId") ?: ""
+        val rawTaskId = intent.getStringExtra("taskId") ?: ""
+        val taskId = rawTaskId.replace(Regex("[^A-Za-z0-9_\\-]"), "").take(128)
         val keepAllDay = intent.getBooleanExtra("keepNotificationAllDay", false)
         val isCar = intent.getBooleanExtra("isCar", false)
         val soundName = intent.getStringExtra("soundName")

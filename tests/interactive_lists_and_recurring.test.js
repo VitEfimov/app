@@ -774,16 +774,52 @@ describe('Localization Parity Across All 10 Supported Languages', () => {
     }
 
     const enCount = Object.keys(loaded['en']).length;
-    assert.strictEqual(enCount, 1011, `English locale must contain 1011 keys, got ${enCount}`);
+    assert.strictEqual(enCount, 1120, `English locale must contain 1120 keys, got ${enCount}`);
 
     for (const lang of languages) {
       const count = Object.keys(loaded[lang]).length;
       assert.strictEqual(
         count,
-        1011,
-        `Language ${lang} has ${count} keys, expected 1011 (matching EN)`
+        1120,
+        `Language ${lang} has ${count} keys, expected 1120 (matching EN)`
       );
     }
+
+    // Verify every static t('...') and tw('...') key in src/ exists in all 10 locales
+    function walkSrc(dir) {
+      let res = [];
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) res = res.concat(walkSrc(full));
+        else if (full.endsWith('.js') || full.endsWith('.jsx')) res.push(full);
+      }
+      return res;
+    }
+    const srcFiles = walkSrc(path.resolve('src'));
+    const tKeyRegex = /\b(?:t|tw)\(\s*(['"])((?:\\.|(?!\1).)+)\1/g;
+    for (const f of srcFiles) {
+      const src = fs.readFileSync(f, 'utf8');
+      let m;
+      while ((m = tKeyRegex.exec(src)) !== null) {
+        const key = m[2].replace(/\\'/g, "'").replace(/\\"/g, '"');
+        if (!key || key.includes('${')) continue;
+        for (const lang of languages) {
+          assert.ok(
+            key in loaded[lang],
+            `Missing translation key "${key}" in ${lang}.json (used in ${path.relative(process.cwd(), f)})`
+          );
+        }
+      }
+    }
+
+    // Verify ConfirmModal uses useTranslation() and BoardScreen section confirmation dialogs are localized
+    const confirmModalSrc = fs.readFileSync(path.resolve('src/components/ConfirmModal.js'), 'utf8');
+    assert.match(confirmModalSrc, /useTranslation/, 'ConfirmModal must use useTranslation to localize Confirm/Cancel buttons');
+    const boardScreenSrc = fs.readFileSync(path.resolve('src/screens/BoardScreen.js'), 'utf8');
+    assert.match(boardScreenSrc, /title:\s*t\('Delete All'\)/, 'BoardScreen handleDeleteSection must localize Delete All title');
+    assert.match(boardScreenSrc, /t\('Are you sure you want to delete all tasks in'\)/, 'BoardScreen handleDeleteSection must localize message');
+    assert.match(boardScreenSrc, /title:\s*t\('Complete All'\)/, 'BoardScreen handleCompleteSection must localize Complete All title');
+    assert.match(boardScreenSrc, /t\('Are you sure you want to complete all tasks in'\)/, 'BoardScreen handleCompleteSection must localize message');
   });
 
   test('all 42 interactive list keys are present, non-empty, and translated in every non-English locale', () => {

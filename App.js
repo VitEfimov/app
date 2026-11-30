@@ -32,6 +32,11 @@ import dayjs from 'dayjs';
 import { navigationRef } from './src/navigation/AppNavigator';
 import PinLockScreen from './src/screens/PinLockScreen';
 import { SecurityLockHelper } from './src/utils/securityLockHelper';
+import {
+  validateCorsRequestConfig,
+  enforceAntiFramingGuard,
+  sanitizeIncomingShareIntent,
+} from './src/utils/securitySanitizer';
 import { CryptoStorage } from './src/utils/cryptoStorage';
 import { setScreenSecurityAsync, setSavedAppLanguage } from './modules/expo-task-alarm';
 import { CrashLogger } from './src/utils/crashLogger';
@@ -131,9 +136,17 @@ if (global.ErrorUtils && !global.__customErrorUtilsGuardSet) {
   });
 }
 
-// Configure Axios for remote Vercel backend
+// Configure Axios for remote Vercel backend with CORS, SameSite & Redirect Guard
 axios.defaults.baseURL = process.env.EXPO_PUBLIC_API_URL || 'https://task-manager-v2-indol.vercel.app';
 axios.defaults.withCredentials = true;
+axios.interceptors.request.use((config) => {
+  const { config: safeConfig } = validateCorsRequestConfig(config);
+  return safeConfig;
+});
+
+if (Platform.OS === 'web' && typeof window !== 'undefined') {
+  enforceAntiFramingGuard(window);
+}
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -637,25 +650,24 @@ function InitApp() {
 
   useEffect(() => {
     if (hasShareIntent && shareIntent && ready) {
-      let taskname = '';
+      const sanitizedShare = sanitizeIncomingShareIntent(shareIntent);
+      if (!sanitizedShare.isValid) {
+        resetShareIntent();
+        return;
+      }
+
       let notes = [];
-      let subtasks = [];
-      let completionDate = dayjs().format('YYYY-MM-DD'); 
-      let priority = 'none';
       let imgUri = '';
       let attachments = [];
-      let taskTime = null;
 
-      if (shareIntent.type === 'media' || shareIntent.type === 'file' || Array.isArray(shareIntent.value) || shareIntent.files) {
-        // Shared file(s) or image(s)
-        const files = Array.isArray(shareIntent.value) 
-          ? shareIntent.value 
-          : (shareIntent.files || (typeof shareIntent.value === 'object' && shareIntent.value ? [shareIntent.value] : []));
-        
+      if (sanitizedShare.safeFiles.length > 0) {
+        // Validated shared file(s) or image(s) from browser or external app
+        const files = sanitizedShare.safeFiles;
+
         for (let i = 0; i < files.length; i++) {
           const file = files[i];
           if (!file) continue;
-          const uri = file.contentUri || file.path || file.uri || '';
+          const uri = file.uri || file.contentUri || file.path || '';
           const isImg = file.mimeType?.startsWith('image/') || file.type?.startsWith('image/') || /\.(jpg|jpeg|png|gif|webp)$/i.test(file.path || file.fileName || uri);
           
           if (isImg) {
@@ -669,12 +681,12 @@ function InitApp() {
               mimeType: file.mimeType || file.type || 'image/jpeg'
             });
           } else if (uri) {
-            notes.push(`File: ${file.path || file.contentUri || uri}`);
+            notes.push(`File: ${file.fileName || uri}`);
           }
         }
       }
 
-      const text = shareIntent.value || shareIntent.text || shareIntent.description || '';
+      const text = sanitizedShare.cleanText;
       if (typeof text === 'string' && text.trim().length > 0) {
         const { parseSharedTasks } = require('./src/utils/taskShareParser');
         const parsedTasks = parseSharedTasks(text, {

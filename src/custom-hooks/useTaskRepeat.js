@@ -1,4 +1,5 @@
 import { useDispatch } from 'react-redux';
+import { useTranslation } from 'react-i18next';
 import { addMultipleTasks } from '../features/taskSlice';
 import dayjs from 'dayjs';
 import isoWeek from 'dayjs/plugin/isoWeek';
@@ -10,6 +11,7 @@ dayjs.extend(isoWeek);
 export const useTaskRepeat = () => {
     const dispatch = useDispatch();
     const { showToast } = useToast();
+    const { t } = useTranslation();
 
     const getNextDate = (current, config) => {
         let next = current.clone();
@@ -110,7 +112,7 @@ export const useTaskRepeat = () => {
         const { preset, startDate, endDate } = repeatConfig;
         if (!preset || preset === 'None') return false;
         if (!startDate || !endDate) {
-            showToast('Please select both a start date and an end date for the repetition.');
+            showToast(t('Please select both a start date and an end date for the repetition.') || 'Please select both a start date and an end date for the repetition.');
             return false;
         }
 
@@ -123,7 +125,7 @@ export const useTaskRepeat = () => {
         let currentIterDate = dayjs(startDate);
 
         if (currentIterDate.isAfter(end)) {
-            showToast('End date must be after the start date.');
+            showToast(t('End date must be after the start date.') || 'End date must be after the start date.');
             return false;
         }
 
@@ -176,7 +178,10 @@ export const useTaskRepeat = () => {
             
             safeguardCount++;
             if (safeguardCount > MAX_TASKS) {
-                showToast(`Only the first ${MAX_TASKS} recurring tasks were generated to preserve performance.`);
+                showToast(
+                    t('Only the first {{count}} recurring tasks were generated to preserve performance.', { count: MAX_TASKS }) ||
+                    `Only the first ${MAX_TASKS} recurring tasks were generated to preserve performance.`
+                );
                 break;
             }
 
@@ -236,10 +241,13 @@ export const useTaskRepeat = () => {
 
         if (tasksToGenerate.length > 0) {
             dispatch(addMultipleTasks({ tasks: tasksToGenerate }));
-            showToast(`Successfully generated ${tasksToGenerate.length} recurring tasks!`);
+            showToast(
+                t('Successfully generated {{count}} recurring tasks!', { count: tasksToGenerate.length }) ||
+                `Successfully generated ${tasksToGenerate.length} recurring tasks!`
+            );
             return { success: true, seriesId };
         } else {
-            showToast('No tasks were generated. The end date might be too close to the start date.');
+            showToast(t('No tasks were generated. The end date might be too close to the start date.') || 'No tasks were generated. The end date might be too close to the start date.');
             return { success: false, seriesId };
         }
     };

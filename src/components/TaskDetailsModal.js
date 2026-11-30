@@ -379,7 +379,19 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
   ).current;
 
   const [taskName, setTaskName] = useState('');
-  const [nameInputHeight, setNameInputHeight] = useState(48);
+  const estimateTaskNameHeight = useCallback((text, compactMode = isVeryCompact) => {
+    const str = String(text || '');
+    const lh = compactMode ? 22 : 25;
+    if (!str) return lh + 4;
+    const approxCharsPerLine = isWideScreen ? 52 : 30;
+    const explicitLines = str.split('\n');
+    let totalLines = 0;
+    for (const line of explicitLines) {
+      totalLines += Math.max(1, Math.ceil((line.length || 1) / approxCharsPerLine));
+    }
+    return Math.max(lh + 4, totalLines * lh + 6);
+  }, [isVeryCompact, isWideScreen]);
+  const [nameInputHeight, setNameInputHeight] = useState(30);
   const [scrollViewHeight, setScrollViewHeight] = useState(0);
   const [scrollContentHeight, setScrollContentHeight] = useState(0);
   const [notes, setNotes] = useState('');
@@ -681,7 +693,7 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
         : [];
 
       setTaskName(initialTaskName);
-      setNameInputHeight(48);
+      setNameInputHeight(estimateTaskNameHeight(initialTaskName, isVeryCompact));
       setScrollOffset(0);
       scrollOffsetRef.current = 0;
       sheetTranslateY.stopAnimation();
@@ -2130,7 +2142,6 @@ useEffect(() => {
                 accessibilityRole="text"
                 accessibilityLabel={t('Task name') || 'Task name'}
                 accessibilityHint={t('Edit task name') || 'Edit task name'}
-                rows={1}
                 style={[
                   styles.input,
                   {
@@ -2138,26 +2149,30 @@ useEffect(() => {
                     borderColor: 'transparent',
                     borderWidth: 0,
                     backgroundColor: 'transparent',
-                    minHeight: 26,
+                    width: '100%',
+                    minHeight: Math.max(isVeryCompact ? 26 : 30, nameInputHeight),
                     fontSize: isVeryCompact ? 18 : 20,
                     lineHeight: isVeryCompact ? 22 : 25,
                     fontWeight: '700',
                     padding: 0,
                     paddingHorizontal: 0,
-                    paddingVertical: 0,
+                    paddingVertical: 2,
                     textAlignVertical: 'top',
-                    overflow: 'hidden',
                     outlineStyle: 'none',
                     outlineWidth: 0,
                   },
-                  Platform.OS === 'web' && { fieldSizing: 'content' },
+                  Platform.OS === 'web' && { fieldSizing: 'content', height: Math.max(isVeryCompact ? 26 : 30, nameInputHeight) },
                 ]}
                 value={taskName}
-                onChangeText={setTaskName}
+                onChangeText={(val) => {
+                  setTaskName(val);
+                  const est = estimateTaskNameHeight(val, isVeryCompact);
+                  setNameInputHeight((prev) => Math.max(prev, est));
+                }}
                 onContentSizeChange={(e) => {
                   const h = e.nativeEvent?.contentSize?.height;
                   if (h && h > 0) {
-                    setNameInputHeight(Math.ceil(h));
+                    setNameInputHeight(Math.max(Math.ceil(h) + 4, estimateTaskNameHeight(taskName, isVeryCompact)));
                   }
                 }}
                 onBlur={handleNameBlur}

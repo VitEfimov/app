@@ -93,6 +93,7 @@ class WidgetQuickAddActivity : Activity() {
 
         val rootCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            filterTouchesWhenObscured = true
             setPadding(dp(18), dp(16), dp(18), dp(16))
             background = roundedBg(
                 fillColor = palette.surfaceBg,

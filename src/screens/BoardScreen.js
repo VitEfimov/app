@@ -695,9 +695,10 @@ export default function BoardScreen({ route, navigation }) {
   const handleCompleteSelected = () => {
     setConfirmConfig({
       isVisible: true,
-      title: 'Complete Tasks',
-      message: `Are you sure you want to complete ${selectionMode.selectedTaskIds.length} tasks?`,
-      confirmText: 'Complete',
+      title: t('Complete Tasks'),
+      message: `${t('Are you sure you want to complete')} ${selectionMode.selectedTaskIds.length} ${t('tasks')}?`,
+      confirmText: t('Complete'),
+      cancelText: t('Cancel'),
       isDestructive: false,
       onConfirm: () => {
         if (Platform.OS !== 'web' && UIManager.setLayoutAnimationEnabledExperimental) {
@@ -719,6 +720,7 @@ export default function BoardScreen({ route, navigation }) {
       title: t('Delete Tasks') || 'Delete Tasks',
       message: `${t('Are you sure you want to delete')} ${count} ${t('tasks')}?`,
       confirmText: t('Delete') || 'Delete',
+      cancelText: t('Cancel'),
       isDestructive: true,
       onConfirm: () => {
         if (Platform.OS !== 'web' && UIManager.setLayoutAnimationEnabledExperimental) {
@@ -1181,9 +1183,10 @@ export default function BoardScreen({ route, navigation }) {
     const tasksToComplete = getSectionTasks(section);
     setConfirmConfig({
       isVisible: true,
-      title: 'Complete All',
-      message: `Are you sure you want to complete all tasks in "${section.title}"?`,
-      confirmText: 'Complete',
+      title: t('Complete All'),
+      message: `${t('Are you sure you want to complete all tasks in')} "${section.title}"?`,
+      confirmText: t('Complete'),
+      cancelText: t('Cancel'),
       isDestructive: false,
       onConfirm: () => {
         if (Platform.OS !== 'web' && UIManager.setLayoutAnimationEnabledExperimental) {
@@ -1214,6 +1217,7 @@ export default function BoardScreen({ route, navigation }) {
       title: t('Move Forward'),
       message: `${t('Are you sure you want to move all tasks in')} "${section.title}" ${t('forward')}?`,
       confirmText: t('Move'),
+      cancelText: t('Cancel'),
       isDestructive: false,
       onConfirm: () => {
         if (Platform.OS !== 'web' && UIManager.setLayoutAnimationEnabledExperimental) {
@@ -1259,6 +1263,7 @@ export default function BoardScreen({ route, navigation }) {
       title: t('Move Backward'),
       message: `${t('Are you sure you want to move all tasks in')} "${section.title}" ${t('backward')}?`,
       confirmText: t('Move'),
+      cancelText: t('Cancel'),
       isDestructive: false,
       onConfirm: () => {
         if (Platform.OS !== 'web' && UIManager.setLayoutAnimationEnabledExperimental) {
@@ -1302,9 +1307,10 @@ export default function BoardScreen({ route, navigation }) {
 
     setConfirmConfig({
       isVisible: true,
-      title: 'Delete All',
-      message: `Are you sure you want to delete all tasks in "${section.title}"?`,
-      confirmText: 'Delete',
+      title: t('Delete All'),
+      message: `${t('Are you sure you want to delete all tasks in')} "${section.title}"?`,
+      confirmText: t('Delete'),
+      cancelText: t('Cancel'),
       isDestructive: true,
       onConfirm: () => {
         dispatch(deleteMultipleTasks({ taskIds: tasksToDelete.map(t => t.id) }));
@@ -2842,6 +2848,7 @@ export default function BoardScreen({ route, navigation }) {
                     title: t('Delete Board'),
                     message: t('Are you sure? All tasks will be deleted.'),
                     confirmText: t('Delete'),
+                    cancelText: t('Cancel'),
                     isDestructive: true,
                     onConfirm: () => {
                       const targetBoardId = board?.id || board?._id;
