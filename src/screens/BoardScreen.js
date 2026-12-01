@@ -1732,7 +1732,7 @@ export default function BoardScreen({ route, navigation }) {
             </View>
 
             {/* Payment Board Settings Button */}
-            <TouchableOpacity accessibilityRole="button"
+            <TouchableOpacity
               activeOpacity={0.75}
               onPress={() => setPaymentSettingsBoard(activeBoard)}
               style={{
@@ -1895,7 +1895,7 @@ export default function BoardScreen({ route, navigation }) {
                   {t('Best Streak') || 'Best Streak'}: {bestStreak} {t('days') || 'd'}
                 </Text>
               </View>
-              <TouchableOpacity accessibilityRole="button"
+              <TouchableOpacity
                 onPress={() => {
                   const nextMode = habitStreakMode === 'strict' ? 'grace' : 'strict';
                   dispatch(setHabitStreakMode(nextMode));
@@ -2412,7 +2412,7 @@ export default function BoardScreen({ route, navigation }) {
                 marginBottom: isCompact ? 8 : 12,
               }}
             >
-              <TouchableOpacity accessibilityRole="button"
+              <TouchableOpacity
                 testID="board_settings_back_btn"
                 onPress={() => setBoardOptionsConfig({ isVisible: false, board: null })}
                 activeOpacity={0.7}

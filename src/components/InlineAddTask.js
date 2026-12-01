@@ -437,7 +437,7 @@ const InlineAddTask = React.memo(function InlineAddTask({ sectionId, isActive, o
               {inlineShowPriceChip && (
                 showPriceInput ? (
                   <View style={[styles.chipBtn, { backgroundColor: '#10B9811A', borderColor: '#10B98160', paddingVertical: 2, paddingHorizontal: 6, gap: 4 }]}>
-                    <TouchableOpacity accessibilityRole="button"
+                    <TouchableOpacity
                       onPress={() => setShowCurrencyModal(true)}
                       hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
                       style={{
@@ -472,7 +472,7 @@ const InlineAddTask = React.memo(function InlineAddTask({ sectionId, isActive, o
                   </View>
                 ) : (
                   <View style={[styles.chipBtn, { backgroundColor: chipBg, borderColor: cardBorder, paddingVertical: 4, paddingHorizontal: 6, gap: 4 }]}>
-                    <TouchableOpacity accessibilityRole="button"
+                    <TouchableOpacity
                       onPress={(e) => {
                         e.stopPropagation();
                         setShowCurrencyModal(true);

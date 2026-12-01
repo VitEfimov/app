@@ -1150,7 +1150,7 @@ const TaskRowInner = React.memo(function TaskRowInner({ task, sectionId, hideDat
 
       {/* Region 4: Metadata (Date) - Aligned with section header kebab menu */}
       {(!hideDate && isDueDateValid) ? (
-        <TouchableOpacity accessibilityRole="button"
+        <TouchableOpacity
           style={styles.metadata}
           onPress={(e) => {
             e?.stopPropagation?.();

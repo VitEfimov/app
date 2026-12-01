@@ -2420,7 +2420,7 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
                 <View style={{ backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.03)', borderRadius: 14, paddingHorizontal: 12, paddingVertical: 10, marginBottom: isVeryCompact ? 8 : (isCompact ? 10 : 12), gap: 6 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                      <TouchableOpacity accessibilityRole="button"
+                      <TouchableOpacity
                         onPress={() => setShowCurrencyModal(true)}
                         accessible={true}
                         accessibilityRole="button"
@@ -3127,7 +3127,7 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
                             }}
                           >
                             {/* Play / Pause Button */}
-                            <TouchableOpacity accessibilityRole="button"
+                            <TouchableOpacity
                               onPress={() => handleTogglePlayAudio(att)}
                               activeOpacity={0.8}
                               accessible={true}
@@ -3225,7 +3225,7 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
                             </View>
 
                             {/* Delete Voice Attachment Button */}
-                            <TouchableOpacity accessibilityRole="button"
+                            <TouchableOpacity
                               onPress={() => removeAttachment(att.id)}
                               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                               accessible={true}
@@ -3583,7 +3583,7 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
 
         {Boolean(isAttachmentOptionsVisible) && (
           <View style={[StyleSheet.absoluteFillObject, styles.calendarOverlay, { zIndex: 99999, elevation: 99999 }]}>
-            <TouchableOpacity accessibilityRole="button"
+            <TouchableOpacity
               activeOpacity={1}
               style={StyleSheet.absoluteFill}
               onPress={() => setAttachmentOptionsVisible(false)}
@@ -3926,7 +3926,7 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
           <View style={[StyleSheet.absoluteFillObject, styles.fullscreenImageOverlay, { zIndex: 999999, elevation: 999999 }]}>
             <View style={styles.fullscreenImageContainer}>
               <View style={styles.fullscreenImageTopBar}>
-                <TouchableOpacity accessibilityRole="button"
+                <TouchableOpacity
                   style={styles.fullscreenActionButton}
                   onPress={() => openDocument(selectedFullscreenImage, 'image/jpeg')}
                   activeOpacity={0.8}
@@ -3945,7 +3945,7 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
                   </Text>
                 </TouchableOpacity>
 
-                <TouchableOpacity accessibilityRole="button"
+                <TouchableOpacity
                   style={styles.fullscreenImageClose}
                   onPress={() => setSelectedFullscreenImage(null)}
                   activeOpacity={0.8}

@@ -696,7 +696,7 @@ export default function CalendarScreen({ navigation, route }) {
             {renderThemeIcon()}
           </TouchableOpacity>
 
-          <TouchableOpacity accessibilityRole="button"
+          <TouchableOpacity
             activeOpacity={0.75}
             onPress={() => setIsSearchActive(!isSearchActive)}
             style={[styles.headerIconCircle, { backgroundColor: colors.bgCard, borderColor: colors.borderColor }]}
@@ -846,7 +846,7 @@ export default function CalendarScreen({ navigation, route }) {
               {t('Focused on') || 'Focused on'}: <Text style={{ fontWeight: '700' }}>{activeBoard.name === 'Main' ? (t('Main') || 'Main') : activeBoard.name}</Text>
             </Text>
           </View>
-          <TouchableOpacity accessibilityRole="button"
+          <TouchableOpacity
             style={[styles.cancelFocusBtn, { backgroundColor: colors.bgCard, borderColor: colors.borderColor }]}
             onPress={() => setFilterBoardId(null)}
             activeOpacity={0.7}
@@ -878,7 +878,7 @@ export default function CalendarScreen({ navigation, route }) {
             {activeBoard ? (activeBoard.name === 'Main' ? (t('Main') || 'Main') : activeBoard.name) : (t('All Categories') || 'All categories')}
           </Text>
           {activeBoard && (
-            <TouchableOpacity accessibilityRole="button"
+            <TouchableOpacity
               onPress={(e) => {
                 e?.stopPropagation && e.stopPropagation();
                 setFilterBoardId(null);

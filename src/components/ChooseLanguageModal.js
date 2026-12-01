@@ -118,7 +118,7 @@ export default function ChooseLanguageModal({ isVisible, onClose }) {
             const isSelected = selectedLang === lang.code;
 
             return (
-              <TouchableOpacity accessibilityRole="button"
+              <TouchableOpacity
                 key={lang.code}
                 activeOpacity={0.75}
                 onPress={() => setSelectedLang(lang.code)}
