@@ -709,17 +709,29 @@ describe('3. Section 508 & WCAG 2.1 AA Visual, Motor & Timing Compliance', () =>
       'src/components/TaskDetailsModal.js',
     ];
 
+    const parser = require('@babel/parser');
+    const traverse = require('@babel/traverse').default;
     const unlabeledReport = [];
     for (const rel of filesToAudit) {
       const content = fs.readFileSync(path.resolve(rel), 'utf8');
-      const touchableBlocks = content.match(/<(?:TouchableOpacity|Pressable)\b[\s\S]*?>/g) || [];
+      const ast = parser.parse(content, { sourceType: 'module', plugins: ['jsx'] });
+      let totalCount = 0;
       let missingCount = 0;
-      for (const tag of touchableBlocks) {
-        const hasA11y = /accessibilityLabel|accessibilityRole|accessible=/.test(tag);
-        if (!hasA11y) missingCount++;
-      }
+      traverse(ast, {
+        JSXOpeningElement(p) {
+          const elName = p.node.name?.name;
+          if (elName !== 'TouchableOpacity' && elName !== 'Pressable') return;
+          totalCount++;
+          const hasA11y = p.node.attributes.some(
+            (attr) =>
+              attr.type === 'JSXAttribute' &&
+              ['accessibilityLabel', 'accessibilityRole', 'accessible'].includes(attr.name?.name)
+          );
+          if (!hasA11y) missingCount++;
+        },
+      });
       if (missingCount > 0) {
-        unlabeledReport.push(`${rel} (${missingCount}/${touchableBlocks.length} touchables missing accessibilityRole/accessibilityLabel)`);
+        unlabeledReport.push(`${rel} (${missingCount}/${totalCount} touchables missing accessibilityRole/accessibilityLabel)`);
       }
     }
 
@@ -1204,7 +1216,7 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
 
     assert.ok(!/\brows=\{1\}/.test(block), 'task_details_name_input must NOT lock rows={1}');
     assert.ok(!/overflow:\s*['"]hidden['"]/.test(block), 'task_details_name_input must NOT clip multi-line titles with overflow: hidden');
-    assert.match(block, /minHeight:\s*Math\.max\(/, 'task_details_name_input must bind dynamic minHeight to nameInputHeight');
+    assert.match(block, /(?:minHeight|height):\s*Math\.max\(/, 'task_details_name_input must bind dynamic height/minHeight to nameInputHeight');
     assert.match(modalSrc, /estimateTaskNameHeight/, 'TaskDetailsModal must pre-calculate multi-line height when opening a task with a long name');
 
     // Verify long task names (> 100 chars) are preserved without truncation in taskShareParser
@@ -1248,8 +1260,8 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
     assert.ok(!/Add custom background image/.test(modalSrc), 'Background image upload button must be removed from ThemeSettingsModal');
     assert.ok(!/handlePickImage/.test(modalSrc), 'handlePickImage must be removed from ThemeSettingsModal');
 
-    // 2. 12 relevant colors including Monochrome
-    const expectedColors = ['Violet', 'Indigo', 'Blue', 'Teal', 'Green', 'Amber', 'Orange', 'Crimson', 'Rose', 'Purple', 'Slate', 'Monochrome'];
+    // 2. 12 relevant colors including Monochrome (Golden & Brown instead of Amber & Rose)
+    const expectedColors = ['Violet', 'Indigo', 'Blue', 'Teal', 'Green', 'Golden', 'Orange', 'Crimson', 'Brown', 'Purple', 'Slate', 'Monochrome'];
     for (const cName of expectedColors) {
       assert.ok(modalSrc.includes(`name: '${cName}'`), `THEME_ACCENT_COLORS must include ${cName}`);
     }
@@ -1289,5 +1301,59 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
       'AutoManageSettings must not subscribe to full taskReducer.tasks via useSelector while closed'
     );
     assert.match(dropdownSrc, /\{isOpen && \(\s*<RNModal/, 'CustomDropdown must lazily mount RNModal only when isOpen is true');
+  });
+
+  test('USAB-12: Zero duplicate JSX attributes, SVG Line imported in TaskDetailsModal, and Auto-Manage recurring notifications use View & Cancel actions', () => {
+    const parser = require('@babel/parser');
+    const traverse = require('@babel/traverse').default;
+
+    function walkJs(dir) {
+      let res = [];
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) res = res.concat(walkJs(full));
+        else if (full.endsWith('.js') || full.endsWith('.jsx')) res.push(full);
+      }
+      return res;
+    }
+
+    const duplicates = [];
+    for (const f of [...walkJs(path.resolve('src')), path.resolve('App.js')]) {
+      const code = fs.readFileSync(f, 'utf8');
+      const ast = parser.parse(code, { sourceType: 'module', plugins: ['jsx'] });
+      traverse(ast, {
+        JSXOpeningElement(p) {
+          const seen = new Set();
+          for (const attr of p.node.attributes) {
+            if (attr.type !== 'JSXAttribute') continue;
+            const name = attr.name.name;
+            if (seen.has(name)) {
+              duplicates.push(`${path.relative(process.cwd(), f)}:${attr.loc.start.line} (${name})`);
+            }
+            seen.add(name);
+          }
+        },
+      });
+    }
+    assert.deepStrictEqual(duplicates, [], `Duplicate JSX attributes found:\n  ${duplicates.join('\n  ')}`);
+
+    // TaskDetailsModal imports Line from react-native-svg
+    const modalSrc = fs.readFileSync(path.resolve('src/components/TaskDetailsModal.js'), 'utf8');
+    assert.match(modalSrc, /import\s+Svg,\s*\{[^}]*\bLine\b[^}]*\}\s*from\s*['"]react-native-svg['"]/);
+
+    // Auto-manage recurring reminders use 'task_automation' category with View & Cancel actions
+    const notifSrc = fs.readFileSync(path.resolve('src/utils/notifications.js'), 'utf8');
+    assert.match(notifSrc, /setNotificationCategoryAsync\(\s*['"]task_automation['"]/);
+    assert.match(notifSrc, /identifier:\s*['"]view_board['"]/);
+    assert.match(notifSrc, /identifier:\s*['"]cancel_automation['"]/);
+    const automationCategoryMatches = notifSrc.match(/categoryIdentifier:\s*['"]task_automation['"]/g) || [];
+    assert.strictEqual(
+      automationCategoryMatches.length,
+      3,
+      'Morning, Summary, and Evening auto-manage notifications must all use categoryIdentifier: "task_automation"'
+    );
+
+    const appSrc = fs.readFileSync(path.resolve('App.js'), 'utf8');
+    assert.match(appSrc, /actionIdentifier\s*===\s*['"]cancel_automation['"]/);
   });
 });

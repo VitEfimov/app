@@ -852,6 +852,14 @@ function InitApp() {
       const isLocked = !!(store.getState().themeReducer.appPin && !isUnlocked);
 
       if (isAutomation || automationType) {
+        if (actionIdentifier === 'cancel_automation' || actionIdentifier === 'dismiss') {
+          if (responseId) {
+            try {
+              await Notifications.dismissNotificationAsync(responseId);
+            } catch (e) {}
+          }
+          return;
+        }
         if (isLocked) {
           setPendingNotificationPayload({ type: 'automation', automationType, actionIdentifier });
         } else {

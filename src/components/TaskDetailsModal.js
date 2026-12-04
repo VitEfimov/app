@@ -333,11 +333,6 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
         }).start();
         if (handleCloseRef.current) handleCloseRef.current();
       } else {
-        Animated.timing(sheetTranslateY, {
-          toValue: 680,
-          duration: 190,
-          useNativeDriver: true,
-        }).start();
         if (handleCloseRef.current) handleCloseRef.current();
       }
     } else {
@@ -973,8 +968,9 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
     if (priority !== (task.priority || 'none').toLowerCase()) updates.priority = priority;
     if (selectedBoardId !== (task.boardId || 'main')) updates.boardId = selectedBoardId;
 
-    const effectiveStartDate = selectedDate || repeatStartDate || dayjs().format('YYYY-MM-DD');
-    const effectiveEndDate = repeatEndDate || dayjs(effectiveStartDate).add(1, 'year').format('YYYY-MM-DD');
+    const hasRepeat = Boolean(repeatConfig?.preset && repeatConfig.preset !== 'None');
+    const effectiveStartDate = hasRepeat ? (selectedDate || repeatStartDate || dayjs().format('YYYY-MM-DD')) : '';
+    const effectiveEndDate = hasRepeat ? (repeatEndDate || dayjs(effectiveStartDate).add(1, 'year').format('YYYY-MM-DD')) : '';
 
     const initialConfig = task.repeatConfig || { preset: task.repeatFrequency || 'None' };
     const repeatConfigChanged = JSON.stringify(repeatConfig) !== JSON.stringify(initialConfig);
@@ -987,8 +983,10 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
       updates.repeatFrequency = repeatConfig.preset; // backwards compatibility
     }
 
-    if (repeatStartDateChanged || effectiveStartDate !== (task.repeatStartDate || '')) updates.repeatStartDate = effectiveStartDate;
-    if (repeatEndDateChanged || effectiveEndDate !== (task.repeatEndDate || '')) updates.repeatEndDate = effectiveEndDate;
+    if (hasRepeat) {
+      if (repeatStartDateChanged || effectiveStartDate !== (task.repeatStartDate || '')) updates.repeatStartDate = effectiveStartDate;
+      if (repeatEndDateChanged || effectiveEndDate !== (task.repeatEndDate || '')) updates.repeatEndDate = effectiveEndDate;
+    }
 
     const timeChanged = (selectedTime || null) !== (baseTime || null);
     const reminderChanged = reminder !== baseReminder;
@@ -2026,6 +2024,9 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
       onBackButtonPress={handleHardwareBack}
       onModalWillShow={() => sheetTranslateY.setValue(0)}
       onModalHide={() => sheetTranslateY.setValue(0)}
+      useNativeDriver={true}
+      useNativeDriverForBackdrop={true}
+      animationOutTiming={220}
       scrollTo={(p) => scrollViewRef.current?.scrollTo(p)}
       scrollOffset={scrollOffset}
       scrollOffsetMax={Math.max(0, scrollContentHeight - scrollViewHeight)}
@@ -2189,7 +2190,7 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
           ]}
           keyboardShouldPersistTaps="handled"
         >
-          <View>
+          <View style={{ width: '100%' }}>
             {/* Screen Title: Edit task */}
             <View {...headerSwipePanResponder.panHandlers}>
               <Text
@@ -2318,7 +2319,7 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
                   },
 
                   Platform.OS !== 'web' && {
-                    height: Math.max(
+                    minHeight: Math.max(
                       isVeryCompact ? 26 : 30,
                       nameInputHeight
                     ),
@@ -4168,7 +4169,7 @@ const styles = StyleSheet.create({
     marginLeft: 8,
   },
   body: {
-    flexGrow: 1,
+    flex: 1,
   },
   bodyContent: {
     padding: 20,

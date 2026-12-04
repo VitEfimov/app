@@ -374,6 +374,10 @@ const ReanimatedSwipeRow = forwardRef(function ReanimatedSwipeRow(
   const collapseOpacityAnim = useRef(new Animated.Value(1)).current;
   const isOpenRef = useRef(false);
   const isCompletingRef = useRef(false);
+  const isMountedRef = useRef(true);
+  const itemKeyRef = useRef(itemKey);
+  itemKeyRef.current = itemKey;
+  const collapseSafetyTimerRef = useRef(null);
   const [actionsMounted, setActionsMounted] = useState(false);
   const [isCollapsing, setIsCollapsing] = useState(false);
 
@@ -415,10 +419,15 @@ const ReanimatedSwipeRow = forwardRef(function ReanimatedSwipeRow(
     completeBadgePop.setValue(1);
     collapseHeightAnim.setValue(measuredHeightRef.current || 56);
     collapseOpacityAnim.setValue(1);
-    // Also flush native animated nodes to 0 on the UI thread in case a trailing RNGH event fired during recycle
+    // Also flush native animated nodes on the UI thread in case a trailing RNGH/exit event remained active during recycle
     Animated.parallel([
       Animated.timing(dragX, { toValue: 0, duration: 1, useNativeDriver: USE_NATIVE_DRIVER }),
       Animated.timing(rowTranslation, { toValue: 0, duration: 1, useNativeDriver: USE_NATIVE_DRIVER }),
+      Animated.timing(foregroundRevealOpacity, { toValue: 1, duration: 1, useNativeDriver: USE_NATIVE_DRIVER }),
+      Animated.timing(rowExitOpacity, { toValue: 1, duration: 1, useNativeDriver: USE_NATIVE_DRIVER }),
+      Animated.timing(rowExitScale, { toValue: 1, duration: 1, useNativeDriver: USE_NATIVE_DRIVER }),
+      Animated.timing(rowExitTranslateY, { toValue: 0, duration: 1, useNativeDriver: USE_NATIVE_DRIVER }),
+      Animated.timing(completeBadgePop, { toValue: 1, duration: 1, useNativeDriver: USE_NATIVE_DRIVER }),
     ]).start();
     isOpenRef.current = false;
     isCompletingRef.current = false;
@@ -427,7 +436,13 @@ const ReanimatedSwipeRow = forwardRef(function ReanimatedSwipeRow(
   }, [itemKey, dragX, rowTranslation, foregroundRevealOpacity, rowExitOpacity, rowExitScale, rowExitTranslateY, completeBadgePop, collapseHeightAnim, collapseOpacityAnim]);
 
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
+      if (collapseSafetyTimerRef.current) {
+        clearTimeout(collapseSafetyTimerRef.current);
+        collapseSafetyTimerRef.current = null;
+      }
       dragX.stopAnimation();
       rowTranslation.stopAnimation();
       foregroundRevealOpacity.stopAnimation();
@@ -573,6 +588,7 @@ const ReanimatedSwipeRow = forwardRef(function ReanimatedSwipeRow(
         );
       }
 
+      const collapsedItemKey = itemKeyRef.current;
       Animated.parallel(parallelAnims).start(() => {
         isCompletingRef.current = false;
         setActionsMounted(false);
@@ -581,6 +597,23 @@ const ReanimatedSwipeRow = forwardRef(function ReanimatedSwipeRow(
           onFinished();
         }
         listCollapseShiftController.scheduleFinishSettling(collapseSessionId);
+        if (collapseSafetyTimerRef.current) {
+          clearTimeout(collapseSafetyTimerRef.current);
+        }
+        // Safety net: if the row stayed mounted with the same itemKey (e.g. task remained in-place),
+        // restore visibility so it never leaves an invisible blank hole.
+        collapseSafetyTimerRef.current = setTimeout(() => {
+          collapseSafetyTimerRef.current = null;
+          if (!isMountedRef.current || itemKeyRef.current !== collapsedItemKey) return;
+          dragX.setValue(0);
+          rowTranslation.setValue(0);
+          foregroundRevealOpacity.setValue(1);
+          rowExitOpacity.setValue(1);
+          rowExitScale.setValue(1);
+          rowExitTranslateY.setValue(0);
+          collapseOpacityAnim.setValue(1);
+          setIsCollapsing(false);
+        }, 140);
       });
     },
     [

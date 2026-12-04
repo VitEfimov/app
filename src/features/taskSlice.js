@@ -1886,6 +1886,8 @@ export const processAutoManageTasks = (force = false) => async (dispatch, getSta
     if (!tasks || tasks.length === 0) return;
 
     const themeState = state.themeReducer;
+    const boards = state.userReducer?.boards || [];
+    const boardTypeById = new Map(boards.filter(Boolean).map(b => [String(b.id || b._id), b.type || 'standard']));
     const boardAutomations = themeState.boardAutomations || {};
     
     const globalSettings = {
@@ -2033,7 +2035,17 @@ export const processAutoManageTasks = (force = false) => async (dispatch, getSta
                     }
                 }
                 
-                if (effectiveAutoTransferMode && effectiveAutoTransferMode !== 'none' && !task.isShared && !task.doNotOverrideDate) {
+                const taskBoardType = boardTypeById.get(String(taskBoardId)) || 'standard';
+                const isBirthdayOrRecurringTask = Boolean(
+                    taskBoardType === 'birthdays' ||
+                    task.isRecurring ||
+                    task.recurringSeriesId ||
+                    task.repeat === 'yearly' ||
+                    (task.repeatFrequency && task.repeatFrequency !== 'None') ||
+                    (task.repeatConfig?.preset && task.repeatConfig.preset !== 'None')
+                );
+
+                if (effectiveAutoTransferMode && effectiveAutoTransferMode !== 'none' && !task.isShared && !task.doNotOverrideDate && !isBirthdayOrRecurringTask) {
                     // If we are auto-transferring an overdue task, immediately bump its priority 
                     // (since it won't be able to accumulate daysOverdue).
                     if (effectiveIncreasePriorityWhenOverdue && !priorityDidIncrease && updatedTask.priority !== 'high') {
@@ -2063,7 +2075,7 @@ export const processAutoManageTasks = (force = false) => async (dispatch, getSta
                         }
                     }
                     updatedTask.completionDate = targetDate.toISOString();
-                    updatedTask.dateString = typeof updatedTask.completionDate === 'string' ? updatedTask.completionDate.split('T')[0] : targetDate.format('YYYY-MM-DD');
+                    updatedTask.dateString = targetDate.format('YYYY-MM-DD');
                     if (effectiveRescheduleReminders !== false && !updatedTask.completed) {
                         try {
                             const reminderValue = updatedTask.reminder || (themeState.defaultReminderEnabled ? themeState.defaultReminderTime : 'None');

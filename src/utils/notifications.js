@@ -15,6 +15,7 @@ export const NOTIFICATION_TRANSLATIONS = {
     'Stop': 'Stop',
     'Dismiss': 'Dismiss',
     'View': 'View',
+    'Cancel': 'Cancel',
     'Task Reminder': 'Task Reminder',
     'Task Alarm': 'Task Alarm',
     'Task Snoozed': 'Task Snoozed',
@@ -67,6 +68,7 @@ export const NOTIFICATION_TRANSLATIONS = {
     'Stop': 'Стоп',
     'Dismiss': 'Закрыть',
     'View': 'Открыть',
+    'Cancel': 'Отмена',
     'Task Reminder': 'Напоминание о задаче',
     'Task Alarm': 'Будильник задачи',
     'Task Snoozed': 'Задача отложена',
@@ -119,6 +121,7 @@ export const NOTIFICATION_TRANSLATIONS = {
     'Stop': 'Detener',
     'Dismiss': 'Descartar',
     'View': 'Ver',
+    'Cancel': 'Cancelar',
     'Task Reminder': 'Recordatorio de tarea',
     'Task Alarm': 'Alarma de tarea',
     'Task Snoozed': 'Tarea pospuesta',
@@ -171,6 +174,7 @@ export const NOTIFICATION_TRANSLATIONS = {
     'Stop': '停止',
     'Dismiss': '关闭',
     'View': '查看',
+    'Cancel': '取消',
     'Task Reminder': '任务提醒',
     'Task Alarm': '任务闹钟',
     'Task Snoozed': '任务已延后',
@@ -223,6 +227,7 @@ export const NOTIFICATION_TRANSLATIONS = {
     'Stop': '停止',
     'Dismiss': '閉じる',
     'View': '表示',
+    'Cancel': 'キャンセル',
     'Task Reminder': 'タスクリマインダー',
     'Task Alarm': 'タスクアラーム',
     'Task Snoozed': 'タスクをスヌーズしました',
@@ -275,6 +280,7 @@ export const NOTIFICATION_TRANSLATIONS = {
     'Stop': 'Arrêter',
     'Dismiss': 'Fermer',
     'View': 'Voir',
+    'Cancel': 'Annuler',
     'Task Reminder': 'Rappel de tâche',
     'Task Alarm': 'Alarme de tâche',
     'Task Snoozed': 'Tâche reportée',
@@ -327,6 +333,7 @@ export const NOTIFICATION_TRANSLATIONS = {
     'Stop': 'Stopp',
     'Dismiss': 'Schließen',
     'View': 'Ansehen',
+    'Cancel': 'Abbrechen',
     'Task Reminder': 'Aufgaben-Erinnerung',
     'Task Alarm': 'Aufgaben-Alarm',
     'Task Snoozed': 'Aufgabe verschoben',
@@ -379,6 +386,7 @@ export const NOTIFICATION_TRANSLATIONS = {
     'Stop': 'Ferma',
     'Dismiss': 'Chiudi',
     'View': 'Visualizza',
+    'Cancel': 'Annulla',
     'Task Reminder': 'Promemoria attività',
     'Task Alarm': 'Sveglia attività',
     'Task Snoozed': 'Attività posticipata',
@@ -431,6 +439,7 @@ export const NOTIFICATION_TRANSLATIONS = {
     'Stop': 'रोकें',
     'Dismiss': 'खारिज करें',
     'View': 'देखें',
+    'Cancel': 'रद्द करें',
     'Task Reminder': 'कार्य रिमाइंडर',
     'Task Alarm': 'कार्य अलार्म',
     'Task Snoozed': 'कार्य स्नूज़ किया गया',
@@ -483,6 +492,7 @@ export const NOTIFICATION_TRANSLATIONS = {
     'Stop': '중지',
     'Dismiss': '닫기',
     'View': '보기',
+    'Cancel': '취소',
     'Task Reminder': '할 일 알림',
     'Task Alarm': '할 일 알람',
     'Task Snoozed': '할 일 다시 알림',
@@ -1132,6 +1142,8 @@ export async function configureNotificationCategoriesAsync(explicitLang = null) 
   }
   const completeTitle = tNotif('Complete', { lng: lang });
   const snoozeTitle = tNotif('Snooze', { lng: lang });
+  const viewTitle = tNotif('View', { lng: lang });
+  const cancelTitle = tNotif('Cancel', { lng: lang });
 
   await Notifications.setNotificationCategoryAsync(
     'task_reminder',
@@ -1179,6 +1191,26 @@ export async function configureNotificationCategoriesAsync(explicitLang = null) 
       {
         identifier: 'complete_task',
         buttonTitle: completeTitle,
+        options: {
+          opensAppToForeground: false,
+        },
+      },
+    ]
+  );
+
+  await Notifications.setNotificationCategoryAsync(
+    'task_automation',
+    [
+      {
+        identifier: 'view_board',
+        buttonTitle: viewTitle,
+        options: {
+          opensAppToForeground: true,
+        },
+      },
+      {
+        identifier: 'cancel_automation',
+        buttonTitle: cancelTitle,
         options: {
           opensAppToForeground: false,
         },
@@ -2395,7 +2427,7 @@ export async function updateRecurringAutomations(themeState, tasks = [], isPremi
               body: bodyText,
               sound: notificationSound || 'default',
               priority: Notifications.AndroidNotificationPriority.MAX,
-              categoryIdentifier: 'task_regular',
+              categoryIdentifier: 'task_automation',
               data: { isAutomation: true, automationType: 'morning', daySlot: i },
             },
             trigger: buildDateTrigger(triggerDate.toDate(), channelId),
@@ -2437,7 +2469,7 @@ export async function updateRecurringAutomations(themeState, tasks = [], isPremi
               body: bodyText,
               sound: notificationSound || 'default',
               priority: Notifications.AndroidNotificationPriority.MAX,
-              categoryIdentifier: 'task_regular',
+              categoryIdentifier: 'task_automation',
               data: { isAutomation: true, automationType: 'summary', daySlot: i },
             },
             trigger: buildDateTrigger(triggerDate.toDate(), channelId),
@@ -2479,7 +2511,7 @@ export async function updateRecurringAutomations(themeState, tasks = [], isPremi
               body: bodyText,
               sound: notificationSound || 'default',
               priority: Notifications.AndroidNotificationPriority.MAX,
-              categoryIdentifier: 'task_regular',
+              categoryIdentifier: 'task_automation',
               data: { isAutomation: true, automationType: 'evening', daySlot: i },
             },
             trigger: buildDateTrigger(triggerDate.toDate(), channelId),
