@@ -19,12 +19,13 @@ export function getTaskDateStr(task) {
     if (typeof dateVal === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateVal)) {
         return dateVal;
     }
+    const parsed = dayjs(dateVal);
+    if (parsed.isValid()) return parsed.format('YYYY-MM-DD');
     if (typeof dateVal === 'string' && dateVal.includes('T')) {
         const part = dateVal.split('T')[0];
         if (/^\d{4}-\d{2}-\d{2}$/.test(part)) return part;
     }
-    const parsed = dayjs(dateVal);
-    return parsed.isValid() ? parsed.format('YYYY-MM-DD') : '';
+    return '';
 }
 
 export function isTaskMissed(task, refNow, refNowDateStr) {

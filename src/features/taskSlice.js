@@ -2045,7 +2045,9 @@ export const processAutoManageTasks = (force = false) => async (dispatch, getSta
                     (task.repeatConfig?.preset && task.repeatConfig.preset !== 'None')
                 );
 
-                if (effectiveAutoTransferMode && effectiveAutoTransferMode !== 'none' && !task.isShared && !task.doNotOverrideDate && !isBirthdayOrRecurringTask) {
+                const isCalendarSyncedTask = Boolean(task.calendarEventId);
+
+                if (effectiveAutoTransferMode && effectiveAutoTransferMode !== 'none' && !task.isShared && !task.doNotOverrideDate && !isBirthdayOrRecurringTask && !isCalendarSyncedTask) {
                     // If we are auto-transferring an overdue task, immediately bump its priority 
                     // (since it won't be able to accumulate daysOverdue).
                     if (effectiveIncreasePriorityWhenOverdue && !priorityDidIncrease && updatedTask.priority !== 'high') {

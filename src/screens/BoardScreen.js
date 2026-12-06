@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef, useContext } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Alert, ScrollView, FlatList, KeyboardAvoidingView, Platform, Share, TextInput, LayoutAnimation, UIManager, useWindowDimensions, Keyboard, BackHandler, Switch, Animated, PanResponder } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Alert, ScrollView, FlatList, KeyboardAvoidingView, Platform, Share, TextInput, LayoutAnimation, UIManager, useWindowDimensions, Keyboard, BackHandler, Switch, Animated, PanResponder, AppState } from 'react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { computeAndroidKeyboardPadding } from '../utils/keyboardLayout';
 import { useSelector, useDispatch } from 'react-redux';
@@ -501,8 +501,22 @@ export default function BoardScreen({ route, navigation }) {
     }
   }, [route?.params?.triggerAddTaskTs]);
 
+  const [todayDateKey, setTodayDateKey] = useState(() => dayjs().format('YYYY-MM-DD'));
+
+  useEffect(() => {
+    const sub = AppState?.addEventListener?.('change', (nextState) => {
+      if (nextState === 'active') {
+        const currentKey = dayjs().format('YYYY-MM-DD');
+        setTodayDateKey(prev => (prev === currentKey ? prev : currentKey));
+      }
+    });
+    return () => sub?.remove?.();
+  }, []);
+
   useFocusEffect(
     useCallback(() => {
+      const currentKey = dayjs().format('YYYY-MM-DD');
+      setTodayDateKey(prev => (prev === currentKey ? prev : currentKey));
       dispatch(processAutoManageTasks());
     }, [dispatch])
   );
@@ -1000,7 +1014,7 @@ export default function BoardScreen({ route, navigation }) {
       upcomingBirthdayTasks: sortedTodo,
       needToBuyTasks: sortedTodo
     };
-  }, [boardTasks, sortConfig, hiddenRecurringTaskIds, isCompletedCollapsed]);
+  }, [boardTasks, sortConfig, hiddenRecurringTaskIds, isCompletedCollapsed, todayDateKey]);
 
   const sections = useMemo(() => {
     const isCompletedCollapsed = collapsedSections.includes('completed');
