@@ -1356,4 +1356,203 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
     const appSrc = fs.readFileSync(path.resolve('App.js'), 'utf8');
     assert.match(appSrc, /actionIdentifier\s*===\s*['"]cancel_automation['"]/);
   });
+
+  test('BG-01: Auto-Manage Engine transfers overdue TaskFlow tasks (including calendar-exported) across days while protecting external calendar imports & birthdays', async () => {
+    const { applyAutoManageRulesToTasks } = await import('../src/utils/autoManageEngine.js');
+
+    const boards = [
+      { id: 'main', name: 'Main', type: 'standard' },
+      { id: 'bday', name: 'Birthdays', type: 'birthdays' },
+    ];
+    const themeState = {
+      autoTransferMode: 'today',
+      autoRescheduleTime: '23:59',
+      rescheduleTransferredReminders: true,
+    };
+
+    const initialTasks = [
+      // Normal TaskFlow alarm + keep-all-day task exported to Google Calendar with lowercase repeatFrequency: 'none'
+      {
+        id: 'tf_1',
+        taskname: 'When choose play as alarm and keep all day',
+        boardId: 'main',
+        completionDate: '2026-12-06',
+        dateString: '2026-12-06',
+        completed: false,
+        isAlarm: true,
+        keepNotificationAllDay: true,
+        repeatFrequency: 'none',
+        repeatConfig: { preset: 'none' },
+        calendarEventId: 'gcal_exported_1',
+      },
+      // Externally imported Google Calendar meeting (must NOT be moved locally)
+      {
+        id: 'cal_ext_2',
+        taskname: 'External Interview',
+        boardId: 'main',
+        completionDate: '2026-12-03',
+        dateString: '2026-12-03',
+        completed: false,
+        calendarEventId: 'gcal_ext_2',
+        syncedFromCalendar: true,
+      },
+      // Yearly anniversary on Birthdays board (must NOT be moved to Today)
+      {
+        id: 'bday_3',
+        taskname: 'День Свадьбы 21.10.2017',
+        boardId: 'bday',
+        completionDate: '2026-10-21',
+        dateString: '2026-10-21',
+        completed: false,
+        repeatConfig: { preset: 'every_year' },
+      },
+    ];
+
+    // Day 1: Dec 7 at 09:00 -> Dec 6 TaskFlow alarm task moves to Dec 7
+    const day7 = applyAutoManageRulesToTasks({
+      tasks: initialTasks,
+      boards,
+      themeState,
+      now: new Date(2026, 11, 7, 9, 0, 0),
+    });
+    assert.strictEqual(day7.hasChanges, true);
+    assert.strictEqual(day7.transferredTasks.length, 1);
+    assert.strictEqual(day7.transferredTasks[0].task.id, 'tf_1');
+    assert.strictEqual(day7.tasks.find(t => t.id === 'tf_1').dateString, '2026-12-07');
+    assert.strictEqual(day7.tasks.find(t => t.id === 'cal_ext_2').dateString, '2026-12-03');
+    assert.strictEqual(day7.tasks.find(t => t.id === 'bday_3').dateString, '2026-10-21');
+
+    // Day 2: Dec 8 at 09:00 -> Dec 7 TaskFlow alarm task moves to Dec 8
+    const day8 = applyAutoManageRulesToTasks({
+      tasks: day7.tasks,
+      boards,
+      themeState,
+      now: new Date(2026, 11, 8, 9, 0, 0),
+    });
+    assert.strictEqual(day8.hasChanges, true);
+    assert.strictEqual(day8.transferredTasks.length, 1);
+    assert.strictEqual(day8.tasks.find(t => t.id === 'tf_1').dateString, '2026-12-08');
+    // Unchanged tasks retain exact object identity (minimal RAM churn)
+    assert.strictEqual(day8.tasks.find(t => t.id === 'cal_ext_2'), initialTasks[1]);
+    assert.strictEqual(day8.tasks.find(t => t.id === 'bday_3'), initialTasks[2]);
+  });
+
+  test('BG-02: Minimal-RAM Background Health Checker validates all critical subsystems, auto-heals, throttles, and is wired into backgroundTasks & App', async () => {
+    const {
+      runBackgroundHealthCheckAsync,
+      runForegroundHealthCheckIfDueAsync,
+      resetHealthCheckerState,
+      HEALTH_SNAPSHOT_STORAGE_KEY,
+    } = await import('../src/utils/backgroundHealthChecker.js');
+
+    resetHealthCheckerState();
+    const memStore = new Map();
+    const mockStorage = {
+      getItem: async (k) => (memStore.has(k) ? memStore.get(k) : null),
+      setItem: async (k, v) => { memStore.set(k, v); },
+    };
+    const logged = [];
+    const mockLogger = {
+      warn: (m, d) => logged.push({ level: 'warn', m, d }),
+      info: (m, d) => logged.push({ level: 'info', m, d }),
+      success: (m, d) => logged.push({ level: 'success', m, d }),
+    };
+
+    // Case 1: All healthy -> compact snapshot < 1.5KB, zero warnings
+    const healthySnap = await runBackgroundHealthCheckAsync({
+      tasks: [
+        { id: 't1', taskname: 'Today task', boardId: 'main', completionDate: '2026-12-08', dateString: '2026-12-08', completed: false, reminder: 'At time of event', notificationId: ['n1'] },
+      ],
+      boards: [{ id: 'main', name: 'Main', type: 'standard' }],
+      themeState: { autoTransferMode: 'today', calendarSyncEnabled: true, lastCalendarSyncAt: '2026-12-08T08:00:00.000Z' },
+      now: new Date(2026, 11, 8, 9, 0, 0),
+      source: 'background',
+      deps: {
+        storage: mockStorage,
+        logger: mockLogger,
+        platformOS: 'android',
+        getAllScheduledNotificationsAsync: async () => [{ identifier: 'n1' }],
+        isTaskRegisteredAsync: async () => true,
+      },
+    });
+    assert.strictEqual(healthySnap.status, 'healthy');
+    assert.strictEqual(healthySnap.issues.length, 0);
+    const savedRaw = memStore.get(HEALTH_SNAPSHOT_STORAGE_KEY);
+    assert.ok(savedRaw && savedRaw.length < 1500, `Health snapshot must stay tiny (<1.5KB), got ${savedRaw?.length} bytes`);
+
+    // Case 2: Stuck overdue task + dropped OS notifications + unregistered background fetch + stale calendar sync
+    let didRebuildNotifs = false;
+    let didReregisterBg = false;
+    const degradedSnap = await runBackgroundHealthCheckAsync({
+      tasks: [
+        { id: 'stuck_1', taskname: 'Missed Dec 3', boardId: 'main', completionDate: '2026-12-03', dateString: '2026-12-03', completed: false },
+        { id: 'rem_1', taskname: 'Today alarm', boardId: 'main', completionDate: '2026-12-08', dateString: '2026-12-08', completed: false, isAlarm: true, notificationId: ['n2'] },
+      ],
+      boards: [{ id: 'main', name: 'Main', type: 'standard' }],
+      themeState: { autoTransferMode: 'today', calendarSyncEnabled: true, lastCalendarSyncAt: '2026-12-05T08:00:00.000Z' },
+      now: new Date(2026, 11, 8, 9, 0, 0),
+      source: 'background',
+      autoHeal: true,
+      deps: {
+        storage: mockStorage,
+        logger: mockLogger,
+        platformOS: 'android',
+        getAllScheduledNotificationsAsync: async () => [],
+        updateRecurringAutomations: async () => { didRebuildNotifs = true; },
+        isTaskRegisteredAsync: async () => false,
+        registerBackgroundFetchAsync: async () => { didReregisterBg = true; },
+      },
+    });
+    assert.strictEqual(degradedSnap.status, 'degraded');
+    assert.strictEqual(degradedSnap.checks.autoManage.ok, false);
+    assert.strictEqual(degradedSnap.checks.autoManage.stuckOverdueCount, 1);
+    assert.strictEqual(degradedSnap.checks.notifications.ok, false);
+    assert.strictEqual(degradedSnap.checks.calendarSync.status, 'stale');
+    assert.strictEqual(degradedSnap.checks.backgroundFetch.status, 're-registered');
+    assert.strictEqual(didRebuildNotifs, true, 'Must auto-heal dropped OS notifications');
+    assert.strictEqual(didReregisterBg, true, 'Must auto-re-register dropped background fetch task');
+
+    // Case 3: Foreground wrapper throttles repeat calls within 30 minutes
+    const fg1 = await runForegroundHealthCheckIfDueAsync({
+      tasks: [],
+      boards: [],
+      themeState: {},
+      now: new Date(2026, 11, 8, 10, 0, 0),
+      deps: { storage: mockStorage, logger: mockLogger, platformOS: 'web' },
+    });
+    assert.strictEqual(fg1.ran, true);
+    const fg2 = await runForegroundHealthCheckIfDueAsync({
+      tasks: [],
+      boards: [],
+      themeState: {},
+      now: new Date(2026, 11, 8, 10, 5, 0),
+      deps: { storage: mockStorage, logger: mockLogger, platformOS: 'web' },
+    });
+    assert.strictEqual(fg2.ran, false);
+    assert.strictEqual(fg2.throttled, true);
+
+    // Case 4: Verify backgroundTasks.js and App.js wiring
+    const bgSrc = fs.readFileSync(path.resolve('src/utils/backgroundTasks.js'), 'utf8');
+    assert.match(bgSrc, /applyAutoManageRulesToTasks/, 'backgroundTasks.js must run headless auto-manage');
+    assert.match(bgSrc, /runBackgroundHealthCheckAsync/, 'backgroundTasks.js must run background health checker');
+
+    const appSrc = fs.readFileSync(path.resolve('App.js'), 'utf8');
+    const autoManageIdx = appSrc.indexOf('await dispatch(processAutoManageTasks())');
+    const schedSyncIdx = appSrc.indexOf('dispatch(performScheduledCalendarSync(false))');
+    assert.ok(autoManageIdx > 0 && schedSyncIdx > autoManageIdx, 'App.js must await processAutoManageTasks() before running calendar sync');
+    assert.match(appSrc, /runForegroundHealthCheckIfDueAsync/, 'App.js must invoke throttled foreground health check');
+  });
+
+  test('USAB-13: Multilingual CSV export prepends UTF-8 BOM, normalizes dates/notes, round-trips cleanly, and BoardScreen focus highlight clears in 2.5s', async () => {
+    const gdprSrc = fs.readFileSync(path.resolve('src/utils/gdprHelper.js'), 'utf8');
+    assert.match(gdprSrc, /'\\uFEFF'\s*\+/, 'CSV export must prepend UTF-8 BOM (\\uFEFF) so Google Sheets/Excel render Cyrillic, CJK, Hindi, etc.');
+    assert.match(gdprSrc, /0xFEFF/, 'parseCsv must strip UTF-8 BOM on import for clean round-trip');
+    assert.match(gdprSrc, /text\/csv;charset=utf-8/, 'Web CSV Blob must declare charset=utf-8');
+    assert.match(gdprSrc, /extractTaskNotesText/, 'CSV export must extract plain text from object description instead of [object Object]');
+    assert.match(gdprSrc, /getTaskDateStr\(t\)/, 'CSV export must normalize ISO timestamps to YYYY-MM-DD');
+
+    // Verify BoardScreen focus highlight uses ref timer with 2500ms and does not cancel it on route.params cleanup
+    const boardSrc = fs.readFileSync(path.resolve('src/screens/BoardScreen.js'), 'utf8');
+    assert.match(boardSrc, /highlightTimerRef\.current\s*=\s*setTimeout\([\s\S]{0,120}setHighlightedTaskId\(null\)[\s\S]{0,60},\s*2500\)/, 'Notification focus highlight must disappear after 2.5s (2500ms) using highlightTimerRef');
+  });
 });

@@ -1351,7 +1351,8 @@ describe('GDPR Data Portability, Right to Erasure & Privacy Compliance', () => {
 
     const content = writtenFiles[result.uri];
     assert.ok(content);
-    const lines = content.split('\n');
+    assert.strictEqual(content.charCodeAt(0), 0xFEFF, 'CSV export must start with UTF-8 BOM for multilingual Excel/Google Sheets compatibility');
+    const lines = content.slice(1).split(/\r?\n/);
 
     // Header check
     assert.strictEqual(lines[0], 'Task ID,Task Name,Status,Priority,Due Date,Due Time,Board,Recurring,Subtasks Total,Subtasks Completed,Notes');

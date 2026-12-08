@@ -2,7 +2,9 @@ import * as BackgroundFetch from 'expo-background-fetch';
 import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
 import { CryptoStorage } from './cryptoStorage';
-import { updateRecurringAutomations } from './notifications';
+import { updateRecurringAutomations, scheduleTaskReminder, cancelNotification } from './notifications';
+import { applyAutoManageRulesToTasks } from './autoManageEngine';
+import { runBackgroundHealthCheckAsync } from './backgroundHealthChecker';
 
 export const BACKGROUND_NOTIFICATION_TASK = 'BACKGROUND_NOTIFICATION_TASK';
 
@@ -209,16 +211,110 @@ TaskManager.defineTask(BACKGROUND_NOTIFICATION_TASK, async () => {
         }
       } catch (e) {}
 
-      // Headless 3x/day scheduled calendar sync (08:00, 12:00, 17:00) - open to all users
+      const now = new Date();
+
+      // 1. Headless Auto-Manage: transfer overdue tasks, adjust priorities, and reschedule reminders
+      //    so tasks from previous days advance automatically even when the app is not opened.
+      const autoRes = applyAutoManageRulesToTasks({
+        tasks,
+        boards,
+        themeState,
+        now,
+      });
+      if (autoRes.hasChanges || (autoRes.tasksToDelete.length > 0 && themeState.confirmBeforeDeletion === false)) {
+        tasks = autoRes.tasks;
+
+        if (autoRes.transferredTasks.length > 0) {
+          for (let i = 0; i < autoRes.transferredTasks.length; i++) {
+            const item = autoRes.transferredTasks[i];
+            if (!item.rescheduleReminders || item.task.completed) continue;
+            try {
+              const reminderValue = item.task.reminder || (themeState.defaultReminderEnabled ? themeState.defaultReminderTime : 'None');
+              if (item.task.time || (reminderValue && reminderValue !== 'None')) {
+                const newNotifIds = await scheduleTaskReminder(
+                  item.task.taskname,
+                  reminderValue,
+                  item.targetDateStr,
+                  item.task.time,
+                  item.task.id || item.task._id,
+                  !!item.task.isAlarm,
+                  themeState,
+                  {
+                    dateString: item.targetDateStr,
+                    isNagMode: item.task.isNagMode,
+                    escalationLevel: item.task.escalationLevel,
+                    keepNotificationAllDay: item.task.keepNotificationAllDay,
+                    snoozedUntil: item.task.snoozedUntil,
+                    reminderBeforeSnooze: item.task.reminderBeforeSnooze,
+                  }
+                );
+                if (newNotifIds && newNotifIds.length > 0) {
+                  item.task.notificationId = newNotifIds;
+                }
+              }
+            } catch (e) {}
+          }
+
+          // Push updated dates for transferred TaskFlow tasks to Google Calendar (only if calendar sync is ON)
+          if (themeState.calendarSyncEnabled && Platform.OS !== 'web') {
+            try {
+              const { syncTaskToCalendarAsync, isTaskEligibleForCalendarSync, getTaskCalendarFingerprint } = require('./calendarSync');
+              for (let i = 0; i < autoRes.transferredTasks.length; i++) {
+                const t = autoRes.transferredTasks[i].task;
+                if (!t || t.completed) continue;
+                if (!isTaskEligibleForCalendarSync(t, boards, themeState?.boardCalendarSync)) continue;
+                try {
+                  const newCalId = await syncTaskToCalendarAsync(t, themeState);
+                  if (newCalId) {
+                    t.calendarEventId = newCalId;
+                    t.calendarSyncHash = getTaskCalendarFingerprint(t, Boolean(themeState?.calendarAlarmsEnabled));
+                  }
+                } catch (e) {}
+              }
+            } catch (e) {}
+          }
+        }
+
+        if (autoRes.tasksToDelete.length > 0 && themeState.confirmBeforeDeletion === false) {
+          const delSet = new Set(autoRes.tasksToDelete.map(String));
+          for (let i = 0; i < tasks.length; i++) {
+            const t = tasks[i];
+            if (t && delSet.has(String(t.id || t._id))) {
+              await cancelNotification(t.notificationId, t.id || t._id).catch(() => {});
+            }
+          }
+          tasks = tasks.filter(t => t && !delSet.has(String(t.id || t._id)));
+        }
+
+        await CryptoStorage.setItem(activeTaskKey, JSON.stringify(tasks));
+      }
+
+      // 2. Headless 3x/day scheduled calendar sync (08:00, 12:00, 17:00) - open to all users
+      let calendarSyncError = null;
       if (themeState.calendarSyncEnabled) {
-        const syncRes = await runHeadlessCalendarSyncIfDueAsync(themeState, tasks, activeTaskKey, new Date(), boards);
+        const syncRes = await runHeadlessCalendarSyncIfDueAsync(themeState, tasks, activeTaskKey, now, boards);
         if (syncRes && Array.isArray(syncRes.tasks)) {
           tasks = syncRes.tasks;
         }
+        if (syncRes && syncRes.error) {
+          calendarSyncError = syncRes.error;
+        }
       }
 
-      // Rebuild the exact scheduled notifications for the next 24-48 hours based on current state
+      // 3. Rebuild the exact scheduled notifications for the next 24-48 hours based on current state
       await updateRecurringAutomations(themeState, tasks);
+
+      // 4. Minimal-RAM background health checker (reuses already-loaded tasks/themeState, O(1) extra memory)
+      await runBackgroundHealthCheckAsync({
+        tasks,
+        boards,
+        themeState,
+        now,
+        source: 'background',
+        autoHeal: true,
+        calendarSyncError,
+      });
+
       return BackgroundFetch.BackgroundFetchResult.NewData;
     }
 

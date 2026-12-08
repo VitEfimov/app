@@ -11,6 +11,7 @@ import { resetTheme } from '../features/themeSlice';
 import { logout, addBoardAsync } from '../features/userSlice';
 import { cancelAlarm } from '../../modules/expo-task-alarm';
 import { SecurityLockHelper } from './securityLockHelper';
+import { getTaskDateStr } from './filters';
 
 /**
  * GDPR (Art. 17 & Art. 20) and CCPA Privacy Compliance Helper
@@ -77,7 +78,7 @@ export async function exportDataAsJsonAsync({ tasks = [], boards = [], stats = {
 
   // Web download handling
   if (Platform.OS === 'web' && typeof document !== 'undefined') {
-    const blob = new Blob([jsonContent], { type: mimeType });
+    const blob = new Blob([jsonContent], { type: 'application/json;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -113,14 +114,31 @@ export async function exportDataAsJsonAsync({ tasks = [], boards = [], stats = {
 }
 
 /**
- * Export tasks as formatted CSV (spreadsheet compatible)
+ * Extract plain text notes from a task (handles legacy string notes & object description { text, ... })
  */
-export async function exportTasksAsCsvAsync({ tasks = [], boards = [] } = {}) {
-  const today = dayjs().format('YYYY-MM-DD');
-  const filename = `taskcalendar_tasks_${today}.csv`;
-  const mimeType = 'text/csv';
+function extractTaskNotesText(task) {
+  if (!task) return '';
+  let raw = '';
+  if (typeof task.description === 'string') {
+    raw = task.description;
+  } else if (task.description && typeof task.description === 'object' && typeof task.description.text === 'string') {
+    raw = task.description.text;
+  } else if (typeof task.notes === 'string') {
+    raw = task.notes;
+  }
+  return raw ? raw.replace(/<[^>]+>/g, '').trim() : '';
+}
 
-  const boardMap = new Map((boards || []).map(b => [b.id, b.name]));
+/**
+ * Build UTF-8 BOM (Excel / Google Sheets compatible) RFC 4180 CSV content for tasks
+ */
+export function buildTasksCsvContent({ tasks = [], boards = [] } = {}) {
+  const boardMap = new Map();
+  for (const b of (boards || [])) {
+    if (!b) continue;
+    if (b.id !== undefined && b.id !== null) boardMap.set(String(b.id), b.name);
+    if (b._id !== undefined && b._id !== null) boardMap.set(String(b._id), b.name);
+  }
 
   const headers = [
     'Task ID',
@@ -137,31 +155,48 @@ export async function exportTasksAsCsvAsync({ tasks = [], boards = [] } = {}) {
   ];
 
   const rows = (tasks || []).map(t => {
-    const boardName = boardMap.get(t.boardId) || t.boardId || 'Main';
+    if (!t) return null;
+    const bKey = t.boardId !== undefined && t.boardId !== null ? String(t.boardId) : '';
+    const boardName = boardMap.get(bKey) || t.boardId || 'Main';
     const subtasks = Array.isArray(t.subtasks) ? t.subtasks : [];
-    const completedSubs = subtasks.filter(s => s.completed).length;
-    const isRecurring = !!(t.isRecurring || t.recurringSeriesId || (t.repeatConfig && t.repeatConfig.preset !== 'None'));
+    const completedSubs = subtasks.filter(s => s && s.completed).length;
+    const isRecurring = !!(t.isRecurring || t.recurringSeriesId || (t.repeatConfig && t.repeatConfig.preset && t.repeatConfig.preset !== 'None'));
+    const normalizedDueDate = getTaskDateStr(t) || '';
+    const notesText = extractTaskNotesText(t);
 
     return [
-      escapeCsv(t.id),
-      escapeCsv(t.taskname),
+      escapeCsv(t.id || t._id || ''),
+      escapeCsv(t.taskname || t.name || ''),
       escapeCsv(t.completed ? 'Completed' : 'Pending'),
       escapeCsv(t.priority || 'Normal'),
-      escapeCsv(t.completionDate || t.dueDate || ''),
+      escapeCsv(normalizedDueDate),
       escapeCsv(t.time || ''),
       escapeCsv(boardName),
       escapeCsv(isRecurring ? 'Yes' : 'No'),
       escapeCsv(subtasks.length),
       escapeCsv(completedSubs),
-      escapeCsv(t.description || t.notes || '')
+      escapeCsv(notesText)
     ].join(',');
-  });
+  }).filter(Boolean);
 
-  const csvContent = [headers.join(','), ...rows].join('\n');
+  // Prepend UTF-8 BOM (\uFEFF) so Google Sheets, Excel, and mobile viewers detect UTF-8
+  // instead of misinterpreting Cyrillic / CJK / Arabic / Hindi / accented text as Latin-1.
+  return '\uFEFF' + [headers.join(','), ...rows].join('\r\n');
+}
+
+/**
+ * Export tasks as formatted CSV (spreadsheet compatible)
+ */
+export async function exportTasksAsCsvAsync({ tasks = [], boards = [] } = {}) {
+  const today = dayjs().format('YYYY-MM-DD');
+  const filename = `taskcalendar_tasks_${today}.csv`;
+  const mimeType = 'text/csv';
+
+  const csvContent = buildTasksCsvContent({ tasks, boards });
 
   // Web download handling
   if (Platform.OS === 'web' && typeof document !== 'undefined') {
-    const blob = new Blob([csvContent], { type: mimeType });
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -201,14 +236,16 @@ export async function exportTasksAsCsvAsync({ tasks = [], boards = [] } = {}) {
  */
 export function parseCsv(text) {
   if (!text || typeof text !== 'string') return [];
+  // Strip UTF-8 BOM if present so header column names match cleanly on round-trip import
+  const cleanText = text.charCodeAt(0) === 0xFEFF ? text.slice(1) : text;
   const rows = [];
   let currentRow = [];
   let currentField = '';
   let insideQuotes = false;
 
-  for (let i = 0; i < text.length; i++) {
-    const char = text[i];
-    const nextChar = text[i + 1];
+  for (let i = 0; i < cleanText.length; i++) {
+    const char = cleanText[i];
+    const nextChar = cleanText[i + 1];
 
     if (char === '"') {
       if (insideQuotes && nextChar === '"') {

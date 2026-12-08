@@ -613,9 +613,9 @@ function InitApp() {
         // Fetch/sync latest tasks with remote DB
         await dispatch(fetchTasks());
         try {
-          const { rolloverHabitTasks, performScheduledCalendarSync, performForegroundCalendarSync } = require('./src/features/taskSlice');
+          const { processAutoManageTasks, performScheduledCalendarSync, performForegroundCalendarSync } = require('./src/features/taskSlice');
           const { updateRecurringAutomations } = require('./src/utils/notifications');
-          await dispatch(rolloverHabitTasks());
+          await dispatch(processAutoManageTasks());
           const latestState = store.getState();
           updateRecurringAutomations(latestState.themeReducer, latestState.taskReducer?.tasks || [], true).catch(() => {});
           // Catch up any missed 8am / 12pm / 5pm calendar sync slot on startup, or run fast differential sync
@@ -625,6 +625,16 @@ function InitApp() {
               dispatch(performForegroundCalendarSync()).catch(() => {});
             }
           }
+          // Run throttled low-RAM health check after startup
+          try {
+            const { runForegroundHealthCheckIfDueAsync } = require('./src/utils/backgroundHealthChecker');
+            const postState = store.getState();
+            runForegroundHealthCheckIfDueAsync({
+              tasks: postState.taskReducer?.tasks || [],
+              boards: postState.userReducer?.boards || [],
+              themeState: postState.themeReducer || {},
+            }).catch(() => {});
+          } catch (e) {}
         } catch (e) {}
       } catch (e) {
         console.error("Initialization failed", e);
@@ -777,7 +787,11 @@ function InitApp() {
         const shouldBlockScreenshots = !!(currentTheme?.blockScreenshots || (currentTheme?.appPin && !isUnlocked));
         setScreenSecurityAsync(shouldBlockScreenshots);
         const { processAutoManageTasks, performForegroundCalendarSync, performScheduledCalendarSync } = require('./src/features/taskSlice');
-        // 1. Scheduled 3x/day calendar sync catch-up (8am, 12pm, 5pm) + Hybrid foreground differential sync
+        // 1. Auto-manage overdue/completed tasks FIRST (and push transferred TaskFlow dates to Google Calendar)
+        //    before running differential calendar sync so external sync never reverts newly transferred dates.
+        await dispatch(processAutoManageTasks());
+
+        // 2. Scheduled 3x/day calendar sync catch-up (8am, 12pm, 5pm) + Hybrid foreground differential sync
         dispatch(performScheduledCalendarSync(false))
           .then((schedRes) => {
             if (!schedRes?.ran) {
@@ -787,8 +801,17 @@ function InitApp() {
           .catch(() => {
             dispatch(performForegroundCalendarSync()).catch(() => {});
           });
-        // 2. Auto-manage overdue/completed tasks
-        await dispatch(processAutoManageTasks());
+
+        // 3. Lightweight throttled health check (max once per 30 min, O(1) RAM)
+        try {
+          const { runForegroundHealthCheckIfDueAsync } = require('./src/utils/backgroundHealthChecker');
+          const latestState = store.getState();
+          runForegroundHealthCheckIfDueAsync({
+            tasks: latestState.taskReducer?.tasks || [],
+            boards: latestState.userReducer?.boards || [],
+            themeState: latestState.themeReducer || {},
+          }).catch(() => {});
+        } catch (e) {}
 
         // 3. Smart PIN lock on resume: only lock if minimized for more than 30 seconds and not picking an attachment or authenticating biometrically
         if (lastBackgroundTimestampRef.current && store.getState().themeReducer?.appPin) {

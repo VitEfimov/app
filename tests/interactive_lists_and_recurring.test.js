@@ -3319,7 +3319,7 @@ describe('Modern Performance Architecture: MMKV JSI & Fast Storage Engine', () =
 
       // 8. System/Holiday virtual calendars filtered out, 1s task focus clear, and fast animated task save
       assert.match(calSyncSrc, /export const isSystemOrHolidayGroupCalendar/, 'calendarSync must filter out virtual Holiday and Family group calendars');
-      assert.match(boardScreenSrc, /setHighlightedTaskId\(null\);\s*\},\s*1000\)/, 'BoardScreen must clear focused task highlight after 1 second (1000ms)');
+      assert.match(boardScreenSrc, /setHighlightedTaskId\(null\);\s*\},\s*2500\)/, 'BoardScreen must clear focused task highlight after 2.5 seconds (2500ms)');
       const detailsSrc = fs.readFileSync(path.resolve('src/components/TaskDetailsModal.js'), 'utf8');
       assert.match(detailsSrc, /saveBtnScaleAnim/, 'TaskDetailsModal must animate Save button with native-driver scale feedback');
       assert.match(detailsSrc, /deferredNotificationJob/, 'TaskDetailsModal must defer notification scheduling off the synchronous Save/close UI path');

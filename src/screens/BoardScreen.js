@@ -436,6 +436,15 @@ export default function BoardScreen({ route, navigation }) {
   const [sortConfig, setSortConfig] = useState({});
   const [selectionMode, setSelectionMode] = useState({ isActive: false, sectionId: null, selectedTaskIds: [] });
   const [highlightedTaskId, setHighlightedTaskId] = useState(null);
+  const highlightTimerRef = useRef(null);
+  const focusModalTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+      if (focusModalTimerRef.current) clearTimeout(focusModalTimerRef.current);
+    };
+  }, []);
   const [listFilterCategory, setListFilterCategory] = useState('All');
   const [expensesPeriodFilter, setExpensesPeriodFilter] = useState('month');
   const boardExpensesSettings = useSelector(state => state.themeReducer?.boardExpensesSettings || {});
@@ -602,24 +611,25 @@ export default function BoardScreen({ route, navigation }) {
         [targetSection]: Math.max(prev[targetSection] || INITIAL_SECTION_PAGE_SIZE, 60),
       }));
 
-      // 3. Highlight and focus on the task in the list (auto-clears after 1 second when app is open)
+      // 3. Highlight and focus on the task in the list (auto-clears after 2.5 seconds;
+      //    stored in refs so clearing route.params below does NOT cancel the timer)
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+      if (focusModalTimerRef.current) clearTimeout(focusModalTimerRef.current);
+
       setHighlightedTaskId(String(t.id || t._id));
-      const highlightTimer = setTimeout(() => {
+      highlightTimerRef.current = setTimeout(() => {
+        highlightTimerRef.current = null;
         setHighlightedTaskId(null);
-      }, 1000);
+      }, 2500);
 
       // 4. Open task details modal with 150ms gesture transition buffer
-      const modalTimer = setTimeout(() => {
+      focusModalTimerRef.current = setTimeout(() => {
+        focusModalTimerRef.current = null;
         setSelectedTask(t);
         setDetailsVisible(true);
       }, 150);
 
       navigation.setParams({ editTaskId: undefined, taskId: undefined, focusTaskId: undefined, boardId: undefined });
-
-      return () => {
-        clearTimeout(highlightTimer);
-        clearTimeout(modalTimer);
-      };
     } else {
       // Task was not found in loaded tasks array after hydration
       navigation.setParams({ editTaskId: undefined, taskId: undefined, focusTaskId: undefined, boardId: undefined });

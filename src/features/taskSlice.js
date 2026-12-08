@@ -11,6 +11,7 @@ import { setLastCalendarSyncAt, setBoardCalendarSync, resolveEffectiveDefaultRem
 import { insertTaskSorted, sortTasksChronologically } from '../utils/binaryInsert';
 import { sanitizeId, sanitizeForStorage } from '../utils/securitySanitizer';
 import { computeHabitRolloverUpdates } from '../utils/habitHelper';
+import { applyAutoManageRulesToTasks } from '../utils/autoManageEngine';
 import axios from 'axios';
 
 dayjs.extend(isSameOrBefore);
@@ -1887,242 +1888,66 @@ export const processAutoManageTasks = (force = false) => async (dispatch, getSta
 
     const themeState = state.themeReducer;
     const boards = state.userReducer?.boards || [];
-    const boardTypeById = new Map(boards.filter(Boolean).map(b => [String(b.id || b._id), b.type || 'standard']));
-    const boardAutomations = themeState.boardAutomations || {};
-    
-    const globalSettings = {
-        autoTransferMode: themeState.autoTransferMode || 'none',
-        increasePriorityWhenOverdue: themeState.increasePriorityWhenOverdue || false,
-        priorityFrequency: themeState.priorityFrequency || 'never',
-        removePriorityWhenCompleted: themeState.removePriorityWhenCompleted || false,
-        autoDeleteOverdueDays: themeState.autoDeleteOverdueDays !== undefined ? themeState.autoDeleteOverdueDays : 0,
-        autoDeleteCompletedDays: themeState.autoDeleteCompletedDays !== undefined ? themeState.autoDeleteCompletedDays : 0,
-        confirmBeforeDeletion: themeState.confirmBeforeDeletion !== undefined ? themeState.confirmBeforeDeletion : true,
-        autoRescheduleTime: (themeState.autoRescheduleTime && themeState.autoRescheduleTime !== '00:00') ? themeState.autoRescheduleTime : '23:59',
-        rescheduleTransferredReminders: themeState.rescheduleTransferredReminders !== undefined ? themeState.rescheduleTransferredReminders : true
-    };
+    const confirmBeforeDeletion = themeState.confirmBeforeDeletion !== undefined ? themeState.confirmBeforeDeletion : true;
 
-    const hasAnyGlobalAutomation = 
-        (globalSettings.autoTransferMode && globalSettings.autoTransferMode !== 'none') ||
-        globalSettings.increasePriorityWhenOverdue ||
-        globalSettings.removePriorityWhenCompleted ||
-        globalSettings.autoDeleteOverdueDays > 0 ||
-        globalSettings.autoDeleteCompletedDays > 0;
+    const {
+        tasks: processedTasks,
+        hasChanges: engineHasChanges,
+        transferredTasks,
+        tasksToDelete,
+    } = applyAutoManageRulesToTasks({
+        tasks,
+        boards,
+        themeState,
+        now: new Date(),
+    });
 
-    const hasBoardAutomationOverrides = Object.values(boardAutomations).some(
-        b => b && b.overrideGlobal === true
-    );
-
-    if (!hasAnyGlobalAutomation && !hasBoardAutomationOverrides) {
-        return;
-    }
-    
-    const actualToday = dayjs().startOf('day');
-
-    let hasChanges = false;
-    let processedTasks = [];
-    let tasksToDelete = [];
-    
-    for (const task of tasks) {
-        let updatedTask = { ...task };
-        let taskChanged = false;
-        const taskDate = dayjs(task.completionDate).startOf('day');
-
-        // Check if board has custom automation override
-        const taskBoardId = task.boardId || 'main';
-        const boardCustom = boardAutomations[taskBoardId];
-        const isOverride = !!(boardCustom && boardCustom.overrideGlobal === true);
-
-        const effectiveAutoTransferMode = (isOverride && boardCustom?.autoTransferMode !== undefined) 
-            ? boardCustom.autoTransferMode 
-            : globalSettings.autoTransferMode;
-            
-        const effectiveIncreasePriorityWhenOverdue = (isOverride && boardCustom?.increasePriorityWhenOverdue !== undefined) 
-            ? boardCustom.increasePriorityWhenOverdue 
-            : globalSettings.increasePriorityWhenOverdue;
-            
-        const effectivePriorityFrequency = (isOverride && boardCustom?.priorityFrequency !== undefined) 
-            ? boardCustom.priorityFrequency 
-            : globalSettings.priorityFrequency;
-            
-        const effectiveRemovePriorityWhenCompleted = (isOverride && boardCustom?.removePriorityWhenCompleted !== undefined) 
-            ? boardCustom.removePriorityWhenCompleted 
-            : globalSettings.removePriorityWhenCompleted;
-            
-        const effectiveAutoDeleteOverdueDays = (isOverride && boardCustom?.autoDeleteOverdueDays !== undefined) 
-            ? boardCustom.autoDeleteOverdueDays 
-            : globalSettings.autoDeleteOverdueDays;
-            
-        const effectiveAutoDeleteCompletedDays = (isOverride && boardCustom?.autoDeleteCompletedDays !== undefined) 
-            ? boardCustom.autoDeleteCompletedDays 
-            : globalSettings.autoDeleteCompletedDays;
-            
-        const effectiveAutoRescheduleTime = (isOverride && boardCustom?.autoRescheduleTime && boardCustom?.autoRescheduleTime !== '00:00') 
-            ? boardCustom.autoRescheduleTime 
-            : globalSettings.autoRescheduleTime;
-
-        const effectiveRescheduleReminders = (isOverride && boardCustom?.rescheduleTransferredReminders !== undefined)
-            ? boardCustom.rescheduleTransferredReminders
-            : globalSettings.rescheduleTransferredReminders;
-
-        let rescheduleHour = 23;
-        let rescheduleMinute = 59;
-        if (effectiveAutoRescheduleTime && effectiveAutoRescheduleTime !== '00:00') {
-            const timeStr = String(effectiveAutoRescheduleTime).trim();
-            const isPm = /pm/i.test(timeStr);
-            const isAm = /am/i.test(timeStr);
-            const cleanStr = timeStr.replace(/(am|pm)/i, '').trim();
-            const parts = cleanStr.split(':').map(n => parseInt(n, 10));
-            if (!isNaN(parts[0])) rescheduleHour = parts[0];
-            if (!isNaN(parts[1])) rescheduleMinute = parts[1];
-            if (isPm && rescheduleHour < 12) rescheduleHour += 12;
-            if (isAm && rescheduleHour === 12) rescheduleHour = 0;
-        }
-
-        const rescheduleTimeToday = dayjs().hour(rescheduleHour).minute(rescheduleMinute).second(0).millisecond(0);
-        
-        // Auto-transfer of uncompleted tasks only applies to tasks strictly in the past (before today)
-        const isOverdueOrPastCutoff = taskDate.isBefore(actualToday);
-
-        if (updatedTask.completed) {
-            if (effectiveRemovePriorityWhenCompleted && updatedTask.priority !== 'none') {
-                updatedTask.priority = 'none';
-                taskChanged = true;
-            }
-            if (effectiveAutoDeleteCompletedDays > 0) {
-                const daysOld = actualToday.diff(taskDate, 'day');
-                if (daysOld >= effectiveAutoDeleteCompletedDays) {
-                    tasksToDelete.push(updatedTask.id);
-                }
-            }
-        } 
-        else if (isOverdueOrPastCutoff) {
-            const daysOverdue = actualToday.diff(taskDate, 'day');
-            if (effectiveAutoDeleteOverdueDays > 0 && daysOverdue >= effectiveAutoDeleteOverdueDays) {
-                tasksToDelete.push(updatedTask.id);
-            } 
-            else {
-                let priorityDidIncrease = false;
-
-                if (effectiveIncreasePriorityWhenOverdue) {
-                    // Logic based on accumulating days overdue
-                    if (effectivePriorityFrequency === 'daily') {
-                        if (daysOverdue >= 2 && updatedTask.priority !== 'high') {
-                            updatedTask.priority = 'high';
-                            taskChanged = true;
-                            priorityDidIncrease = true;
-                        } else if (daysOverdue === 1 && (updatedTask.priority === 'none' || updatedTask.priority === 'low')) {
-                            updatedTask.priority = 'medium';
-                            taskChanged = true;
-                            priorityDidIncrease = true;
-                        }
-                    } else if (effectivePriorityFrequency === 'weekly') {
-                        if (daysOverdue >= 14 && updatedTask.priority !== 'high') {
-                            updatedTask.priority = 'high';
-                            taskChanged = true;
-                            priorityDidIncrease = true;
-                        } else if (daysOverdue >= 7 && (updatedTask.priority === 'none' || updatedTask.priority === 'low')) {
-                            updatedTask.priority = 'medium';
-                            taskChanged = true;
-                            priorityDidIncrease = true;
-                        }
-                    } else if (effectivePriorityFrequency === 'never' || !effectivePriorityFrequency) {
-                        if (updatedTask.priority === 'none' || updatedTask.priority === 'low') {
-                            updatedTask.priority = 'medium';
-                            taskChanged = true;
-                            priorityDidIncrease = true;
-                        }
-                    }
-                }
-                
-                const taskBoardType = boardTypeById.get(String(taskBoardId)) || 'standard';
-                const isBirthdayOrRecurringTask = Boolean(
-                    taskBoardType === 'birthdays' ||
-                    task.isRecurring ||
-                    task.recurringSeriesId ||
-                    task.repeat === 'yearly' ||
-                    (task.repeatFrequency && task.repeatFrequency !== 'None') ||
-                    (task.repeatConfig?.preset && task.repeatConfig.preset !== 'None')
-                );
-
-                const isCalendarSyncedTask = Boolean(task.calendarEventId);
-
-                if (effectiveAutoTransferMode && effectiveAutoTransferMode !== 'none' && !task.isShared && !task.doNotOverrideDate && !isBirthdayOrRecurringTask && !isCalendarSyncedTask) {
-                    // If we are auto-transferring an overdue task, immediately bump its priority 
-                    // (since it won't be able to accumulate daysOverdue).
-                    if (effectiveIncreasePriorityWhenOverdue && !priorityDidIncrease && updatedTask.priority !== 'high') {
-                        if (updatedTask.priority === 'none' || updatedTask.priority === 'low') {
-                            updatedTask.priority = 'medium';
-                        } else if (updatedTask.priority === 'medium') {
-                            updatedTask.priority = 'high';
-                        }
-                        taskChanged = true;
-                    }
-
-                    let targetDate = actualToday;
-                    const isCurrentCutoffPassed = dayjs().isAfter(rescheduleTimeToday);
-
-                    if (effectiveAutoTransferMode === 'today') {
-                        if (isCurrentCutoffPassed) {
-                            targetDate = targetDate.add(1, 'day');
-                        }
-                    } else if (effectiveAutoTransferMode === 'tomorrow') {
-                        targetDate = targetDate.add(1, 'day');
-                    } else if (effectiveAutoTransferMode === 'next_workday') {
-                        if (isCurrentCutoffPassed || targetDate.day() === 0 || targetDate.day() === 6) {
-                            targetDate = targetDate.add(1, 'day');
-                            while (targetDate.day() === 0 || targetDate.day() === 6) {
-                                targetDate = targetDate.add(1, 'day');
-                            }
-                        }
-                    }
-                    updatedTask.completionDate = targetDate.toISOString();
-                    updatedTask.dateString = targetDate.format('YYYY-MM-DD');
-                    if (effectiveRescheduleReminders !== false && !updatedTask.completed) {
-                        try {
-                            const reminderValue = updatedTask.reminder || (themeState.defaultReminderEnabled ? themeState.defaultReminderTime : 'None');
-                            if (updatedTask.time || (reminderValue && reminderValue !== 'None')) {
-                                const newNotifIds = await scheduleTaskReminder(
-                                    updatedTask.taskname,
-                                    reminderValue,
-                                    targetDate.format('YYYY-MM-DD'),
-                                    updatedTask.time,
-                                    updatedTask.id,
-                                    !!updatedTask.isAlarm,
-                                    themeState,
-                                    { isNagMode: updatedTask.isNagMode, escalationLevel: updatedTask.escalationLevel, keepNotificationAllDay: updatedTask.keepNotificationAllDay, snoozedUntil: updatedTask.snoozedUntil, reminderBeforeSnooze: updatedTask.reminderBeforeSnooze }
-                                );
-                                if (newNotifIds && newNotifIds.length > 0) {
-                                    updatedTask.notificationId = newNotifIds;
-                                }
-                            }
-                        } catch (e) {
-                            console.warn('Failed to reschedule notification on auto-transfer:', e);
-                        }
-                    }
-                    taskChanged = true;
-                }
-            }
-        }
-        
-        if (taskChanged) {
-            hasChanges = true;
-            processedTasks.push(updatedTask);
-        } else {
-            processedTasks.push(task);
-        }
-    }
-
+    let hasChanges = engineHasChanges;
     let newTasks = processedTasks;
 
-    if (tasksToDelete.length > 0 && !globalSettings.confirmBeforeDeletion) {
-        for (const id of tasksToDelete) {
-            const t = tasks.find(item => item && String(item.id) === String(id));
-            if (t) {
-                await cancelNotification(t.notificationId, t.id);
+    // Reschedule notifications/alarms for auto-transferred tasks
+    if (transferredTasks.length > 0) {
+        for (const item of transferredTasks) {
+            if (!item.rescheduleReminders || item.task.completed) continue;
+            try {
+                const reminderValue = item.task.reminder || (themeState.defaultReminderEnabled ? themeState.defaultReminderTime : 'None');
+                if (item.task.time || (reminderValue && reminderValue !== 'None')) {
+                    const newNotifIds = await scheduleTaskReminder(
+                        item.task.taskname,
+                        reminderValue,
+                        item.targetDateStr,
+                        item.task.time,
+                        item.task.id || item.task._id,
+                        !!item.task.isAlarm,
+                        themeState,
+                        {
+                            dateString: item.targetDateStr,
+                            isNagMode: item.task.isNagMode,
+                            escalationLevel: item.task.escalationLevel,
+                            keepNotificationAllDay: item.task.keepNotificationAllDay,
+                            snoozedUntil: item.task.snoozedUntil,
+                            reminderBeforeSnooze: item.task.reminderBeforeSnooze,
+                        }
+                    );
+                    if (newNotifIds && newNotifIds.length > 0) {
+                        item.task.notificationId = newNotifIds;
+                    }
+                }
+            } catch (e) {
+                console.warn('Failed to reschedule notification on auto-transfer:', e);
             }
         }
-        newTasks = newTasks.filter(t => !tasksToDelete.includes(t.id));
+    }
+
+    if (tasksToDelete.length > 0 && !confirmBeforeDeletion) {
+        for (const id of tasksToDelete) {
+            const t = tasks.find(item => item && String(item.id || item._id) === String(id));
+            if (t) {
+                await cancelNotification(t.notificationId, t.id || t._id);
+            }
+        }
+        const delSet = new Set(tasksToDelete.map(String));
+        newTasks = newTasks.filter(t => t && !delSet.has(String(t.id || t._id)));
         hasChanges = true;
     }
 
@@ -2131,7 +1956,38 @@ export const processAutoManageTasks = (force = false) => async (dispatch, getSta
         persistTasksToStorage(newTasks, getState);
     }
 
-    if (tasksToDelete.length > 0 && globalSettings.confirmBeforeDeletion) {
+    // Push newly auto-transferred TaskFlow tasks to Google Calendar so subsequent calendar syncs
+    // see the updated date instead of reverting the task back to its old overdue date.
+    if (transferredTasks.length > 0 && themeState?.calendarSyncEnabled && Platform.OS !== 'web') {
+        for (const item of transferredTasks) {
+            const effId = item.task?.id || item.task?._id;
+            if (!effId) continue;
+            if (!isTaskEligibleForCalendarSync(item.task, boards, themeState?.boardCalendarSync)) continue;
+            try {
+                await runSerializedTaskCalendarWrite(effId, async () => {
+                    const liveState = getState();
+                    const liveTheme = liveState.themeReducer || themeState;
+                    const liveTask = (liveState.taskReducer.tasks || []).find(
+                        t => t && String(t.id || t._id) === String(effId)
+                    );
+                    if (!liveTask || liveTask.completed) return;
+                    const newCalId = await syncTaskToCalendarAsync(liveTask, liveTheme);
+                    if (newCalId) {
+                        dispatch(updateTaskSync({
+                            taskId: effId,
+                            calendarEventId: newCalId,
+                            calendarSyncHash: getTaskCalendarFingerprint(liveTask, Boolean(liveTheme?.calendarAlarmsEnabled)),
+                        }));
+                    }
+                });
+            } catch (calErr) {
+                console.warn('Calendar sync error after auto-transfer:', calErr);
+            }
+        }
+        persistTasksToStorage(getState().taskReducer.tasks, getState);
+    }
+
+    if (tasksToDelete.length > 0 && confirmBeforeDeletion) {
         dispatch(setPendingCleanupTaskIds(tasksToDelete));
     }
 
