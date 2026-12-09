@@ -64,6 +64,8 @@ export async function runBackgroundHealthCheckAsync({
   const startedMs = Date.now();
   const nowDayjs = dayjs(now);
   const todayStr = nowDayjs.format('YYYY-MM-DD');
+  const horizonStr = nowDayjs.add(7, 'day').format('YYYY-MM-DD');
+  const nowMinutesOfDay = nowDayjs.hour() * 60 + nowDayjs.minute();
 
   const issues = [];
   const healed = [];
@@ -122,20 +124,36 @@ export async function runBackgroundHealthCheckAsync({
         }
       }
 
-      // Check upcoming/today tasks that expect an active OS reminder or alarm
-      if (dateStr && dateStr >= todayStr) {
+      // Check upcoming/today tasks within the active 7-day OS scheduling horizon
+      // (skipping far-future recurring instances > 7 days out and today's tasks whose time already passed)
+      if (dateStr && dateStr >= todayStr && dateStr <= horizonStr) {
         const hasReminder = Boolean(
           (t.reminder && t.reminder !== 'None') ||
           t.isAlarm ||
           t.keepNotificationAllDay
         );
         if (hasReminder) {
-          activeReminderTasks++;
-          const hasNotifId = Array.isArray(t.notificationId)
-            ? t.notificationId.length > 0
-            : Boolean(t.notificationId);
-          if (!hasNotifId) {
-            activeTasksMissingNotifId++;
+          let isAlreadyPastToday = false;
+          if (dateStr === todayStr && t.time && typeof t.time === 'string') {
+            const timeParts = t.time.replace(/(am|pm)/i, '').trim().split(':');
+            let hh = parseInt(timeParts[0], 10);
+            const mm = parseInt(timeParts[1], 10) || 0;
+            if (!isNaN(hh)) {
+              if (/pm/i.test(t.time) && hh < 12) hh += 12;
+              if (/am/i.test(t.time) && hh === 12) hh = 0;
+              if (hh * 60 + mm <= nowMinutesOfDay) {
+                isAlreadyPastToday = true;
+              }
+            }
+          }
+          if (!isAlreadyPastToday) {
+            activeReminderTasks++;
+            const hasNotifId = Array.isArray(t.notificationId)
+              ? t.notificationId.length > 0
+              : Boolean(t.notificationId);
+            if (!hasNotifId) {
+              activeTasksMissingNotifId++;
+            }
           }
         }
       }

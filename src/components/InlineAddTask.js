@@ -109,11 +109,22 @@ const InlineAddTask = React.memo(function InlineAddTask({ sectionId, isActive, o
     }
   };
 
-  const [selectedDate, setSelectedDate] = useState(getCompletionDate(sectionId));
+  const [selectedDate, setSelectedDate] = useState(() => getCompletionDate(sectionId));
+  const hasManuallyPickedDateRef = useRef(false);
 
   useEffect(() => {
+    hasManuallyPickedDateRef.current = false;
     setSelectedDate(getCompletionDate(sectionId));
   }, [sectionId]);
+
+  // Refresh default date whenever the inline add form opens so overnight sessions
+  // (e.g. mounted on Dec 8, used on Dec 9) never create tasks with yesterday's date.
+  useEffect(() => {
+    if (isEditing) {
+      hasManuallyPickedDateRef.current = false;
+      setSelectedDate(getCompletionDate(sectionId));
+    }
+  }, [isEditing, sectionId]);
 
   const getCalendarMarkedDates = () => {
     const todayStr = dayjs().format('YYYY-MM-DD');
@@ -177,7 +188,8 @@ const InlineAddTask = React.memo(function InlineAddTask({ sectionId, isActive, o
     const boardRepeatConfig = customRepeat || (isEventsBoard ? { preset: 'every_year' } : (isExpensesBoard ? { preset: 'every_month' } : null));
     const hasDefaultRepeat = Boolean(boardRepeatConfig && boardRepeatConfig.preset && boardRepeatConfig.preset !== 'None');
 
-    const startDateStr = dayjs(selectedDate).format('YYYY-MM-DD');
+    const effectiveDate = hasManuallyPickedDateRef.current ? selectedDate : getCompletionDate(sectionId);
+    const startDateStr = dayjs(effectiveDate).format('YYYY-MM-DD');
     let endDateStr = startDateStr;
     if (hasDefaultRepeat) {
       let dur = activeBoard?.repeatDuration;
@@ -187,7 +199,7 @@ const InlineAddTask = React.memo(function InlineAddTask({ sectionId, isActive, o
       dur = dur || (isExpensesBoard ? { count: 12, unit: 'month' } : { count: 10, unit: 'year' });
       const count = parseInt(dur.count, 10) || (boardRepeatConfig.preset === 'every_year' ? 10 : 12);
       const unit = dur.unit || (boardRepeatConfig.preset === 'every_year' ? 'year' : 'month');
-      endDateStr = dayjs(selectedDate).add(count, unit).format('YYYY-MM-DD');
+      endDateStr = dayjs(effectiveDate).add(count, unit).format('YYYY-MM-DD');
     }
 
     const defaultReminderVal = resolveEffectiveDefaultReminder(themeState, targetBoardId);
@@ -319,6 +331,7 @@ const InlineAddTask = React.memo(function InlineAddTask({ sectionId, isActive, o
     setHabitPreset('daily');
     setSelectedPackingCategory('Carry-On');
     setSelectedMediaCategory('Books');
+    hasManuallyPickedDateRef.current = false;
     setSelectedDate(getCompletionDate(sectionId));
     setIsEditing(false);
     Keyboard.dismiss();
@@ -611,6 +624,7 @@ const InlineAddTask = React.memo(function InlineAddTask({ sectionId, isActive, o
               firstDay={getFirstDayOfWeek(i18n.language)}
               current={selectedDate}
               onDayPress={(day) => {
+                hasManuallyPickedDateRef.current = true;
                 setSelectedDate(day.dateString);
                 setShowDatePicker(false);
               }}
@@ -708,10 +722,12 @@ const InlineAddTask = React.memo(function InlineAddTask({ sectionId, isActive, o
         currentMonth={dayjs(selectedDate).month()}
         onSelectYear={(year) => {
           const newDate = dayjs(selectedDate).year(year).format('YYYY-MM-DD');
+          hasManuallyPickedDateRef.current = true;
           setSelectedDate(newDate);
         }}
         onSelectMonthYear={(year, month) => {
           const newDate = dayjs(selectedDate).year(year).month(month).format('YYYY-MM-DD');
+          hasManuallyPickedDateRef.current = true;
           setSelectedDate(newDate);
         }}
         colors={colors}

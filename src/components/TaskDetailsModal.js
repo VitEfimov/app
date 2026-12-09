@@ -17,7 +17,7 @@ if (Platform.OS !== 'web') {
 import { updateTask, deleteTask, updateRecurringSeries, deleteRecurringSeries } from '../features/taskSlice';
 import { Ionicons, MaterialIcons } from '@expo/vector-icons';
 import { useTheme, hexToRgba } from '../styles/ThemeContext';
-import { getFirstDayOfWeek } from '../utils/filters';
+import { getFirstDayOfWeek, getTaskDateStr } from '../utils/filters';
 import dayjs from 'dayjs';
 import * as Localization from 'expo-localization';
 import Svg, { Path, Circle, Rect, Polyline, Line } from 'react-native-svg';
@@ -648,10 +648,7 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
       const initialSubtasks = normalizeSubtasks(task.subtasks);
       const initialPriority = (task.priority || 'none').toLowerCase();
       const initialBoardId = task.boardId || 'main';
-      const rawDate = task.completionDate || task.dateString || task.dueDate || task.date || '';
-      const initialDate = (typeof rawDate === 'string' && rawDate.includes('T'))
-        ? rawDate.split('T')[0]
-        : (rawDate ? dayjs(rawDate).format('YYYY-MM-DD') : '');
+      const initialDate = getTaskDateStr(task) || '';
       const initialTimeVal = task.time || null;
 
       let config = task.repeatConfig || { preset: task.repeatFrequency || (task.repeat === 'yearly' ? 'every_year' : 'None') };
@@ -942,7 +939,6 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
   const executeSave = async ({ updateSeries = false } = {}) => {
     const currentNotes = notesRef.current ? notesRef.current.getText() : notes;
     let updates = {};
-    if (taskName !== task.taskname) updates.name = taskName;
 
     const initialAttachments = task.description?.attachments || (task.description?.img ? [{ id: 'legacy_img', type: 'image', uri: task.description.img }] : []);
     if (currentNotes !== stripHtml(task.description?.text) || JSON.stringify(attachments) !== JSON.stringify(initialAttachments)) {
@@ -956,15 +952,25 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
 
     const snap = initialSnapshotRef.current;
     const baseTime = snap ? snap.time : (task.time || null);
-    const baseDate = snap ? snap.date : (task.completionDate || '');
+    const baseDate = snap ? snap.date : (getTaskDateStr(task) || '');
     const baseReminder = snap ? snap.reminder : (task.reminder || 'None');
     const baseIsAlarm = snap ? snap.isAlarm : (task.isAlarm || false);
     const baseKeepAllDay = snap ? snap.keepNotificationAllDay : (task.keepNotificationAllDay || false);
-    const baseName = snap ? snap.taskName : (task.taskname || '');
+    const baseName = snap ? snap.taskName : (task.taskname || task.name || '');
 
-    if ((selectedTime || null) !== (task.time || null)) updates.time = selectedTime;
-    if (selectedTime) updates.hasUserSelectedTime = true;
-    if (selectedDate !== (task.completionDate || '')) updates.completionDate = selectedDate;
+    const dateChanged = selectedDate !== baseDate;
+    const timeChanged = (selectedTime || null) !== (baseTime || null);
+    const reminderChanged = reminder !== baseReminder;
+    const isAlarmChanged = isAlarm !== baseIsAlarm;
+    const keepNotificationAllDayChanged = keepNotificationAllDay !== baseKeepAllDay;
+    const nameChanged = taskName !== baseName;
+
+    if (nameChanged) updates.name = taskName;
+    if (timeChanged) {
+      updates.time = selectedTime;
+      if (selectedTime) updates.hasUserSelectedTime = true;
+    }
+    if (dateChanged) updates.completionDate = selectedDate;
     if (priority !== (task.priority || 'none').toLowerCase()) updates.priority = priority;
     if (selectedBoardId !== (task.boardId || 'main')) updates.boardId = selectedBoardId;
 
@@ -974,8 +980,7 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
 
     const initialConfig = task.repeatConfig || { preset: task.repeatFrequency || 'None' };
     const repeatConfigChanged = JSON.stringify(repeatConfig) !== JSON.stringify(initialConfig);
-    const dateChanged = selectedDate !== baseDate;
-    const repeatStartDateChanged = repeatStartDate !== (task.repeatStartDate || task.completionDate || '');
+    const repeatStartDateChanged = repeatStartDate !== (task.repeatStartDate || getTaskDateStr(task) || '');
     const repeatEndDateChanged = repeatEndDate !== (task.repeatEndDate || '');
 
     if (repeatConfigChanged) {
@@ -987,12 +992,6 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
       if (repeatStartDateChanged || effectiveStartDate !== (task.repeatStartDate || '')) updates.repeatStartDate = effectiveStartDate;
       if (repeatEndDateChanged || effectiveEndDate !== (task.repeatEndDate || '')) updates.repeatEndDate = effectiveEndDate;
     }
-
-    const timeChanged = (selectedTime || null) !== (baseTime || null);
-    const reminderChanged = reminder !== baseReminder;
-    const isAlarmChanged = isAlarm !== baseIsAlarm;
-    const keepNotificationAllDayChanged = keepNotificationAllDay !== baseKeepAllDay;
-    const nameChanged = taskName !== baseName;
 
     if (isAlarmChanged) updates.isAlarm = isAlarm;
     if (keepNotificationAllDayChanged) updates.keepNotificationAllDay = keepNotificationAllDay;

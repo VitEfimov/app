@@ -8,6 +8,7 @@ import {
   PanResponder,
   Keyboard,
   Platform,
+  AppState,
   TouchableOpacity,
   ScrollView,
   Share,
@@ -231,7 +232,25 @@ export default function CalendarScreen({ navigation, route }) {
     }
   }, [jumpToTodayTrigger]);
 
-  const todayStr = useMemo(() => dayjs().format('YYYY-MM-DD'), []);
+  const [todayStr, setTodayStr] = useState(() => dayjs().format('YYYY-MM-DD'));
+  const todayStrRef = useRef(todayStr);
+  todayStrRef.current = todayStr;
+
+  // Refresh todayStr (and advance selectedDate if it was tracking yesterday) across midnight
+  useEffect(() => {
+    const sub = AppState?.addEventListener?.('change', (nextState) => {
+      if (nextState === 'active') {
+        const currentToday = dayjs().format('YYYY-MM-DD');
+        const prevToday = todayStrRef.current;
+        if (currentToday !== prevToday) {
+          setTodayStr(currentToday);
+          setSelectedDate(prev => (prev === prevToday ? currentToday : prev));
+          setCalendarMonth(prev => (prev === prevToday ? currentToday : prev));
+        }
+      }
+    });
+    return () => sub?.remove?.();
+  }, []);
 
   // Selection & Options State
   const [isDayOptionsVisible, setIsDayOptionsVisible] = useState(false);

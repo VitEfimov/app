@@ -1435,6 +1435,17 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
     // Unchanged tasks retain exact object identity (minimal RAM churn)
     assert.strictEqual(day8.tasks.find(t => t.id === 'cal_ext_2'), initialTasks[1]);
     assert.strictEqual(day8.tasks.find(t => t.id === 'bday_3'), initialTasks[2]);
+
+    // Cutoff at 11:59:30 PM on Dec 8 -> Dec 8 uncompleted task moves to Dec 9 right after 11:59 PM cutoff
+    const day8Cutoff = applyAutoManageRulesToTasks({
+      tasks: day8.tasks,
+      boards,
+      themeState,
+      now: new Date(2026, 11, 8, 23, 59, 30),
+    });
+    assert.strictEqual(day8Cutoff.hasChanges, true);
+    assert.strictEqual(day8Cutoff.transferredTasks.length, 1);
+    assert.strictEqual(day8Cutoff.tasks.find(t => t.id === 'tf_1').dateString, '2026-12-09');
   });
 
   test('BG-02: Minimal-RAM Background Health Checker validates all critical subsystems, auto-heals, throttles, and is wired into backgroundTasks & App', async () => {
@@ -1458,10 +1469,12 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
       success: (m, d) => logged.push({ level: 'success', m, d }),
     };
 
-    // Case 1: All healthy -> compact snapshot < 1.5KB, zero warnings
+    // Case 1: All healthy (including past-time-today & far-future recurring tasks without notificationId) -> compact snapshot < 1.5KB, zero warnings
     const healthySnap = await runBackgroundHealthCheckAsync({
       tasks: [
-        { id: 't1', taskname: 'Today task', boardId: 'main', completionDate: '2026-12-08', dateString: '2026-12-08', completed: false, reminder: 'At time of event', notificationId: ['n1'] },
+        { id: 't1', taskname: 'Today future task', boardId: 'main', completionDate: '2026-12-08', dateString: '2026-12-08', time: '14:00', completed: false, reminder: 'At time of event', notificationId: ['n1'] },
+        { id: 't_past_today', taskname: 'Wakeup', boardId: 'main', completionDate: '2026-12-08', dateString: '2026-12-08', time: '08:05', completed: false, reminder: 'At time of event' },
+        { id: 't_far_future', taskname: 'Next year birthday', boardId: 'main', completionDate: '2027-10-21', dateString: '2027-10-21', time: '09:00', completed: false, reminder: '1 day before' },
       ],
       boards: [{ id: 'main', name: 'Main', type: 'standard' }],
       themeState: { autoTransferMode: 'today', calendarSyncEnabled: true, lastCalendarSyncAt: '2026-12-08T08:00:00.000Z' },
@@ -1554,5 +1567,18 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
     // Verify BoardScreen focus highlight uses ref timer with 2500ms and does not cancel it on route.params cleanup
     const boardSrc = fs.readFileSync(path.resolve('src/screens/BoardScreen.js'), 'utf8');
     assert.match(boardSrc, /highlightTimerRef\.current\s*=\s*setTimeout\([\s\S]{0,120}setHighlightedTaskId\(null\)[\s\S]{0,60},\s*2500\)/, 'Notification focus highlight must disappear after 2.5s (2500ms) using highlightTimerRef');
+
+    // Verify InlineAddTask and CalendarScreen refresh today's date across midnight so new tasks never get yesterday's date
+    const inlineAddSrc = fs.readFileSync(path.resolve('src/components/InlineAddTask.js'), 'utf8');
+    assert.match(inlineAddSrc, /hasManuallyPickedDateRef/, 'InlineAddTask must recompute fresh section date unless user manually picked a date');
+    assert.match(inlineAddSrc, /if\s*\(isEditing\)\s*\{[\s\S]{0,120}setSelectedDate\(getCompletionDate\(sectionId\)\)/, 'InlineAddTask must refresh selectedDate when form opens');
+
+    const calendarSrc = fs.readFileSync(path.resolve('src/screens/CalendarScreen.js'), 'utf8');
+    assert.match(calendarSrc, /const \[todayStr, setTodayStr\] = useState/, 'CalendarScreen must track todayStr in state rather than freezing it in useMemo([])');
+
+    // Verify TaskDetailsModal only sends completionDate when dateChanged is true (prevents ISO-vs-YYYY-MM-DD false dirty & reverting date)
+    const modalSrc = fs.readFileSync(path.resolve('src/components/TaskDetailsModal.js'), 'utf8');
+    assert.match(modalSrc, /if\s*\(dateChanged\)\s*updates\.completionDate\s*=\s*selectedDate;/, 'TaskDetailsModal must only dispatch completionDate when dateChanged is true');
+    assert.doesNotMatch(modalSrc, /if\s*\(selectedDate\s*!==\s*\(task\.completionDate\s*\|\|\s*''\)\)/, 'TaskDetailsModal must not compare YYYY-MM-DD selectedDate against raw ISO task.completionDate');
   });
 });

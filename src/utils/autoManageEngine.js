@@ -210,6 +210,10 @@ export function applyAutoManageRulesToTasks({
     };
 
     const isOverdue = taskDateStr < todayStr;
+    const { hour: cutoffHour, minute: cutoffMinute } = parseAutoRescheduleCutoff(settings.autoRescheduleTime);
+    const rescheduleTimeToday = nowDayjs.hour(cutoffHour).minute(cutoffMinute).second(0).millisecond(0);
+    const isCurrentCutoffPassed = nowDayjs.isAfter(rescheduleTimeToday);
+    const isTodayPastCutoff = taskDateStr === todayStr && isCurrentCutoffPassed;
 
     if (task.completed) {
       if (settings.removePriorityWhenCompleted && task.priority && task.priority !== 'none') {
@@ -222,14 +226,14 @@ export function applyAutoManageRulesToTasks({
           tasksToDelete.push(task.id || task._id);
         }
       }
-    } else if (isOverdue) {
-      const daysOverdue = actualToday.diff(taskDate, 'day');
-      if (settings.autoDeleteOverdueDays > 0 && daysOverdue >= settings.autoDeleteOverdueDays) {
+    } else if (isOverdue || isTodayPastCutoff) {
+      const daysOverdue = isOverdue ? actualToday.diff(taskDate, 'day') : 0;
+      if (isOverdue && settings.autoDeleteOverdueDays > 0 && daysOverdue >= settings.autoDeleteOverdueDays) {
         tasksToDelete.push(task.id || task._id);
       } else {
         let priorityDidIncrease = false;
 
-        if (settings.increasePriorityWhenOverdue) {
+        if (isOverdue && settings.increasePriorityWhenOverdue) {
           const curPrio = updatedTask.priority || 'none';
           if (settings.priorityFrequency === 'daily') {
             if (daysOverdue >= 2 && curPrio !== 'high') {
@@ -265,7 +269,7 @@ export function applyAutoManageRulesToTasks({
           settings.autoTransferMode !== 'none' &&
           isTaskEligibleForAutoTransfer(task, taskBoardType)
         ) {
-          if (settings.increasePriorityWhenOverdue && !priorityDidIncrease && updatedTask.priority !== 'high') {
+          if (isOverdue && settings.increasePriorityWhenOverdue && !priorityDidIncrease && updatedTask.priority !== 'high') {
             const curPrio = updatedTask.priority || 'none';
             if (curPrio === 'none' || curPrio === 'low') {
               ensureClone().priority = 'medium';
@@ -275,10 +279,6 @@ export function applyAutoManageRulesToTasks({
               taskChanged = true;
             }
           }
-
-          const { hour, minute } = parseAutoRescheduleCutoff(settings.autoRescheduleTime);
-          const rescheduleTimeToday = nowDayjs.hour(hour).minute(minute).second(0).millisecond(0);
-          const isCurrentCutoffPassed = nowDayjs.isAfter(rescheduleTimeToday);
 
           let targetDate = actualToday;
           if (settings.autoTransferMode === 'today') {
