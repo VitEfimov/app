@@ -1273,13 +1273,33 @@ export async function registerForPushNotificationsAsync(themeState = {}) {
 import customParseFormat from 'dayjs/plugin/customParseFormat';
 
 dayjs.extend(customParseFormat);
+// Bounded 5-second dedup map (max 50 scalar entries) to prevent identical burst reschedules
+// from hammering Android AlarmManager / NotificationManager multiple times in the same second.
+const RECENT_TASK_REMINDER_SCHEDULES = new Map();
+const RECENT_SCHEDULE_DEDUP_MS = 5000;
+
 export async function scheduleTaskReminder(taskName, reminderValue, completionDateStr, timeStr, taskId = null, isAlarm = false, themeState = {}, advancedOptions = {}) {
   if (Platform.OS === 'web') return [];
-  DevLogger.info(`scheduleTaskReminder called for task: ${taskName}`, { reminderValue, completionDateStr, timeStr, isAlarm, advancedOptions });
   if (!completionDateStr) {
     DevLogger.warn(`scheduleTaskReminder: No completionDateStr provided, aborting`);
     return [];
   }
+
+  if (taskId) {
+    const dedupKey = `${taskId}|${reminderValue || ''}|${advancedOptions?.dateString || completionDateStr}|${timeStr || ''}|${isAlarm ? '1' : '0'}|${advancedOptions?.keepNotificationAllDay ? '1' : '0'}|${advancedOptions?.snoozedUntil || ''}`;
+    const nowMs = Date.now();
+    const prevEntry = RECENT_TASK_REMINDER_SCHEDULES.get(dedupKey);
+    if (prevEntry && nowMs - prevEntry.ts < RECENT_SCHEDULE_DEDUP_MS) {
+      return prevEntry.ids;
+    }
+    if (RECENT_TASK_REMINDER_SCHEDULES.size >= 50) {
+      RECENT_TASK_REMINDER_SCHEDULES.clear();
+    }
+    // Store pending entry synchronously BEFORE any `await` to collapse parallel bursts
+    RECENT_TASK_REMINDER_SCHEDULES.set(dedupKey, { ts: nowMs, ids: [] });
+  }
+
+  DevLogger.info(`scheduleTaskReminder called for task: ${taskName}`, { reminderValue, completionDateStr, timeStr, isAlarm, advancedOptions });
   
   if (taskId) {
     await cancelNotification(null, taskId);
@@ -1401,7 +1421,10 @@ export async function scheduleTaskReminder(taskName, reminderValue, completionDa
     if (!targetDate.isValid()) {
       targetDate = dayjs(completionDateStr).hour(9).minute(0).second(0);
     }
-    if (reminderValue === 'Day of' || reminderValue === 'At time of task' || reminderValue === '0 min before' || isAlarm) {
+    // Only schedule an all-day 9:00 AM alert when the reminder is explicitly day-based ("Day of")
+    // or the user explicitly enabled Alarm mode. Do NOT fabricate a 9:00 AM alert for time-relative
+    // reminders ("At time of task", "0 min before") when the task has no due time (--:--).
+    if (reminderValue === 'Day of' || isAlarm) {
       const dayOfId = await scheduleExactTaskReminder(
         taskName,
         targetDate.toDate(),
@@ -1428,16 +1451,18 @@ export async function scheduleTaskReminder(taskName, reminderValue, completionDa
 
     let offset = offsets[reminderValue];
     if (!offset) {
-      const match = String(reminderValue).match(/^(\d+)\s*(min|minute|hr|hour|day)s?\s*before$/i);
+      const match = String(reminderValue).match(/^(\d+)\s*(min|minute|hr|hour|day|week)s?\s*before$/i);
       if (match) {
         const num = parseInt(match[1], 10);
         const u = match[2].toLowerCase();
-        const unit = u.startsWith('min') ? 'minute' : (u.startsWith('hr') || u.startsWith('hour')) ? 'hour' : 'day';
+        const unit = u.startsWith('min') ? 'minute' : (u.startsWith('hr') || u.startsWith('hour')) ? 'hour' : u.startsWith('week') ? 'week' : 'day';
         offset = { amount: num, unit };
       }
     }
 
-    if (offset) {
+    // Skip minute/hour offset reminders when no task time is set so we never fire unexpected
+    // notifications relative to a synthetic 9:00 AM default. Day/week offsets (e.g. "1 day before") still run.
+    if (offset && (timeStr || offset.unit === 'day' || offset.unit === 'week')) {
       let reminderDate = targetDate.subtract(offset.amount, offset.unit);
       const remId = await scheduleExactTaskReminder(
         taskName,
@@ -1497,6 +1522,10 @@ export async function scheduleTaskReminder(taskName, reminderValue, completionDa
     }
   }
 
+  if (taskId) {
+    const dedupKey = `${taskId}|${reminderValue || ''}|${advancedOptions?.dateString || completionDateStr}|${timeStr || ''}|${isAlarm ? '1' : '0'}|${advancedOptions?.keepNotificationAllDay ? '1' : '0'}|${advancedOptions?.snoozedUntil || ''}`;
+    RECENT_TASK_REMINDER_SCHEDULES.set(dedupKey, { ts: Date.now(), ids });
+  }
   return ids;
 }
 

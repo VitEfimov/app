@@ -1873,15 +1873,24 @@ export const rolloverHabitTasks = () => async (dispatch, getState) => {
     return updates;
 };
 
-export const processAutoManageTasks = (force = false) => async (dispatch, getState) => {
-    await dispatch(rolloverHabitTasks());
-    const state = getState();
+let isAutoManageInProgress = false;
 
+export const processAutoManageTasks = (force = false) => async (dispatch, getState) => {
     const now = Date.now();
+    // Synchronous re-entrancy & throttle guard BEFORE any `await` so concurrent callers
+    // at startup (App.js + BoardScreen focus + AppState) never execute 3-4 duplicate passes in parallel.
+    if (isAutoManageInProgress) {
+        return;
+    }
     if (!force && now - lastAutoManageRun < 60000) {
         return;
     }
+    isAutoManageInProgress = true;
     lastAutoManageRun = now;
+
+    try {
+    await dispatch(rolloverHabitTasks());
+    const state = getState();
 
     const tasks = state.taskReducer.tasks;
     if (!tasks || tasks.length === 0) return;
@@ -1992,6 +2001,9 @@ export const processAutoManageTasks = (force = false) => async (dispatch, getSta
     }
 
     syncRecurringAutomations(getState);
+    } finally {
+        isAutoManageInProgress = false;
+    }
 };
 
 export const executePendingCleanup = () => async (dispatch, getState) => {

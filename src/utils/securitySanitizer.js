@@ -40,6 +40,10 @@ const ANDROID_INTENT_HIJACK_PATTERN = /(?:^intent:\/\/|#Intent\b|;\s*(?:componen
 // Private mobile app sandbox paths that external apps must never access via file:// or content:// share intents
 const PRIVATE_SANDBOX_PATH_PATTERN = /(?:^|[\/\\])(?:\.\.[\/\\]|data[\/\\](?:data|user[\/\\]\d+)[\/\\]com\.vitvalef\.taskcalendar|shared_prefs|mmkv|databases|keystore)/i;
 
+// Legitimate flat cache files staged by expo-share-intent (File(context.cacheDir, fileName)) on Android/iOS.
+// Must NOT contain path traversal (`..`) or touch sensitive subdirectories (`shared_prefs`, `databases`, `files`, etc.).
+const SAFE_SHARE_STAGING_CACHE_PATTERN = /^(?:file:\/\/)?\/data\/(?:data|user\/\d+)\/com\.vitvalef\.taskcalendar\/cache\/[^\/\\]+$/i;
+
 /**
  * Validates that an email is a clean, well-formed string (preventing SQL/NoSQL injection in auth)
  */
@@ -505,23 +509,23 @@ export function validateIncomingDeepLinkOrIntent(rawDeepLink) {
  */
 export function sanitizeIncomingShareIntent(shareIntent) {
   if (!shareIntent || typeof shareIntent !== 'object') {
-    return { isValid: false, cleanText: '', safeFiles: [], blockedUris: [] };
+    return { isValid: false, cleanText: '', cleanUrl: '', metaTitle: '', safeFiles: [], blockedUris: [] };
   }
 
   const blockedUris = [];
   const safeFiles = [];
 
-  const rawFiles = Array.isArray(shareIntent.value)
-    ? shareIntent.value
-    : Array.isArray(shareIntent.files)
+  const rawFiles = Array.isArray(shareIntent.files)
     ? shareIntent.files
+    : Array.isArray(shareIntent.value)
+    ? shareIntent.value
     : typeof shareIntent.value === 'object' && shareIntent.value
     ? [shareIntent.value]
     : [];
 
   for (const file of rawFiles) {
     if (!file || typeof file !== 'object') continue;
-    const rawUri = String(file.contentUri || file.path || file.uri || '').trim();
+    const rawUri = String(file.path || file.filePath || file.uri || file.contentUri || '').trim();
     if (!rawUri) continue;
 
     let decodedUri = rawUri;
@@ -529,11 +533,17 @@ export function sanitizeIncomingShareIntent(shareIntent) {
       decodedUri = decodeURIComponent(rawUri);
     } catch (e) {}
 
-    // Block path traversal (`../`), private sandbox directories (`/data/data/com.vitvalef.taskcalendar`),
-    // Android Intent URIs, or executable javascript:/data:text/html URIs
+    const hasTraversal = /(?:^|[\/\\])\.\.(?:[\/\\]|$)/.test(rawUri) || /(?:^|[\/\\])\.\.(?:[\/\\]|$)/.test(decodedUri);
+    const isShareStagingCacheFile =
+      !hasTraversal &&
+      SAFE_SHARE_STAGING_CACHE_PATTERN.test(rawUri) &&
+      SAFE_SHARE_STAGING_CACHE_PATTERN.test(decodedUri);
+
+    // Block path traversal (`../`), private sandbox directories (`/data/data/com.vitvalef.taskcalendar/shared_prefs`, etc.),
+    // Android Intent URIs, or executable javascript:/data:text/html URIs — while allowing expo-share-intent's own flat cache staging file.
     if (
-      PRIVATE_SANDBOX_PATH_PATTERN.test(rawUri) ||
-      PRIVATE_SANDBOX_PATH_PATTERN.test(decodedUri) ||
+      hasTraversal ||
+      (!isShareStagingCacheFile && (PRIVATE_SANDBOX_PATH_PATTERN.test(rawUri) || PRIVATE_SANDBOX_PATH_PATTERN.test(decodedUri))) ||
       ANDROID_INTENT_HIJACK_PATTERN.test(rawUri) ||
       DANGEROUS_URI_SCHEMES.test(rawUri)
     ) {
@@ -541,18 +551,58 @@ export function sanitizeIncomingShareIntent(shareIntent) {
       continue;
     }
 
+    // Normalize bare POSIX absolute paths (returned by expo-share-intent Android File.path) to file:// URIs
+    const normalizedUri = rawUri.startsWith('/') ? `file://${rawUri}` : rawUri;
+    const fallbackName = rawUri.split(/[\/\\]/).pop() || '';
+    const safeFileName = String(file.fileName || fallbackName)
+      .replace(/[\/\\:*?"<>|\x00-\x1f]/g, '_')
+      .slice(0, 120);
+
     safeFiles.push({
       ...file,
-      uri: rawUri,
-      fileName: String(file.fileName || '').replace(/[^\w.\- ()]/g, '_').slice(0, 120),
+      uri: normalizedUri,
+      fileName: safeFileName,
     });
   }
 
+  // Extract shared link (expo-share-intent webUrl / iOS weburls[])
+  const rawUrl =
+    typeof shareIntent.webUrl === 'string' && shareIntent.webUrl.trim()
+      ? shareIntent.webUrl.trim()
+      : Array.isArray(shareIntent.weburls) && typeof shareIntent.weburls[0]?.url === 'string'
+      ? shareIntent.weburls[0].url.trim()
+      : '';
+
+  let cleanUrl = '';
+  if (rawUrl) {
+    const isBlockedUrl =
+      ANDROID_INTENT_HIJACK_PATTERN.test(rawUrl) ||
+      DANGEROUS_URI_SCHEMES.test(rawUrl) ||
+      PRIVATE_SANDBOX_PATH_PATTERN.test(rawUrl);
+    if (isBlockedUrl) {
+      blockedUris.push(rawUrl);
+    } else if (/^https?:\/\//i.test(rawUrl)) {
+      cleanUrl = rawUrl.replace(/\0/g, '').slice(0, 4096);
+    }
+  }
+
+  const rawMetaTitle =
+    typeof shareIntent.meta?.title === 'string'
+      ? shareIntent.meta.title
+      : typeof shareIntent.title === 'string'
+      ? shareIntent.title
+      : '';
+  const metaTitle = rawMetaTitle
+    .replace(/\0/g, '')
+    .trim()
+    .slice(0, 500)
+    .replace(/\b(?:javascript|vbscript|intent):[^\s)\]]+/gi, '[blocked-unsafe-uri]');
+
   const rawText =
-    typeof shareIntent.value === 'string'
-      ? shareIntent.value
-      : typeof shareIntent.text === 'string'
+    typeof shareIntent.text === 'string'
       ? shareIntent.text
+      : typeof shareIntent.value === 'string'
+      ? shareIntent.value
       : typeof shareIntent.description === 'string'
       ? shareIntent.description
       : '';
@@ -564,8 +614,10 @@ export function sanitizeIncomingShareIntent(shareIntent) {
     .replace(/\b(?:javascript|vbscript|intent):[^\s)\]]+/gi, '[blocked-unsafe-uri]');
 
   return {
-    isValid: Boolean(cleanText.trim().length > 0 || safeFiles.length > 0),
+    isValid: Boolean(cleanText.trim().length > 0 || cleanUrl.length > 0 || safeFiles.length > 0),
     cleanText,
+    cleanUrl,
+    metaTitle,
     safeFiles,
     blockedUris,
   };

@@ -554,24 +554,47 @@ export const DEFAULT_REMINDER_OPTIONS = [
 ];
 
 /**
+ * Returns true if a reminder string is day/week-based (e.g. "Day of", "1 day before", "1 week before")
+ * and therefore meaningful on all-day tasks without a specific due time.
+ */
+export const isDayBasedReminder = (reminderVal) => {
+  if (!reminderVal || typeof reminderVal !== 'string') return false;
+  const norm = reminderVal.trim().toLowerCase();
+  if (norm === 'day of') return true;
+  return /\b(?:day|days|week|weeks)\s+before\b/i.test(norm);
+};
+
+/**
  * Resolves the effective default reminder for a board/task (Google Calendar style):
  * 1. Explicit per-board default reminder in `themeState.boardDefaultReminders[boardId]`
  * 2. Legacy expenses board default reminder in `themeState.boardExpensesSettings[boardId]?.defaultReminder`
  * 3. Global default reminder (`themeState.defaultReminderTime` when `defaultReminderEnabled` is true)
  * 4. If `whenSelectingTime` is true and global default is not explicitly set, falls back to `themeState.defaultReminderTime || '30 min before'`
+ *
+ * When `hasTime` is false (quick-added task with no due time `--:--`), time-relative defaults
+ * like "At time of task" or "30 min before" return 'None' so no unexpected 9:00 AM notification fires;
+ * day-based defaults ("1 day before", "Day of") still apply.
  */
-export const resolveEffectiveDefaultReminder = (themeState = {}, boardId = 'main', { whenSelectingTime = false } = {}) => {
+export const resolveEffectiveDefaultReminder = (themeState = {}, boardId = 'main', { whenSelectingTime = false, hasTime = true } = {}) => {
+  const filterByTime = (val) => {
+    if (!val || val === 'None') return 'None';
+    if (!hasTime && !whenSelectingTime && !isDayBasedReminder(val)) {
+      return 'None';
+    }
+    return val;
+  };
+
   const bKey = boardId || 'main';
   const boardOverride = themeState?.boardDefaultReminders?.[bKey];
   if (boardOverride && boardOverride !== 'default') {
-    return boardOverride;
+    return filterByTime(boardOverride);
   }
   const expenseDefault = themeState?.boardExpensesSettings?.[bKey]?.defaultReminder;
   if (expenseDefault && expenseDefault !== 'default') {
-    return expenseDefault;
+    return filterByTime(expenseDefault);
   }
   if (themeState?.defaultReminderEnabled) {
-    return themeState?.defaultReminderTime || '30 min before';
+    return filterByTime(themeState?.defaultReminderTime || '30 min before');
   }
   if (whenSelectingTime && themeState?.defaultReminderTime !== 'None') {
     return themeState?.defaultReminderTime || '30 min before';

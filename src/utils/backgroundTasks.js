@@ -187,8 +187,20 @@ export async function runHeadlessCalendarSyncIfDueAsync(themeState, tasks = [], 
   }
 }
 
+// Synchronous concurrency & cooldown guard (scalars only — zero extra RAM)
+// Prevents Android WorkManager/BackgroundFetch from executing overlapping copies at the same second.
+let isBackgroundTaskRunning = false;
+let lastBackgroundTaskRunMs = 0;
+const BACKGROUND_TASK_MIN_COOLDOWN_MS = 60 * 1000;
+
 // Define the headless background task globally
 TaskManager.defineTask(BACKGROUND_NOTIFICATION_TASK, async () => {
+  const nowMs = Date.now();
+  if (isBackgroundTaskRunning || (lastBackgroundTaskRunMs > 0 && nowMs - lastBackgroundTaskRunMs < BACKGROUND_TASK_MIN_COOLDOWN_MS)) {
+    return BackgroundFetch.BackgroundFetchResult.NoData;
+  }
+  isBackgroundTaskRunning = true;
+  lastBackgroundTaskRunMs = nowMs;
   try {
     const themeJson = await CryptoStorage.getItem('customTheme');
     const activeTaskKey = await resolveActiveTaskStorageKeyAsync();
@@ -322,6 +334,8 @@ TaskManager.defineTask(BACKGROUND_NOTIFICATION_TASK, async () => {
   } catch (error) {
     console.error('Background fetch failed:', error);
     return BackgroundFetch.BackgroundFetchResult.Failed;
+  } finally {
+    isBackgroundTaskRunning = false;
   }
 });
 

@@ -1581,4 +1581,135 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
     assert.match(modalSrc, /if\s*\(dateChanged\)\s*updates\.completionDate\s*=\s*selectedDate;/, 'TaskDetailsModal must only dispatch completionDate when dateChanged is true');
     assert.doesNotMatch(modalSrc, /if\s*\(selectedDate\s*!==\s*\(task\.completionDate\s*\|\|\s*''\)\)/, 'TaskDetailsModal must not compare YYYY-MM-DD selectedDate against raw ISO task.completionDate');
   });
+
+  test('SHARE-01: Incoming OS shares handle images, links, PDFs, audio, video, and mixed content without losing data while blocking sandbox exfiltration', async () => {
+    const { buildTasksFromShareIntentAsync } = await import('../src/utils/shareIntentHandler.js');
+
+    const copiedFiles = [];
+    const mockFs = {
+      documentDirectory: 'file:///app/docs/',
+      copyAsync: async ({ from, to }) => {
+        copiedFiles.push({ from, to });
+      },
+    };
+
+    // 1. Android expo-share-intent staged cache image (bare POSIX path without file://)
+    const imgRes = await buildTasksFromShareIntentAsync(
+      {
+        type: 'media',
+        text: null,
+        webUrl: null,
+        files: [
+          {
+            path: '/data/user/0/com.vitvalef.taskcalendar/cache/IMG_20261211_101500.jpg',
+            fileName: 'IMG_20261211_101500.jpg',
+            mimeType: 'image/jpeg',
+            size: 204800,
+          },
+        ],
+      },
+      { activeBoardId: 'main', persistFiles: true, fileSystemOverride: mockFs }
+    );
+    assert.strictEqual(imgRes.isValid, true);
+    assert.strictEqual(imgRes.tasks.length, 1);
+    assert.strictEqual(imgRes.tasks[0].boardId, 'main');
+    assert.strictEqual(imgRes.tasks[0].description.attachments.length, 1);
+    assert.strictEqual(imgRes.tasks[0].description.attachments[0].type, 'image');
+    assert.ok(imgRes.tasks[0].description.img.startsWith('file:///app/docs/shared_'));
+    assert.strictEqual(copiedFiles[0].from, 'file:///data/user/0/com.vitvalef.taskcalendar/cache/IMG_20261211_101500.jpg');
+
+    // 2. Shared web link (webUrl + meta.title, text is null)
+    const linkRes = await buildTasksFromShareIntentAsync(
+      {
+        type: 'weburl',
+        text: null,
+        webUrl: 'https://example.com/article/react-native',
+        meta: { title: 'React Native Guide' },
+        files: null,
+      },
+      { activeBoardId: 'work', persistFiles: false }
+    );
+    assert.strictEqual(linkRes.isValid, true);
+    assert.strictEqual(linkRes.tasks.length, 1);
+    assert.strictEqual(linkRes.tasks[0].boardId, 'work');
+    assert.strictEqual(linkRes.tasks[0].taskname, 'React Native Guide');
+    assert.strictEqual(linkRes.tasks[0].description.url, 'https://example.com/article/react-native');
+    assert.ok(linkRes.tasks[0].description.text.includes('https://example.com/article/react-native'));
+
+    // 3. Shared PDF + Audio + Video files without text (previously silently dropped!)
+    const filesRes = await buildTasksFromShareIntentAsync(
+      {
+        type: 'file',
+        text: null,
+        webUrl: null,
+        files: [
+          { path: '/data/user/0/com.vitvalef.taskcalendar/cache/Отчет_2026.pdf', fileName: 'Отчет_2026.pdf', mimeType: 'application/pdf', size: 12000 },
+          { path: 'content://media/external/audio/media/42', fileName: 'voice_note.m4a', mimeType: 'audio/mp4', size: 8000 },
+          { path: 'content://media/external/video/media/99', fileName: 'clip.mp4', mimeType: 'video/mp4', size: 500000 },
+        ],
+      },
+      { activeBoardId: 'main', persistFiles: true, fileSystemOverride: mockFs }
+    );
+    assert.strictEqual(filesRes.isValid, true);
+    assert.strictEqual(filesRes.tasks.length, 1);
+    assert.strictEqual(filesRes.tasks[0].description.attachments.length, 3);
+    assert.strictEqual(filesRes.tasks[0].description.attachments[0].type, 'file');
+    assert.strictEqual(filesRes.tasks[0].description.attachments[0].name, 'Отчет_2026.pdf');
+    assert.strictEqual(filesRes.tasks[0].description.attachments[1].type, 'audio');
+    assert.strictEqual(filesRes.tasks[0].description.attachments[2].type, 'video');
+
+    // 4. Sandbox traversal / sensitive directory exfiltration STILL blocked
+    const evilRes = await buildTasksFromShareIntentAsync(
+      {
+        type: 'file',
+        text: null,
+        webUrl: 'javascript:alert(1)',
+        files: [
+          { path: '/data/user/0/com.vitvalef.taskcalendar/cache/../shared_prefs/secrets.xml', fileName: 'secrets.xml' },
+          { path: 'file:///data/data/com.vitvalef.taskcalendar/databases/tasks.db', fileName: 'tasks.db' },
+        ],
+      },
+      { activeBoardId: 'main', persistFiles: false }
+    );
+    assert.strictEqual(evilRes.isValid, false);
+    assert.strictEqual(evilRes.tasks.length, 0);
+    assert.strictEqual(evilRes.blockedUris.length, 3);
+
+    // 5. App.js uses resetOnBackground: false and buildTasksFromShareIntentAsync
+    const appSrc = fs.readFileSync(path.resolve('App.js'), 'utf8');
+    assert.match(appSrc, /useShareIntent\(\{\s*resetOnBackground:\s*false\s*\}\)/, 'App.js must disable resetOnBackground so share intents survive cold-start/share-sheet transitions');
+    assert.match(appSrc, /buildTasksFromShareIntentAsync/, 'App.js must delegate incoming shares to buildTasksFromShareIntentAsync');
+  });
+
+  test('NOTIF-01: Tasks created without a due time do not inherit time-relative defaults or fire fabricated 9:00 AM reminders', () => {
+    const themeSrc = fs.readFileSync(path.resolve('src/features/themeSlice.js'), 'utf8');
+    assert.match(themeSrc, /export const isDayBasedReminder/, 'themeSlice must classify day-based vs time-relative reminders');
+    assert.match(themeSrc, /hasTime\s*=\s*true/, 'resolveEffectiveDefaultReminder must accept hasTime option');
+
+    const inlineAddSrc = fs.readFileSync(path.resolve('src/components/InlineAddTask.js'), 'utf8');
+    assert.match(inlineAddSrc, /resolveEffectiveDefaultReminder\(themeState,\s*targetBoardId,\s*\{\s*hasTime:\s*false\s*\}\)/, 'InlineAddTask must pass { hasTime: false } when creating tasks without a time');
+
+    const notifSrc = fs.readFileSync(path.resolve('src/utils/notifications.js'), 'utf8');
+    assert.match(notifSrc, /if\s*\(reminderValue === 'Day of' \|\| isAlarm\)/, 'scheduleTaskReminder must NOT fire synthetic 9:00 AM alert for "At time of task" when task has no time');
+    assert.match(notifSrc, /if\s*\(offset && \(timeStr \|\| offset\.unit === 'day' \|\| offset\.unit === 'week'\)\)/, 'scheduleTaskReminder must skip minute/hour offset reminders when task has no time');
+  });
+
+  test('PERF-STARTUP-01: Cold start unblocks UI immediately after local hydration, and auto-manage / background fetch / reminder scheduling enforce concurrency & dedup locks', () => {
+    const appSrc = fs.readFileSync(path.resolve('App.js'), 'utf8');
+    assert.match(appSrc, /const runPostStartupSyncAsync = async \(\) =>/, 'App.js must run checkAuth, fetchTasks, auto-manage & calendar sync non-blocking after hydration');
+    assert.match(appSrc, /setTimeout\(\(\) => \{\s*runPostStartupSyncAsync\(\);\s*\},\s*50\)/, 'App.js must defer heavy post-startup network/sync pipeline so loading screen dismisses fast');
+
+    const sliceSrc = fs.readFileSync(path.resolve('src/features/taskSlice.js'), 'utf8');
+    assert.match(sliceSrc, /let isAutoManageInProgress = false;/, 'processAutoManageTasks must enforce synchronous re-entrancy lock');
+    const lockIdx = sliceSrc.indexOf('isAutoManageInProgress = true;');
+    const rolloverIdx = sliceSrc.indexOf('await dispatch(rolloverHabitTasks());', sliceSrc.indexOf('export const processAutoManageTasks'));
+    assert.ok(lockIdx > 0 && rolloverIdx > lockIdx, 'isAutoManageInProgress lock must be acquired synchronously BEFORE awaiting rolloverHabitTasks()');
+
+    const bgSrc = fs.readFileSync(path.resolve('src/utils/backgroundTasks.js'), 'utf8');
+    assert.match(bgSrc, /let isBackgroundTaskRunning = false;/, 'BACKGROUND_NOTIFICATION_TASK must enforce synchronous concurrency lock');
+    assert.match(bgSrc, /BACKGROUND_TASK_MIN_COOLDOWN_MS/, 'BACKGROUND_NOTIFICATION_TASK must enforce minimum cooldown between consecutive triggers');
+
+    const notifSrc = fs.readFileSync(path.resolve('src/utils/notifications.js'), 'utf8');
+    assert.match(notifSrc, /RECENT_TASK_REMINDER_SCHEDULES/, 'scheduleTaskReminder must deduplicate identical burst calls within 5s');
+  });
 });

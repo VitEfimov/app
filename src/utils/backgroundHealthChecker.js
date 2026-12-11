@@ -125,14 +125,20 @@ export async function runBackgroundHealthCheckAsync({
       }
 
       // Check upcoming/today tasks within the active 7-day OS scheduling horizon
-      // (skipping far-future recurring instances > 7 days out and today's tasks whose time already passed)
+      // (skipping far-future recurring instances > 7 days out, today's tasks whose time already passed,
+      // and no-time tasks carrying only a time-relative reminder that intentionally doesn't fire at 9:00 AM)
       if (dateStr && dateStr >= todayStr && dateStr <= horizonStr) {
-        const hasReminder = Boolean(
-          (t.reminder && t.reminder !== 'None') ||
+        const reminderStr = typeof t.reminder === 'string' ? t.reminder.trim() : '';
+        const hasTaskTime = Boolean(t.time && String(t.time).trim() && String(t.time).trim() !== '--:--');
+        const isDayBasedRem =
+          reminderStr.toLowerCase() === 'day of' ||
+          /\b(?:day|days|week|weeks)\s+before\b/i.test(reminderStr);
+        const hasActiveReminder = Boolean(
           t.isAlarm ||
-          t.keepNotificationAllDay
+          t.keepNotificationAllDay ||
+          (reminderStr && reminderStr !== 'None' && (hasTaskTime || isDayBasedRem))
         );
-        if (hasReminder) {
+        if (hasActiveReminder) {
           let isAlreadyPastToday = false;
           if (dateStr === todayStr && t.time && typeof t.time === 'string') {
             const timeParts = t.time.replace(/(am|pm)/i, '').trim().split(':');

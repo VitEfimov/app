@@ -202,7 +202,9 @@ const InlineAddTask = React.memo(function InlineAddTask({ sectionId, isActive, o
       endDateStr = dayjs(effectiveDate).add(count, unit).format('YYYY-MM-DD');
     }
 
-    const defaultReminderVal = resolveEffectiveDefaultReminder(themeState, targetBoardId);
+    // InlineAddTask creates tasks without a specific time (--:--), so only day-based default reminders
+    // (like "1 day before" or "Day of") should auto-apply; time-relative defaults wait until a time is chosen.
+    const defaultReminderVal = resolveEffectiveDefaultReminder(themeState, targetBoardId, { hasTime: false });
 
     const seriesId = hasDefaultRepeat ? ('series_' + Date.now().toString() + Math.random().toString(36).substr(2, 9)) : undefined;
 

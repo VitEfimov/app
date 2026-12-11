@@ -202,10 +202,13 @@ function InitApp() {
   const [loadingDismissed, setLoadingDismissed] = useState(false);
   const loadingFadeAnim = useRef(new Animated.Value(1)).current;
   const [isUnlocked, setIsUnlocked] = useState(false);
+  const isUnlockedRef = useRef(isUnlocked);
+  isUnlockedRef.current = isUnlocked;
   const [isAppBackgrounded, setIsAppBackgrounded] = useState(false);
   const [pendingNotificationPayload, setPendingNotificationPayload] = useState(null);
-  const shareIntentResult = Platform.OS !== 'web' ? useShareIntent() : null;
+  const shareIntentResult = Platform.OS !== 'web' ? useShareIntent({ resetOnBackground: false }) : null;
   const { hasShareIntent, shareIntent, resetShareIntent } = shareIntentResult || {};
+  const processingShareRef = useRef(false);
   const appPin = useSelector(state => state.themeReducer?.appPin);
   const blockScreenshots = useSelector(state => state.themeReducer?.blockScreenshots);
   const vibrationEnabled = useSelector(state => state.themeReducer?.vibrationEnabled);
@@ -597,45 +600,56 @@ function InitApp() {
         // Signal that state is hydrated — mounts AppNavigator, BoardScreen & CalendarScreen behind the loading screen
         setIsHydrated(true);
 
-        // Run background tasks registration & push notification setup
-        await registerBackgroundFetchAsync();
-        registerForPushNotificationsAsync(storageMap.customTheme ? JSON.parse(storageMap.customTheme) : {}).catch(err => {
-          console.warn('registerForPushNotificationsAsync init warning:', err);
-        });
-
-        // Perform checkAuth only if a remembered user session exists
-        if (authenticatedEmail) {
-          const { checkAuth } = require('./src/features/userSlice');
-          const authRes = await dispatch(checkAuth());
-          console.log("[InitApp Debug] checkAuth result:", authRes);
-        }
-
-        // Fetch/sync latest tasks with remote DB
-        await dispatch(fetchTasks());
-        try {
-          const { processAutoManageTasks, performScheduledCalendarSync, performForegroundCalendarSync } = require('./src/features/taskSlice');
-          const { updateRecurringAutomations } = require('./src/utils/notifications');
-          await dispatch(processAutoManageTasks());
-          const latestState = store.getState();
-          updateRecurringAutomations(latestState.themeReducer, latestState.taskReducer?.tasks || [], true).catch(() => {});
-          // Catch up any missed 8am / 12pm / 5pm calendar sync slot on startup, or run fast differential sync
-          if (latestState.themeReducer?.calendarSyncEnabled && Platform.OS !== 'web') {
-            const schedRes = await dispatch(performScheduledCalendarSync(false));
-            if (!schedRes?.ran) {
-              dispatch(performForegroundCalendarSync()).catch(() => {});
-            }
-          }
-          // Run throttled low-RAM health check after startup
+        // Kick off heavy network, auth, notification, auto-manage & calendar sync work NON-BLOCKING
+        // so the loading screen dismisses in ~400ms instead of waiting 15-20s on network/OS calls.
+        const customThemeParsed = storageMap.customTheme ? (() => { try { return JSON.parse(storageMap.customTheme); } catch { return {}; } })() : {};
+        const runPostStartupSyncAsync = async () => {
           try {
-            const { runForegroundHealthCheckIfDueAsync } = require('./src/utils/backgroundHealthChecker');
-            const postState = store.getState();
-            runForegroundHealthCheckIfDueAsync({
-              tasks: postState.taskReducer?.tasks || [],
-              boards: postState.userReducer?.boards || [],
-              themeState: postState.themeReducer || {},
-            }).catch(() => {});
-          } catch (e) {}
-        } catch (e) {}
+            registerBackgroundFetchAsync().catch(() => {});
+            registerForPushNotificationsAsync(customThemeParsed).catch(err => {
+              console.warn('registerForPushNotificationsAsync init warning:', err);
+            });
+
+            if (authenticatedEmail) {
+              const { checkAuth } = require('./src/features/userSlice');
+              await dispatch(checkAuth());
+            }
+
+            // Fetch/sync latest tasks with remote DB in background
+            await dispatch(fetchTasks());
+
+            const { processAutoManageTasks, performScheduledCalendarSync, performForegroundCalendarSync } = require('./src/features/taskSlice');
+            const { updateRecurringAutomations } = require('./src/utils/notifications');
+            await dispatch(processAutoManageTasks());
+
+            const latestState = store.getState();
+            updateRecurringAutomations(latestState.themeReducer, latestState.taskReducer?.tasks || [], true).catch(() => {});
+
+            // Catch up any missed 8am / 12pm / 5pm calendar sync slot on startup, or run fast differential sync
+            if (latestState.themeReducer?.calendarSyncEnabled && Platform.OS !== 'web') {
+              const schedRes = await dispatch(performScheduledCalendarSync(false));
+              if (!schedRes?.ran) {
+                dispatch(performForegroundCalendarSync()).catch(() => {});
+              }
+            }
+
+            // Run throttled low-RAM health check after startup
+            try {
+              const { runForegroundHealthCheckIfDueAsync } = require('./src/utils/backgroundHealthChecker');
+              const postState = store.getState();
+              runForegroundHealthCheckIfDueAsync({
+                tasks: postState.taskReducer?.tasks || [],
+                boards: postState.userReducer?.boards || [],
+                themeState: postState.themeReducer || {},
+              }).catch(() => {});
+            } catch (e) {}
+          } catch (e) {
+            console.warn('Post-startup background sync warning:', e);
+          }
+        };
+        setTimeout(() => {
+          runPostStartupSyncAsync();
+        }, 50);
       } catch (e) {
         console.error("Initialization failed", e);
       } finally {
@@ -659,95 +673,91 @@ function InitApp() {
   }, []);
 
   useEffect(() => {
-    if (hasShareIntent && shareIntent && ready) {
-      const sanitizedShare = sanitizeIncomingShareIntent(shareIntent);
-      if (!sanitizedShare.isValid) {
-        resetShareIntent();
-        return;
-      }
+    if (!hasShareIntent || !shareIntent || !ready || processingShareRef.current) return;
 
-      let notes = [];
-      let imgUri = '';
-      let attachments = [];
+    processingShareRef.current = true;
+    let cancelled = false;
 
-      if (sanitizedShare.safeFiles.length > 0) {
-        // Validated shared file(s) or image(s) from browser or external app
-        const files = sanitizedShare.safeFiles;
-
-        for (let i = 0; i < files.length; i++) {
-          const file = files[i];
-          if (!file) continue;
-          const uri = file.uri || file.contentUri || file.path || '';
-          const isImg = file.mimeType?.startsWith('image/') || file.type?.startsWith('image/') || /\.(jpg|jpeg|png|gif|webp)$/i.test(file.path || file.fileName || uri);
-          
-          if (isImg) {
-            if (!imgUri) imgUri = uri;
-            attachments.push({
-              id: `shared_img_${Date.now()}_${i}`,
-              type: 'image',
-              uri: uri,
-              name: file.fileName || `Photo-${Date.now()}.jpg`,
-              size: file.fileSize || file.size || 0,
-              mimeType: file.mimeType || file.type || 'image/jpeg'
-            });
-          } else if (uri) {
-            notes.push(`File: ${file.fileName || uri}`);
-          }
-        }
-      }
-
-      const text = sanitizedShare.cleanText;
-      if (typeof text === 'string' && text.trim().length > 0) {
-        const { parseSharedTasks } = require('./src/utils/taskShareParser');
-        const parsedTasks = parseSharedTasks(text, {
-          defaultImg: imgUri,
-          defaultAttachments: attachments,
-          themeReducer: store.getState().themeReducer
+    const handleIncomingShare = async () => {
+      try {
+        const { buildTasksFromShareIntentAsync } = require('./src/utils/shareIntentHandler');
+        const currentState = store.getState();
+        const activeBoardId = currentState.userReducer?.activeBoardId || 'main';
+        const result = await buildTasksFromShareIntentAsync(shareIntent, {
+          activeBoardId,
+          themeReducer: currentState.themeReducer || {},
+          persistFiles: Platform.OS !== 'web',
         });
 
-        if (parsedTasks && parsedTasks.length > 0) {
-          const { addMultipleTasks, addTask } = require('./src/features/taskSlice');
-          if (parsedTasks.length === 1) {
-            dispatch(addTask({ task: parsedTasks[0] }));
-            resetShareIntent();
-            if (navigationRef.isReady()) {
-              navigationRef.navigate('Board', { editTaskId: parsedTasks[0].id });
-            } else {
-              setPendingNotificationPayload({ type: 'task', taskId: parsedTasks[0].id, actionIdentifier: Notifications.DEFAULT_ACTION_IDENTIFIER });
-            }
-          } else {
-            dispatch(addMultipleTasks({ tasks: parsedTasks }));
-            resetShareIntent();
-            if (navigationRef.isReady()) {
-              navigationRef.navigate('Board', {});
-            }
-          }
+        if (cancelled) return;
+
+        if (!result.isValid || !result.tasks || result.tasks.length === 0) {
+          try {
+            const { DevLogger } = require('./src/utils/logger');
+            DevLogger.warn('[ShareIntent] Ignored empty or blocked incoming share', {
+              type: shareIntent?.type || null,
+              hasText: Boolean(shareIntent?.text || shareIntent?.value),
+              hasWebUrl: Boolean(shareIntent?.webUrl),
+              fileCount: Array.isArray(shareIntent?.files) ? shareIntent.files.length : 0,
+              blockedCount: result?.blockedUris?.length || 0,
+            });
+          } catch (e) {}
+          resetShareIntent?.();
           return;
         }
-      } else if (attachments.length > 0 || imgUri) {
-        const newTaskId = Date.now().toString();
-        dispatch(addTask({
-          task: {
-            id: newTaskId,
-            taskname: 'Shared Media',
-            description: { text: notes.join('\n'), img: imgUri, attachments: attachments, url: '' },
-            subtasks: [],
-            completed: false,
-            priority: 'none',
-            completionDate: dayjs().toISOString(),
-            time: null,
-            isShared: true,
-            doNotOverrideDate: true
-          }
-        }));
-        resetShareIntent();
-        if (navigationRef.isReady()) {
-          navigationRef.navigate('Board', { editTaskId: newTaskId });
+
+        const { addMultipleTasks, addTask } = require('./src/features/taskSlice');
+        const { setActiveBoardId } = require('./src/features/userSlice');
+        const firstTask = result.tasks[0];
+        const targetBoardId = firstTask?.boardId || (activeBoardId !== 'all' ? activeBoardId : 'main');
+
+        if (result.tasks.length === 1) {
+          dispatch(addTask({ task: firstTask }));
         } else {
-          setPendingNotificationPayload({ type: 'task', taskId: newTaskId, actionIdentifier: Notifications.DEFAULT_ACTION_IDENTIFIER });
+          dispatch(addMultipleTasks({ tasks: result.tasks }));
         }
+
+        dispatch(setActiveBoardId(targetBoardId));
+        resetShareIntent?.();
+
+        const isPinLocked = Boolean(currentState.themeReducer?.appPin && !isUnlockedRef.current);
+        const navParams =
+          result.tasks.length === 1
+            ? { editTaskId: firstTask.id, focusTaskId: firstTask.id, boardId: targetBoardId }
+            : { boardId: targetBoardId };
+
+        if (isPinLocked || !navigationRef.isReady()) {
+          if (result.tasks.length === 1) {
+            setPendingNotificationPayload({
+              type: 'task',
+              taskId: firstTask.id,
+              boardId: targetBoardId,
+              actionIdentifier: Notifications.DEFAULT_ACTION_IDENTIFIER,
+            });
+          }
+        } else {
+          try {
+            navigationRef.navigate('MainTabs', {
+              screen: 'Board',
+              params: navParams,
+            });
+          } catch (navErr) {
+            navigationRef.navigate('Board', navParams);
+          }
+        }
+      } catch (err) {
+        console.warn('Incoming share intent handling failed:', err);
+        resetShareIntent?.();
+      } finally {
+        processingShareRef.current = false;
       }
-    }
+    };
+
+    handleIncomingShare();
+
+    return () => {
+      cancelled = true;
+    };
   }, [hasShareIntent, shareIntent, ready, dispatch, resetShareIntent]);
 
   useEffect(() => {
