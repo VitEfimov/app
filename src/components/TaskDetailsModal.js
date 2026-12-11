@@ -440,6 +440,7 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
   const dictationSessionRef = useRef(null);
   const preRecordNotesRef = useRef('');
   const activeSoundRef = useRef(null);
+  const loadedAudioIdRef = useRef(null);
   const recPulseAnim = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
@@ -475,6 +476,7 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
         await activeSoundRef.current.unloadAsync();
         activeSoundRef.current = null;
       }
+      loadedAudioIdRef.current = null;
     } catch (_) { }
     setVoiceRecordState('idle');
     setVoiceRecordDurationMs(0);
@@ -1647,6 +1649,7 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
         await activeSoundRef.current.unloadAsync();
       } catch (_) { }
       activeSoundRef.current = null;
+      loadedAudioIdRef.current = null;
       setPlayingAudioId(null);
       setAudioPlaybackPosMs(0);
     }
@@ -1837,16 +1840,28 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
 
   const handleTogglePlayAudio = async (att) => {
     try {
-      if (playingAudioId === att.id && activeSoundRef.current) {
+      if (!att || !att.uri) return;
+
+      // Pause or resume if this exact attachment is already loaded in activeSoundRef
+      if (loadedAudioIdRef.current === att.id && activeSoundRef.current) {
         const status = await activeSoundRef.current.getStatusAsync();
-        if (status.isLoaded && status.isPlaying) {
-          await activeSoundRef.current.pauseAsync();
-          setPlayingAudioId(null);
-          return;
-        } else if (status.isLoaded) {
-          await activeSoundRef.current.playAsync();
-          setPlayingAudioId(att.id);
-          return;
+        if (status?.isLoaded) {
+          if (status.isPlaying) {
+            await activeSoundRef.current.pauseAsync();
+            setPlayingAudioId(null);
+            return;
+          } else {
+            const atEnd =
+              status.didJustFinish ||
+              (status.durationMillis > 0 && status.positionMillis >= status.durationMillis - 120);
+            const resumed = atEnd
+              ? await activeSoundRef.current.playFromPositionAsync(0)
+              : await activeSoundRef.current.playAsync();
+            if (resumed?.isLoaded && !resumed?.error) {
+              setPlayingAudioId(att.id);
+              return;
+            }
+          }
         }
       }
 
@@ -1856,34 +1871,114 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
           await activeSoundRef.current.unloadAsync();
         } catch (_) { }
         activeSoundRef.current = null;
+        loadedAudioIdRef.current = null;
       }
 
+      const rawUri = String(att.uri).trim();
+      const normalizedUri = rawUri.startsWith('/') ? `file://${rawUri}` : rawUri;
+
+      // Verify local audio file exists and is non-empty on native before loading ExoPlayer/AVPlayer
+      if (Platform.OS !== 'web' && normalizedUri.startsWith('file://')) {
+        try {
+          const info = await FileSystem.getInfoAsync(normalizedUri);
+          if (!info?.exists || (typeof info.size === 'number' && info.size <= 44)) {
+            try {
+              const { DevLogger } = require('../utils/logger');
+              DevLogger.warn('[VoicePlayer] Audio file missing or empty', {
+                uri: normalizedUri,
+                exists: Boolean(info?.exists),
+                size: info?.size ?? null,
+              });
+            } catch (_) { }
+            setPlayingAudioId(null);
+            Alert.alert(
+              t('Error') || 'Error',
+              'Audio file could not be found on this device.'
+            );
+            return;
+          }
+        } catch (_) { }
+      }
+
+      // Explicitly route Android playback to main speaker (not earpiece left over from VoiceNoteManager/SpeechRecognizer)
       await Audio.setAudioModeAsync({
         allowsRecordingIOS: false,
         playsInSilentModeIOS: true,
         shouldDuckAndroid: true,
+        playThroughEarpieceAndroid: false,
+        staysActiveInBackground: false,
       });
 
-      const { sound } = await Audio.Sound.createAsync(
-        { uri: att.uri },
-        { shouldPlay: true, rate: audioPlaybackRate, shouldCorrectPitch: true, progressUpdateIntervalMillis: 80 },
-        (status) => {
-          if (!status || !status.isLoaded) return;
-          setAudioPlaybackPosMs(status.positionMillis || 0);
-          setAudioPlaybackDurMs(status.durationMillis || att.durationMs || 1000);
-          if (status.didJustFinish) {
-            setPlayingAudioId(null);
-            setAudioPlaybackPosMs(0);
-          }
+      const onPlaybackStatusUpdate = (status) => {
+        if (!status) return;
+        if (status.error) {
+          try {
+            const { DevLogger } = require('../utils/logger');
+            DevLogger.warn('[VoicePlayer] Playback status error', { error: status.error, uri: normalizedUri });
+          } catch (_) { }
+          setPlayingAudioId(null);
+          return;
         }
+        if (!status.isLoaded) return;
+        setAudioPlaybackPosMs(status.positionMillis || 0);
+        if (status.durationMillis && status.durationMillis > 0) {
+          setAudioPlaybackDurMs(status.durationMillis);
+        }
+        if (status.didJustFinish) {
+          setPlayingAudioId(null);
+          setAudioPlaybackPosMs(0);
+          activeSoundRef.current?.setPositionAsync?.(0).catch(() => {});
+        }
+      };
+
+      // Load with shouldPlay: false and NO shouldCorrectPitch in initialStatus (prevents Android ExoPlayer WAV stall)
+      const { sound, status: loadStatus } = await Audio.Sound.createAsync(
+        { uri: normalizedUri },
+        { shouldPlay: false, volume: 1.0, isMuted: false, progressUpdateIntervalMillis: 80 },
+        onPlaybackStatusUpdate
       );
 
+      if (!loadStatus?.isLoaded) {
+        try { await sound.unloadAsync(); } catch (_) { }
+        setPlayingAudioId(null);
+        return;
+      }
+
       activeSoundRef.current = sound;
-      setPlayingAudioId(att.id);
-      setAudioPlaybackDurMs(att.durationMs || 1000);
-      HapticHelper.trigger('selection');
+      loadedAudioIdRef.current = att.id;
+      setAudioPlaybackPosMs(0);
+      setAudioPlaybackDurMs(loadStatus.durationMillis || att.durationMs || 1000);
+
+      if (audioPlaybackRate && audioPlaybackRate !== 1) {
+        try {
+          await sound.setRateAsync(audioPlaybackRate, true);
+        } catch (_) { }
+      }
+
+      let playStatus = await sound.playFromPositionAsync(0);
+      if (playStatus?.isLoaded && !playStatus.isPlaying) {
+        playStatus = await sound.playAsync();
+      }
+
+      if (playStatus?.isLoaded && !playStatus?.error) {
+        setPlayingAudioId(att.id);
+        HapticHelper.trigger('selection');
+      } else {
+        setPlayingAudioId(null);
+        try {
+          const { DevLogger } = require('../utils/logger');
+          DevLogger.warn('[VoicePlayer] Sound loaded but failed to start playing', {
+            uri: normalizedUri,
+            error: playStatus?.error || null,
+          });
+        } catch (_) { }
+      }
     } catch (e) {
       console.warn('[VoicePlayer] Playback error:', e);
+      try {
+        const { DevLogger } = require('../utils/logger');
+        DevLogger.warn('[VoicePlayer] Playback exception', { error: e?.message || String(e), uri: att?.uri });
+      } catch (_) { }
       setPlayingAudioId(null);
     }
   };
