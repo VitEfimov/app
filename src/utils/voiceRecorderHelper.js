@@ -420,7 +420,7 @@ export function createVoiceRecorderSession({
 /**
  * Standalone live speech-to-text session for dictating directly into task notes.
  */
-export function createStandaloneDictationSession({ language = 'en-US', onTranscript, onMetering } = {}) {
+export function createStandaloneDictationSession({ language = 'en-US', secondaryLanguage = '', onTranscript, onMetering } = {}) {
   let nativeSub = null;
   let webSpeech = null;
   let usingNative = false;
@@ -446,7 +446,7 @@ export function createStandaloneDictationSession({ language = 'en-US', onTranscr
             onMetering(evt.level || 0.2);
           }
         });
-        const ok = await nativeStartSpeechRecognition(language);
+        const ok = await nativeStartSpeechRecognition(language, secondaryLanguage || undefined);
         if (ok) {
           usingNative = true;
           return true;

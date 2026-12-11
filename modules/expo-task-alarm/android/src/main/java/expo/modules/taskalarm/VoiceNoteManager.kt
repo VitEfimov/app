@@ -8,6 +8,7 @@ import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -63,6 +64,7 @@ class VoiceNoteManager(
   private val meteringHistory = ArrayList<Double>()
   private var speechRecognizer: SpeechRecognizer? = null
   private var currentLanguageTag: String? = null
+  private var currentSecondaryLanguageTag: String? = null
   private val finalizedSentences = ArrayList<String>()
   private var currentPartialTranscript: String = ""
 
@@ -250,15 +252,16 @@ class VoiceNoteManager(
     return true
   }
 
-  fun startStandaloneSpeech(languageTag: String?): Boolean {
+  fun startStandaloneSpeech(languageTag: String?, secondaryLanguageTag: String? = null): Boolean {
     stopAndCleanupInternal(deleteFiles = false)
     finalizedSentences.clear()
     currentPartialTranscript = ""
     currentLanguageTag = languageTag
+    currentSecondaryLanguageTag = secondaryLanguageTag
     isStandaloneSpeech.set(true)
     isRecording.set(false)
     isPaused.set(false)
-    startSpeechRecognizerOnMainThread(languageTag)
+    startSpeechRecognizerOnMainThread(languageTag, secondaryLanguageTag)
     return true
   }
 
@@ -339,7 +342,7 @@ class VoiceNoteManager(
     }
   }
 
-  private fun startSpeechRecognizerOnMainThread(languageTag: String?) {
+  private fun startSpeechRecognizerOnMainThread(languageTag: String?, secondaryLanguageTag: String? = null) {
     mainHandler.post {
       try {
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
@@ -353,12 +356,18 @@ class VoiceNoteManager(
         speechRecognizer = recognizer
 
         val lang = if (!languageTag.isNullOrBlank()) languageTag else Locale.getDefault().toLanguageTag()
+        val secondaryLang = secondaryLanguageTag?.trim()?.takeIf { it.isNotEmpty() && !it.equals(lang, ignoreCase = true) }
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
           putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
           putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
           putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
           putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
           putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang)
+          // Android 14+ (API 34+) automatic dual-language switching when a secondary dictation language is configured
+          if (secondaryLang != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, RecognizerIntent.LANGUAGE_SWITCH_BALANCED)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES, arrayListOf(lang, secondaryLang))
+          }
           // Extended silence windows so dictation catches quiet pauses without cutting off early
           putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3500L)
           putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
@@ -389,7 +398,7 @@ class VoiceNoteManager(
             if (isStandaloneSpeech.get() && error != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS && error != SpeechRecognizer.ERROR_CLIENT) {
               mainHandler.postDelayed({
                 if (isStandaloneSpeech.get()) {
-                  startSpeechRecognizerOnMainThread(currentLanguageTag)
+                  startSpeechRecognizerOnMainThread(currentLanguageTag, currentSecondaryLanguageTag)
                 }
               }, 180L)
             }
@@ -418,7 +427,7 @@ class VoiceNoteManager(
             if (isStandaloneSpeech.get()) {
               mainHandler.postDelayed({
                 if (isStandaloneSpeech.get()) {
-                  startSpeechRecognizerOnMainThread(currentLanguageTag)
+                  startSpeechRecognizerOnMainThread(currentLanguageTag, currentSecondaryLanguageTag)
                 }
               }, 100L)
             }

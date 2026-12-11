@@ -626,15 +626,136 @@ const expoPresentationDelegatePatches = [
   },
 ];
 
+const EXPO_SHARE_INTENT_KT_PATH = path.join(
+  __dirname,
+  '..',
+  'node_modules',
+  'expo-share-intent',
+  'android',
+  'src',
+  'main',
+  'java',
+  'expo',
+  'modules',
+  'shareintent',
+  'ExpoShareIntentModule.kt'
+);
+
+const EXPO_SHARE_INTENT_HOOK_PATH = path.join(
+  __dirname,
+  '..',
+  'node_modules',
+  'expo-share-intent',
+  'build',
+  'useShareIntent.js'
+);
+
+const expoShareIntentKtPatches = [
+  {
+    name: 'fix-single-file-share-pair-bug-and-clipdata-fallback',
+    marker: 'val uri = intent.parcelable<Uri>(Intent.EXTRA_STREAM) ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri',
+    target: `                if (intent.action == Intent.ACTION_SEND) {
+                    val uri = intent.parcelable<Uri>(Intent.EXTRA_STREAM);
+                    if (uri != null) {
+                        notifyShareIntent(mapOf( "files" to arrayOf(getFileInfo(uri), "type" to "file")))
+                    } else {
+                        notifyError("empty uri for file sharing: " + intent.action)
+                    }`,
+    replacement: `                if (intent.action == Intent.ACTION_SEND) {
+                    val uri = intent.parcelable<Uri>(Intent.EXTRA_STREAM) ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+                    if (uri != null) {
+                        notifyShareIntent(mapOf("files" to arrayOf(getFileInfo(uri)), "type" to "file"))
+                    } else {
+                        notifyError("empty uri for file sharing: " + intent.action)
+                    }`,
+  },
+  {
+    name: 'safe-share-getfileinfo-null-guards',
+    marker: 'val mimeType = resolver.getType(uri) ?: "application/octet-stream"',
+    target: `            val queryResult: Cursor = resolver.query(uri, null, null, null, null)!!
+            queryResult.moveToFirst()
+            val fileName = queryResult.getString(queryResult.getColumnIndex(OpenableColumns.DISPLAY_NAME))
+            val fileSize = queryResult.getString(queryResult.getColumnIndex(OpenableColumns.SIZE))
+            queryResult.close()
+
+            val mimeType = resolver.getType(uri)!!
+
+            var mediaWidth: String? = null;
+            var mediaHeight: String? = null;
+            var mediaDuration: String? = null;
+            if (mimeType.startsWith("image/")) {
+                val options = BitmapFactory.Options().apply {
+                    inJustDecodeBounds = true
+                }
+                BitmapFactory.decodeStream(resolver.openInputStream(uri), null, options)
+                mediaHeight = options.outHeight.toString()
+                mediaWidth = options.outWidth.toString()
+            }`,
+    replacement: `            var fileName: String? = null
+            var fileSize: String? = null
+            try {
+                resolver.query(uri, null, null, null, null)?.use { queryResult ->
+                    if (queryResult.moveToFirst()) {
+                        val nameIdx = queryResult.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        val sizeIdx = queryResult.getColumnIndex(OpenableColumns.SIZE)
+                        if (nameIdx >= 0) fileName = queryResult.getString(nameIdx)
+                        if (sizeIdx >= 0) fileSize = queryResult.getString(sizeIdx)
+                    }
+                }
+            } catch (_: Exception) {}
+
+            val mimeType = resolver.getType(uri) ?: "application/octet-stream"
+
+            var mediaWidth: String? = null;
+            var mediaHeight: String? = null;
+            var mediaDuration: String? = null;
+            if (mimeType.startsWith("image/")) {
+                try {
+                    val options = BitmapFactory.Options().apply {
+                        inJustDecodeBounds = true
+                    }
+                    resolver.openInputStream(uri)?.use { stream ->
+                        BitmapFactory.decodeStream(stream, null, options)
+                    }
+                    if (options.outHeight > 0) mediaHeight = options.outHeight.toString()
+                    if (options.outWidth > 0) mediaWidth = options.outWidth.toString()
+                } catch (_: Exception) {}
+            }`,
+  },
+];
+
+const expoShareIntentHookPatches = [
+  {
+    name: 'refresh-share-intent-after-listener-ready',
+    marker: 'if (options.disabled || !isReady)',
+    target: `    useEffect(() => {
+        if (options.disabled)
+            return;
+        options.debug &&
+            console.debug("useShareIntent[mount]", getScheme(options), options);
+        refreshShareIntent();
+    }, [url, options.disabled]);`,
+    replacement: `    useEffect(() => {
+        if (options.disabled || !isReady)
+            return;
+        options.debug &&
+            console.debug("useShareIntent[mount]", getScheme(options), options);
+        refreshShareIntent();
+    }, [url, options.disabled, isReady]);`,
+  },
+];
+
 function run() {
   const res1 = applyPatchList(CALENDAR_MODULE_PATH, calendarModulePatches);
   const res2 = applyPatchList(JS_VALUES_MAPPERS_PATH, jsValuesMappersPatches);
   const res3 = applyPatchList(RN_MODAL_PATH, rnModalPatches);
   const res4 = applyPatchList(EXPO_PRESENTATION_DELEGATE_PATH, expoPresentationDelegatePatches);
+  const res5 = applyPatchList(EXPO_SHARE_INTENT_KT_PATH, expoShareIntentKtPatches);
+  const res6 = applyPatchList(EXPO_SHARE_INTENT_HOOK_PATH, expoShareIntentHookPatches);
 
-  const totalApplied = res1.applied + res2.applied + res3.applied + res4.applied;
-  const totalAlready = res1.alreadyPatched + res2.alreadyPatched + res3.alreadyPatched + res4.alreadyPatched;
-  const totalMissed = res1.missed + res2.missed + res3.missed + res4.missed;
+  const totalApplied = res1.applied + res2.applied + res3.applied + res4.applied + res5.applied + res6.applied;
+  const totalAlready = res1.alreadyPatched + res2.alreadyPatched + res3.alreadyPatched + res4.alreadyPatched + res5.alreadyPatched + res6.alreadyPatched;
+  const totalMissed = res1.missed + res2.missed + res3.missed + res4.missed + res5.missed + res6.missed;
 
   if (totalMissed > 0) {
     console.warn(`[patch-expo-calendar] Completed with ${totalMissed} unmatched patch(es) (applied=${totalApplied}, already=${totalAlready}).`);

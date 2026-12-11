@@ -1123,5 +1123,8 @@
   "Monochrome theme (Material You disabled)": "Монохромная тема (Material You отключён)",
   "Pure monochrome palette without Material You color tinting.": "Чистая монохромная палитра без цветового оттенка Material You.",
   "Golden": "Золотой",
-  "Brown": "Коричневый"
+  "Brown": "Коричневый",
+  "Secondary Dictation Language": "Дополнительный язык диктовки",
+  "Switch between two languages when dictating notes.": "Переключайтесь между двумя языками при диктовке заметок.",
+  "Switch dictation language": "Переключить язык диктовки"
 }

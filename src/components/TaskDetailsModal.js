@@ -431,6 +431,7 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
   const [voiceWaveformBars, setVoiceWaveformBars] = useState(() => Array.from({ length: DEFAULT_WAVEFORM_BARS }, () => 0.12));
   const [voiceLiveTranscript, setVoiceLiveTranscript] = useState('');
   const [isDictatingOnly, setIsDictatingOnly] = useState(false);
+  const [activeDictationLangMode, setActiveDictationLangMode] = useState('primary'); // 'primary' | 'secondary'
   const [playingAudioId, setPlayingAudioId] = useState(null);
   const [audioPlaybackPosMs, setAudioPlaybackPosMs] = useState(0);
   const [audioPlaybackDurMs, setAudioPlaybackDurMs] = useState(0);
@@ -441,7 +442,49 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
   const preRecordNotesRef = useRef('');
   const activeSoundRef = useRef(null);
   const loadedAudioIdRef = useRef(null);
+  const playingAudioIdRef = useRef(null);
+  const hasStartedPlaybackRef = useRef(false);
   const recPulseAnim = useRef(new Animated.Value(1)).current;
+
+  const primaryDictationLangCode = String(i18n?.language || 'en').split('-')[0].toLowerCase();
+  const secondaryDictationLangCode = String(themeState?.secondaryDictationLanguage || '').split('-')[0].toLowerCase();
+  const hasSecondaryDictationLang = Boolean(
+    secondaryDictationLangCode && secondaryDictationLangCode !== primaryDictationLangCode
+  );
+  const effectiveDictationLangCode =
+    hasSecondaryDictationLang && activeDictationLangMode === 'secondary'
+      ? secondaryDictationLangCode
+      : primaryDictationLangCode;
+
+  useEffect(() => {
+    if (!hasSecondaryDictationLang && activeDictationLangMode !== 'primary') {
+      setActiveDictationLangMode('primary');
+    }
+  }, [hasSecondaryDictationLang, activeDictationLangMode]);
+
+  const setPlayingAudioState = (id) => {
+    playingAudioIdRef.current = id;
+    setPlayingAudioId(id);
+  };
+
+  const stopActiveAudioPlayback = async () => {
+    hasStartedPlaybackRef.current = false;
+    if (activeSoundRef.current) {
+      const soundToStop = activeSoundRef.current;
+      activeSoundRef.current = null;
+      loadedAudioIdRef.current = null;
+      try {
+        await soundToStop.stopAsync();
+      } catch (_) { }
+      try {
+        await soundToStop.unloadAsync();
+      } catch (_) { }
+    } else {
+      loadedAudioIdRef.current = null;
+    }
+    setPlayingAudioState(null);
+    setAudioPlaybackPosMs(0);
+  };
 
   useEffect(() => {
     if (voiceRecordState === 'recording' || isDictatingOnly) {
@@ -472,17 +515,13 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
       }
     } catch (_) { }
     try {
-      if (activeSoundRef.current) {
-        await activeSoundRef.current.unloadAsync();
-        activeSoundRef.current = null;
-      }
-      loadedAudioIdRef.current = null;
+      await stopActiveAudioPlayback();
     } catch (_) { }
     setVoiceRecordState('idle');
     setVoiceRecordDurationMs(0);
     setVoiceLiveTranscript('');
     setIsDictatingOnly(false);
-    setPlayingAudioId(null);
+    setPlayingAudioState(null);
     setAudioPlaybackPosMs(0);
   };
 
@@ -1643,21 +1682,16 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
 
 
   const removeAttachment = async (id) => {
-    if (playingAudioId === id && activeSoundRef.current) {
-      try {
-        await activeSoundRef.current.stopAsync();
-        await activeSoundRef.current.unloadAsync();
-      } catch (_) { }
-      activeSoundRef.current = null;
-      loadedAudioIdRef.current = null;
-      setPlayingAudioId(null);
-      setAudioPlaybackPosMs(0);
+    if ((playingAudioId === id || loadedAudioIdRef.current === id) && activeSoundRef.current) {
+      await stopActiveAudioPlayback();
     }
     setAttachments(attachments.filter(a => a.id !== id));
   };
 
-  const getSpeechLocaleTag = () => {
-    const lang = i18n?.language || 'en';
+  const getSpeechLocaleTag = (overrideCode) => {
+    const lang = String(overrideCode || effectiveDictationLangCode || i18n?.language || 'en')
+      .split('-')[0]
+      .toLowerCase();
     const map = {
       en: 'en-US',
       ru: 'ru-RU',
@@ -1680,14 +1714,7 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
         dictationSessionRef.current = null;
         setIsDictatingOnly(false);
       }
-      if (activeSoundRef.current) {
-        try {
-          await activeSoundRef.current.stopAsync();
-          await activeSoundRef.current.unloadAsync();
-        } catch (_) { }
-        activeSoundRef.current = null;
-        setPlayingAudioId(null);
-      }
+      await stopActiveAudioPlayback();
 
       const currentNotesText = notesRef.current ? notesRef.current.getText() : notes;
       preRecordNotesRef.current = currentNotesText || '';
@@ -1790,6 +1817,44 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
     HapticHelper.trigger('success');
   };
 
+  const startDictationWithLang = async (langCode) => {
+    // Always stop any playing voice note cleanly before starting microphone dictation
+    await stopActiveAudioPlayback();
+
+    const currentNotesText = notesRef.current ? notesRef.current.getText() : notes;
+    preRecordNotesRef.current = currentNotesText || '';
+    setVoiceLiveTranscript('');
+
+    const targetCode = langCode || effectiveDictationLangCode;
+    const altCode = hasSecondaryDictationLang
+      ? (targetCode === primaryDictationLangCode ? secondaryDictationLangCode : primaryDictationLangCode)
+      : '';
+
+    const session = createStandaloneDictationSession({
+      language: getSpeechLocaleTag(targetCode),
+      secondaryLanguage: altCode ? getSpeechLocaleTag(altCode) : '',
+      onTranscript: ({ text }) => {
+        const spoken = (text || '').trim();
+        setVoiceLiveTranscript(spoken);
+        if (spoken) {
+          const merged = mergeTranscriptIntoNotes(preRecordNotesRef.current, spoken);
+          if (notesRef.current?.setText) notesRef.current.setText(merged);
+          setNotes(merged);
+        }
+      },
+    });
+
+    SecurityLockHelper.markPickingAttachment(true);
+    const started = await session.start();
+    SecurityLockHelper.markPickingAttachment(false);
+    if (started) {
+      dictationSessionRef.current = session;
+      setIsDictatingOnly(true);
+      HapticHelper.trigger('light');
+    }
+    return started;
+  };
+
   const handleToggleDictation = async () => {
     if (isDictatingOnly && dictationSessionRef.current) {
       const session = dictationSessionRef.current;
@@ -1807,34 +1872,37 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
     }
 
     try {
-      const currentNotesText = notesRef.current ? notesRef.current.getText() : notes;
-      preRecordNotesRef.current = currentNotesText || '';
-      setVoiceLiveTranscript('');
-
-      const session = createStandaloneDictationSession({
-        language: getSpeechLocaleTag(),
-        onTranscript: ({ text }) => {
-          const spoken = (text || '').trim();
-          setVoiceLiveTranscript(spoken);
-          if (spoken) {
-            const merged = mergeTranscriptIntoNotes(preRecordNotesRef.current, spoken);
-            if (notesRef.current?.setText) notesRef.current.setText(merged);
-            setNotes(merged);
-          }
-        },
-      });
-
-      SecurityLockHelper.markPickingAttachment(true);
-      const started = await session.start();
-      SecurityLockHelper.markPickingAttachment(false);
-      if (started) {
-        dictationSessionRef.current = session;
-        setIsDictatingOnly(true);
-        HapticHelper.trigger('light');
-      }
+      await startDictationWithLang(effectiveDictationLangCode);
     } catch (e) {
       SecurityLockHelper.markPickingAttachment(false);
       setIsDictatingOnly(false);
+    }
+  };
+
+  const handleSwitchDictationLanguage = async () => {
+    if (!hasSecondaryDictationLang) return;
+    const nextMode = activeDictationLangMode === 'primary' ? 'secondary' : 'primary';
+    const nextCode = nextMode === 'secondary' ? secondaryDictationLangCode : primaryDictationLangCode;
+    setActiveDictationLangMode(nextMode);
+    HapticHelper.trigger('selection');
+
+    // If dictation is already active, commit current transcript and restart seamlessly in the new language
+    if (isDictatingOnly && dictationSessionRef.current) {
+      try {
+        const prevSession = dictationSessionRef.current;
+        dictationSessionRef.current = null;
+        const finalTxt = await prevSession.stop();
+        if (finalTxt) {
+          const merged = mergeTranscriptIntoNotes(preRecordNotesRef.current, finalTxt);
+          preRecordNotesRef.current = merged;
+          if (notesRef.current?.setText) notesRef.current.setText(merged);
+          setNotes(merged);
+        }
+        await startDictationWithLang(nextCode);
+      } catch (e) {
+        SecurityLockHelper.markPickingAttachment(false);
+        setIsDictatingOnly(false);
+      }
     }
   };
 
@@ -1842,15 +1910,33 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
     try {
       if (!att || !att.uri) return;
 
+      // Stop live dictation if user taps play on a saved voice note
+      if (isDictatingOnly && dictationSessionRef.current) {
+        try {
+          const session = dictationSessionRef.current;
+          dictationSessionRef.current = null;
+          setIsDictatingOnly(false);
+          const finalTxt = await session.stop();
+          if (finalTxt) {
+            const merged = mergeTranscriptIntoNotes(preRecordNotesRef.current, finalTxt);
+            if (notesRef.current?.setText) notesRef.current.setText(merged);
+            setNotes(merged);
+          }
+          setVoiceLiveTranscript('');
+        } catch (_) { }
+      }
+
       // Pause or resume if this exact attachment is already loaded in activeSoundRef
       if (loadedAudioIdRef.current === att.id && activeSoundRef.current) {
         const status = await activeSoundRef.current.getStatusAsync();
         if (status?.isLoaded) {
           if (status.isPlaying) {
+            hasStartedPlaybackRef.current = false;
             await activeSoundRef.current.pauseAsync();
-            setPlayingAudioId(null);
+            setPlayingAudioState(null);
             return;
           } else {
+            hasStartedPlaybackRef.current = false;
             const atEnd =
               status.didJustFinish ||
               (status.durationMillis > 0 && status.positionMillis >= status.durationMillis - 120);
@@ -1858,21 +1944,14 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
               ? await activeSoundRef.current.playFromPositionAsync(0)
               : await activeSoundRef.current.playAsync();
             if (resumed?.isLoaded && !resumed?.error) {
-              setPlayingAudioId(att.id);
+              setPlayingAudioState(att.id);
               return;
             }
           }
         }
       }
 
-      if (activeSoundRef.current) {
-        try {
-          await activeSoundRef.current.stopAsync();
-          await activeSoundRef.current.unloadAsync();
-        } catch (_) { }
-        activeSoundRef.current = null;
-        loadedAudioIdRef.current = null;
-      }
+      await stopActiveAudioPlayback();
 
       const rawUri = String(att.uri).trim();
       const normalizedUri = rawUri.startsWith('/') ? `file://${rawUri}` : rawUri;
@@ -1890,7 +1969,7 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
                 size: info?.size ?? null,
               });
             } catch (_) { }
-            setPlayingAudioId(null);
+            setPlayingAudioState(null);
             Alert.alert(
               t('Error') || 'Error',
               'Audio file could not be found on this device.'
@@ -1916,7 +1995,8 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
             const { DevLogger } = require('../utils/logger');
             DevLogger.warn('[VoicePlayer] Playback status error', { error: status.error, uri: normalizedUri });
           } catch (_) { }
-          setPlayingAudioId(null);
+          hasStartedPlaybackRef.current = false;
+          setPlayingAudioState(null);
           return;
         }
         if (!status.isLoaded) return;
@@ -1924,10 +2004,21 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
         if (status.durationMillis && status.durationMillis > 0) {
           setAudioPlaybackDurMs(status.durationMillis);
         }
-        if (status.didJustFinish) {
-          setPlayingAudioId(null);
+        if (status.isPlaying) {
+          hasStartedPlaybackRef.current = true;
+        } else if (status.didJustFinish) {
+          hasStartedPlaybackRef.current = false;
+          setPlayingAudioState(null);
           setAudioPlaybackPosMs(0);
           activeSoundRef.current?.setPositionAsync?.(0).catch(() => {});
+        } else if (
+          hasStartedPlaybackRef.current &&
+          !status.isBuffering &&
+          playingAudioIdRef.current === att.id
+        ) {
+          // OS audio focus loss (e.g., incoming call, SpeechRecognizer, or another player) paused playback
+          hasStartedPlaybackRef.current = false;
+          setPlayingAudioState(null);
         }
       };
 
@@ -1940,12 +2031,13 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
 
       if (!loadStatus?.isLoaded) {
         try { await sound.unloadAsync(); } catch (_) { }
-        setPlayingAudioId(null);
+        setPlayingAudioState(null);
         return;
       }
 
       activeSoundRef.current = sound;
       loadedAudioIdRef.current = att.id;
+      hasStartedPlaybackRef.current = false;
       setAudioPlaybackPosMs(0);
       setAudioPlaybackDurMs(loadStatus.durationMillis || att.durationMs || 1000);
 
@@ -1961,10 +2053,10 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
       }
 
       if (playStatus?.isLoaded && !playStatus?.error) {
-        setPlayingAudioId(att.id);
+        setPlayingAudioState(att.id);
         HapticHelper.trigger('selection');
       } else {
-        setPlayingAudioId(null);
+        setPlayingAudioState(null);
         try {
           const { DevLogger } = require('../utils/logger');
           DevLogger.warn('[VoicePlayer] Sound loaded but failed to start playing', {
@@ -1979,7 +2071,8 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
         const { DevLogger } = require('../utils/logger');
         DevLogger.warn('[VoicePlayer] Playback exception', { error: e?.message || String(e), uri: att?.uri });
       } catch (_) { }
-      setPlayingAudioId(null);
+      hasStartedPlaybackRef.current = false;
+      setPlayingAudioState(null);
     }
   };
 
@@ -3493,29 +3586,61 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
                     </Text>
                   </TouchableOpacity>
 
-                  {isDictatingOnly && (
-                    <TouchableOpacity
-                      accessible={true}
-                      accessibilityRole="button"
-                      accessibilityLabel={t('Stop dictation') || 'Stop dictation'}
-                      onPress={handleToggleDictation}
-                      activeOpacity={0.75}
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        gap: 5,
-                        paddingVertical: 5,
-                        paddingHorizontal: 10,
-                        borderRadius: 10,
-                        backgroundColor: '#EF4444',
-                      }}
-                    >
-                      <IconMic color="#FFFFFF" size={14} />
-                      <Text style={{ fontSize: 12, fontWeight: '600', color: '#FFFFFF' }}>
-                        {t('Stop dictation') || 'Stop dictation'}
-                      </Text>
-                    </TouchableOpacity>
-                  )}
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    {hasSecondaryDictationLang && (
+                      <TouchableOpacity
+                        testID="dictation_lang_toggle_btn"
+                        accessible={true}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${t('Switch dictation language') || 'Switch dictation language'}: ${effectiveDictationLangCode.toUpperCase()}`}
+                        onPress={handleSwitchDictationLanguage}
+                        activeOpacity={0.75}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 4,
+                          paddingVertical: 4,
+                          paddingHorizontal: 9,
+                          borderRadius: 10,
+                          borderWidth: 1,
+                          borderColor: isDictatingOnly ? '#EF4444' : colors.borderColor,
+                          backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.04)',
+                        }}
+                      >
+                        <Text style={{ fontSize: 11, fontWeight: activeDictationLangMode === 'primary' ? '800' : '500', color: activeDictationLangMode === 'primary' ? colors.primary : colors.textSecondary }}>
+                          {primaryDictationLangCode.toUpperCase()}
+                        </Text>
+                        <Text style={{ fontSize: 10, color: colors.textSecondary }}>⇄</Text>
+                        <Text style={{ fontSize: 11, fontWeight: activeDictationLangMode === 'secondary' ? '800' : '500', color: activeDictationLangMode === 'secondary' ? colors.primary : colors.textSecondary }}>
+                          {secondaryDictationLangCode.toUpperCase()}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+
+                    {isDictatingOnly && (
+                      <TouchableOpacity
+                        accessible={true}
+                        accessibilityRole="button"
+                        accessibilityLabel={t('Stop dictation') || 'Stop dictation'}
+                        onPress={handleToggleDictation}
+                        activeOpacity={0.75}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 5,
+                          paddingVertical: 5,
+                          paddingHorizontal: 10,
+                          borderRadius: 10,
+                          backgroundColor: '#EF4444',
+                        }}
+                      >
+                        <IconMic color="#FFFFFF" size={14} />
+                        <Text style={{ fontSize: 12, fontWeight: '600', color: '#FFFFFF' }}>
+                          {t('Stop dictation') || 'Stop dictation'}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
                 </View>
               </View>
             </View>
@@ -3843,9 +3968,23 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
                 }}
               >
                 <IconMic color={isDictatingOnly ? '#EF4444' : colors.primary} size={20} />
-                <Text style={{ fontSize: 15, fontWeight: '600', color: isDictatingOnly ? '#EF4444' : colors.textPrimary }}>
+                <Text style={{ flex: 1, fontSize: 15, fontWeight: '600', color: isDictatingOnly ? '#EF4444' : colors.textPrimary }}>
                   {isDictatingOnly ? (t('Stop Dictation') || 'Stop Dictation') : (t('Dictate to Notes') || 'Dictate to Notes')}
                 </Text>
+                {hasSecondaryDictationLang && (
+                  <View
+                    style={{
+                      paddingHorizontal: 8,
+                      paddingVertical: 3,
+                      borderRadius: 8,
+                      backgroundColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.06)',
+                    }}
+                  >
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: colors.primary }}>
+                      {effectiveDictationLangCode.toUpperCase()}
+                    </Text>
+                  </View>
+                )}
               </TouchableOpacity>
 
               <TouchableOpacity

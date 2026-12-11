@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TouchableWithoutF
 import { useDispatch, useSelector } from 'react-redux';
 import { clearTasks, updateTask, batchSyncCalendarTasks, toggleBoardCalendarSync } from '../features/taskSlice';
 import { rescheduleAllActiveTasks, testAndroidDefaultNotification, scheduleLocalNotification } from '../utils/notifications';
-import { setTaskNameWrap, setFontSize, setProgressMode, setDefaultSnoozeTime, setThemeMode, setAppPin, setBiometricUnlockEnabled, setBlockScreenshots, setAlarmSound, setNotificationSound, setVibrationEnabled, setShowRecurringTasksOnBoard, setAndroidAutoEnabled, setDefaultReminderEnabled, setDefaultReminderTime, setBoardDefaultReminder, DEFAULT_REMINDER_OPTIONS, setDbSyncEnabled, setCalendarSyncEnabled, setCalendarAlarmsEnabled, setSelectedCalendarId, setSelectedCalendarIds, toggleSelectedCalendarId } from '../features/themeSlice';
+import { setTaskNameWrap, setFontSize, setProgressMode, setDefaultSnoozeTime, setThemeMode, setAppPin, setBiometricUnlockEnabled, setBlockScreenshots, setAlarmSound, setNotificationSound, setVibrationEnabled, setShowRecurringTasksOnBoard, setAndroidAutoEnabled, setDefaultReminderEnabled, setDefaultReminderTime, setBoardDefaultReminder, DEFAULT_REMINDER_OPTIONS, setDbSyncEnabled, setCalendarSyncEnabled, setCalendarAlarmsEnabled, setSelectedCalendarId, setSelectedCalendarIds, toggleSelectedCalendarId, setSecondaryDictationLanguage } from '../features/themeSlice';
 import { checkCalendarPermissionsAsync, requestCalendarPermissionsAsync, getWritableCalendarsAsync, getCalendarSyncScheduleStateAsync, getNextScheduledSyncTime, isBoardCalendarSyncEnabled, getBoardCalendarSyncKey, isCalendarSyncSupportedForBoard } from '../utils/calendarSync';
 import { getBoardColor } from '../utils/boardColors';
 import { registerBackgroundFetchAsync } from '../utils/backgroundTasks';
@@ -101,6 +101,14 @@ const IconTranslate = ({ color = '#6246EA', size = 20 }) => (
   <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
     <Path d="M5 8l6 6M4 14l6-6 2-3M2 5h12M7 2h1" />
     <Path d="M22 22l-5-10-5 10M14 18h6" />
+  </Svg>
+);
+
+const IconMic = ({ color = '#6246EA', size = 20 }) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+    <Path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
+    <Path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+    <Path d="M12 19v4M8 23h8" />
   </Svg>
 );
 
@@ -274,6 +282,7 @@ export default function SettingsScreen({ navigation }) {
 
   const [isThemeModalVisible, setThemeModalVisible] = useState(false);
   const [isLanguageModalVisible, setLanguageModalVisible] = useState(false);
+  const [isSecondaryLanguageModalVisible, setSecondaryLanguageModalVisible] = useState(false);
   const [isPrivacyModalVisible, setPrivacyModalVisible] = useState(false);
   const [isNotificationsExpanded, setIsNotificationsExpanded] = useState(true);
   const [isPrivacyExpanded, setIsPrivacyExpanded] = useState(false);
@@ -663,7 +672,7 @@ export default function SettingsScreen({ navigation }) {
   const primaryAccent = colors.primary || '#5D45DB';
   const iconBg = isDark ? 'rgba(93, 69, 219, 0.22)' : 'rgba(93, 69, 219, 0.12)';
 
-  const currentLanguageLabel = {
+  const LANGUAGE_LABELS = {
     en: 'English',
     ru: 'Русский',
     es: 'Español',
@@ -674,7 +683,11 @@ export default function SettingsScreen({ navigation }) {
     it: 'Italiano',
     hi: 'हिन्दी',
     ko: '한국어',
-  }[i18n.language] || 'English';
+  };
+  const currentLanguageLabel = LANGUAGE_LABELS[i18n.language] || 'English';
+  const secondaryDictationLanguageLabel = theme.secondaryDictationLanguage
+    ? (LANGUAGE_LABELS[theme.secondaryDictationLanguage] || theme.secondaryDictationLanguage)
+    : (t('None') || 'None');
 
   const currentThemeLabel = {
     system: t('System') || 'System',
@@ -1007,6 +1020,33 @@ export default function SettingsScreen({ navigation }) {
               </Text>
               <Text style={[styles.itemSubtitleValue, { color: colors.textSecondary }]}>
                 {currentLanguageLabel}
+              </Text>
+            </View>
+            <IconChevronRight color={colors.textSecondary} />
+          </TouchableOpacity>
+
+          <View style={[styles.divider, { backgroundColor: colors.borderColor || '#F0F0F4' }]} />
+
+          {/* Secondary Dictation Language Row */}
+          <TouchableOpacity
+            testID="settings_secondary_dictation_language_row"
+            activeOpacity={0.75}
+            onPress={() => setSecondaryLanguageModalVisible(true)}
+            style={styles.cardItemRow}
+            accessible={true}
+            accessibilityRole="button"
+            accessibilityLabel={`${t('Secondary Dictation Language') || 'Secondary Dictation Language'}. ${secondaryDictationLanguageLabel}`}
+            accessibilityHint={t('Opens language selection modal') || 'Opens language selection modal'}
+          >
+            <View style={[styles.iconWrapper, { backgroundColor: iconBg }]} accessible={false} importantForAccessibility="no">
+              <IconMic color={primaryAccent} />
+            </View>
+            <View style={{ flex: 1, marginRight: 12, justifyContent: 'center' }}>
+              <Text style={[styles.itemTitle, { color: colors.textPrimary }]}>
+                {t('Secondary Dictation Language') || 'Secondary Dictation Language'}
+              </Text>
+              <Text style={[styles.itemSubtitleValue, { color: colors.textSecondary }]}>
+                {secondaryDictationLanguageLabel}
               </Text>
             </View>
             <IconChevronRight color={colors.textSecondary} />
@@ -2239,6 +2279,16 @@ export default function SettingsScreen({ navigation }) {
       <ChooseLanguageModal
         isVisible={isLanguageModalVisible}
         onClose={() => setLanguageModalVisible(false)}
+      />
+
+      <ChooseLanguageModal
+        isVisible={isSecondaryLanguageModalVisible}
+        onClose={() => setSecondaryLanguageModalVisible(false)}
+        mode="secondary"
+        selectedValue={theme.secondaryDictationLanguage || ''}
+        onSelectLanguage={(code) => dispatch(setSecondaryDictationLanguage(code))}
+        titleText={t('Secondary Dictation Language') || 'Secondary Dictation Language'}
+        subtitleText={t('Switch between two languages when dictating notes.') || 'Switch between two languages when dictating notes.'}
       />
 
       <AutoManageSettings

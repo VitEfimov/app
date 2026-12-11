@@ -1123,5 +1123,8 @@
   "Monochrome theme (Material You disabled)": "Tema monocromatico (Material You disattivato)",
   "Pure monochrome palette without Material You color tinting.": "Palette monocromatica pura senza sfumature di colore Material You.",
   "Golden": "Dorato",
-  "Brown": "Marrone"
+  "Brown": "Marrone",
+  "Secondary Dictation Language": "Lingua di dettatura secondaria",
+  "Switch between two languages when dictating notes.": "Passa tra due lingue durante la dettatura delle note.",
+  "Switch dictation language": "Cambia lingua di dettatura"
 }

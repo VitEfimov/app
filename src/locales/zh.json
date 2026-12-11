@@ -1123,5 +1123,8 @@
   "Monochrome theme (Material You disabled)": "单色主题（已禁用 Material You）",
   "Pure monochrome palette without Material You color tinting.": "纯黑白灰度调色板，不使用 Material You 色彩渲染。",
   "Golden": "金色",
-  "Brown": "棕色"
+  "Brown": "棕色",
+  "Secondary Dictation Language": "第二听写语言",
+  "Switch between two languages when dictating notes.": "听写备注时在两种语言之间切换。",
+  "Switch dictation language": "切换听写语言"
 }

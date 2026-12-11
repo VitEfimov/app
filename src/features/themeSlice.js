@@ -182,6 +182,9 @@ const initialState = {
   habitStreakMode: loaded?.habitStreakMode || 'grace',
   boardExpensesSettings: loaded?.boardExpensesSettings || {},
 
+  // Voice Dictation Secondary Language ('' = disabled / single language)
+  secondaryDictationLanguage: loaded?.secondaryDictationLanguage || '',
+
   // Navigation & Drawer
   isGoogleDrawerOpen: false,
   jumpToTodayTrigger: 0
@@ -483,6 +486,9 @@ const themeSlice = createSlice({
         ...settings,
       };
       persistThemeToStorage(state);
+    },
+    setSecondaryDictationLanguage: (state, action) => {
+      state.secondaryDictationLanguage = action.payload ? String(action.payload) : '';
     }
   }
 });
@@ -610,6 +616,7 @@ export const {
   setShowRecurringTasksOnBoard, setAndroidAutoEnabled, setDefaultReminderEnabled, setDefaultReminderTime, setBoardDefaultReminder, setDbSyncEnabled,
   setCalendarSyncEnabled, setCalendarPushEnabled, setCalendarAlarmsEnabled, setSelectedCalendarId, setSelectedCalendarIds, toggleSelectedCalendarId, setLastCalendarSyncAt, setBoardCalendarSync,
   setBlockScreenshots, setCurrencyCode, setBoardCurrency, setHabitStreakMode, setBoardExpensesSettings,
+  setSecondaryDictationLanguage,
   setGoogleDrawerOpen, triggerJumpToToday
 } = themeSlice.actions;
 

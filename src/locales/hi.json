@@ -1123,5 +1123,8 @@
   "Monochrome theme (Material You disabled)": "मोनोक्रोम थीम (Material You अक्षम)",
   "Pure monochrome palette without Material You color tinting.": "Material You रंग टिंटिंग के बिना शुद्ध मोनोक्रोम पैलेट।",
   "Golden": "सुनहरा",
-  "Brown": "भूरा"
+  "Brown": "भूरा",
+  "Secondary Dictation Language": "द्वितीयक श्रुतलेख भाषा",
+  "Switch between two languages when dictating notes.": "नोट्स बोलते समय दो भाषाओं के बीच स्विच करें।",
+  "Switch dictation language": "श्रुतलेख भाषा बदलें"
 }

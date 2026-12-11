@@ -1712,4 +1712,66 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
     const notifSrc = fs.readFileSync(path.resolve('src/utils/notifications.js'), 'utf8');
     assert.match(notifSrc, /RECENT_TASK_REMINDER_SCHEDULES/, 'scheduleTaskReminder must deduplicate identical burst calls within 5s');
   });
+
+  test('SHARE-IMMEDIATE-01: Android single-image & link share intents open Edit Task immediately without minimize/reopen', () => {
+    const patchSrc = fs.readFileSync(path.resolve('scripts/patch-expo-calendar.js'), 'utf8');
+    assert.match(
+      patchSrc,
+      /arrayOf\(getFileInfo\(uri\)\), "type" to "file"/,
+      'patch-expo-calendar.js must fix expo-share-intent single-file Kotlin Pair bug'
+    );
+    assert.match(
+      patchSrc,
+      /intent\.clipData/,
+      'patch-expo-calendar.js must add clipData fallback when EXTRA_STREAM is null'
+    );
+    assert.match(
+      patchSrc,
+      /refresh-share-intent-after-listener-ready/,
+      'patch-expo-calendar.js must ensure useShareIntent refreshes AFTER onChange listener is ready'
+    );
+
+    const appSrc = fs.readFileSync(path.resolve('App.js'), 'utf8');
+    assert.match(
+      appSrc,
+      /nativeMod\.getShareIntent\(''\)/,
+      'App.js must trigger an immediate post-ready getShareIntent pull on Android so shares open Edit Task on first open'
+    );
+
+    // Verify applied patches in node_modules if present
+    const patchedKt = path.resolve('node_modules/expo-share-intent/android/src/main/java/expo/modules/shareintent/ExpoShareIntentModule.kt');
+    if (fs.existsSync(patchedKt)) {
+      const ktSrc = fs.readFileSync(patchedKt, 'utf8');
+      assert.match(ktSrc, /arrayOf\(getFileInfo\(uri\)\), "type" to "file"/);
+      assert.match(ktSrc, /intent\.clipData/);
+    }
+    const patchedHook = path.resolve('node_modules/expo-share-intent/build/useShareIntent.js');
+    if (fs.existsSync(patchedHook)) {
+      const hookSrc = fs.readFileSync(patchedHook, 'utf8');
+      assert.match(hookSrc, /if\s*\(options\.disabled\s*\|\|\s*!isReady\)\s*return;/);
+    }
+  });
+
+  test('VOICE-DICTATION-01: Dictation stops active voice playback cleanly, syncs audio focus loss, and supports Secondary Dictation Language', () => {
+    const modalSrc = fs.readFileSync(path.resolve('src/components/TaskDetailsModal.js'), 'utf8');
+    assert.match(modalSrc, /const stopActiveAudioPlayback = async \(\) =>/, 'TaskDetailsModal must define stopActiveAudioPlayback helper');
+    assert.match(modalSrc, /const startDictationWithLang = async \(langCode\) => \{\s*\/\/ Always stop any playing voice note cleanly before starting microphone dictation\s*await stopActiveAudioPlayback\(\);/, 'Starting dictation must stop active audio playback first');
+    assert.match(modalSrc, /hasStartedPlaybackRef\.current &&\s*!status\.isBuffering &&\s*playingAudioIdRef\.current === att\.id/, 'Audio playback listener must reset playingAudioId when OS audio focus loss pauses playback');
+    assert.match(modalSrc, /testID="dictation_lang_toggle_btn"/, 'TaskDetailsModal must render 1-tap primary/secondary dictation language toggle pill');
+    assert.match(modalSrc, /secondaryLanguage:/, 'TaskDetailsModal must pass secondaryLanguage to createStandaloneDictationSession');
+
+    const themeSrc = fs.readFileSync(path.resolve('src/features/themeSlice.js'), 'utf8');
+    assert.match(themeSrc, /secondaryDictationLanguage:/, 'themeSlice must persist secondaryDictationLanguage');
+    assert.match(themeSrc, /setSecondaryDictationLanguage/, 'themeSlice must export setSecondaryDictationLanguage action');
+
+    const settingsSrc = fs.readFileSync(path.resolve('src/screens/SettingsScreen.js'), 'utf8');
+    assert.match(settingsSrc, /testID="settings_secondary_dictation_language_row"/, 'SettingsScreen must render Secondary Dictation Language row under Language');
+    assert.match(settingsSrc, /mode="secondary"/, 'SettingsScreen must open ChooseLanguageModal in secondary mode');
+
+    const voiceKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/VoiceNoteManager.kt'),
+      'utf8'
+    );
+    assert.match(voiceKt, /EXTRA_ENABLE_LANGUAGE_SWITCH/, 'VoiceNoteManager.kt must support Android 14+ dual-language switching when secondary language is configured');
+  });
 });

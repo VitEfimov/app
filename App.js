@@ -672,6 +672,24 @@ function InitApp() {
     loadStorage();
   }, []);
 
+  // Proactively pull any cold-start or warm-start Android share intent once `ready` is true
+  // so shared pictures/links open immediately without needing to minimize & reopen the app.
+  useEffect(() => {
+    if (!ready || Platform.OS !== 'android' || hasShareIntent) return;
+    const pullNativeShare = () => {
+      try {
+        const mod = require('expo-share-intent');
+        const nativeMod = mod?.ExpoShareIntentModule || mod?.default?.ExpoShareIntentModule;
+        if (nativeMod && typeof nativeMod.getShareIntent === 'function') {
+          nativeMod.getShareIntent('');
+        }
+      } catch (e) {}
+    };
+    pullNativeShare();
+    const retryTimer = setTimeout(pullNativeShare, 250);
+    return () => clearTimeout(retryTimer);
+  }, [ready, hasShareIntent]);
+
   useEffect(() => {
     if (!hasShareIntent || !shareIntent || !ready || processingShareRef.current) return;
 

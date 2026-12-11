@@ -315,12 +315,16 @@ export async function cancelVoiceNoteCapture(): Promise<boolean> {
   }
 }
 
-export async function startSpeechRecognition(languageTag?: string): Promise<boolean> {
+export async function startSpeechRecognition(languageTag?: string, secondaryLanguageTag?: string): Promise<boolean> {
   if (!ExpoTaskAlarm || typeof ExpoTaskAlarm.startSpeechRecognition !== 'function') return false;
   try {
-    return await ExpoTaskAlarm.startSpeechRecognition(languageTag || null);
+    return await ExpoTaskAlarm.startSpeechRecognition(languageTag || null, secondaryLanguageTag || null);
   } catch (e) {
-    return false;
+    try {
+      return await ExpoTaskAlarm.startSpeechRecognition(languageTag || null);
+    } catch (_) {
+      return false;
+    }
   }
 }
 

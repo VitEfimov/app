@@ -21,21 +21,39 @@ const LANGUAGES = [
   { code: 'ko', label: '한국어', sub: 'Korean' },
 ];
 
-export default function ChooseLanguageModal({ isVisible, onClose }) {
+export default function ChooseLanguageModal({
+  isVisible,
+  onClose,
+  mode = 'primary',
+  selectedValue = '',
+  onSelectLanguage = null,
+  titleText = null,
+  subtitleText = null,
+}) {
   const { colors, isDark } = useTheme();
   const { t, i18n } = useTranslation();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const isCompact = windowHeight < 820;
   const isWideScreen = windowWidth >= 768;
-  const [selectedLang, setSelectedLang] = useState(i18n.language || 'en');
+  const isSecondary = mode === 'secondary';
+  const [selectedLang, setSelectedLang] = useState(
+    isSecondary ? (selectedValue || '') : (i18n.language || 'en')
+  );
 
   useEffect(() => {
     if (isVisible) {
-      setSelectedLang(i18n.language || 'en');
+      setSelectedLang(isSecondary ? (selectedValue || '') : (i18n.language || 'en'));
     }
-  }, [isVisible, i18n.language]);
+  }, [isVisible, isSecondary, selectedValue, i18n.language]);
 
   const handleApply = async () => {
+    if (isSecondary) {
+      if (typeof onSelectLanguage === 'function') {
+        onSelectLanguage(selectedLang || '');
+      }
+      onClose();
+      return;
+    }
     try {
       setSavedAppLanguage(selectedLang);
     } catch (e) {}
@@ -48,6 +66,10 @@ export default function ChooseLanguageModal({ isVisible, onClose }) {
     } catch (e) {}
     onClose();
   };
+
+  const displayLanguages = isSecondary
+    ? [{ code: '', label: t('None') || 'None', sub: '' }, ...LANGUAGES]
+    : LANGUAGES;
 
   const activeBg = colors.primaryLight 
     ? (colors.primaryLight.startsWith('#') ? `${colors.primaryLight}25` : colors.primaryLight) 
@@ -89,8 +111,8 @@ export default function ChooseLanguageModal({ isVisible, onClose }) {
           }
         ]}>
           <View style={{ flex: 1, paddingRight: 10 }}>
-            <Text style={[styles.title, { color: colors.textPrimary }]}>{t('Choose your language') || 'Choose your language'}</Text>
-            <Text style={[styles.subtitle, { color: colors.textSecondary }]}>{t('Make planning feel more familiar.') || 'Make planning feel more familiar.'}</Text>
+            <Text style={[styles.title, { color: colors.textPrimary }]}>{titleText || t('Choose your language') || 'Choose your language'}</Text>
+            <Text style={[styles.subtitle, { color: colors.textSecondary }]}>{subtitleText || t('Make planning feel more familiar.') || 'Make planning feel more familiar.'}</Text>
           </View>
           <TouchableOpacity 
             onPress={onClose}
@@ -114,16 +136,16 @@ export default function ChooseLanguageModal({ isVisible, onClose }) {
             alignSelf: 'center',
           }}
         >
-          {LANGUAGES.map((lang) => {
+          {displayLanguages.map((lang) => {
             const isSelected = selectedLang === lang.code;
 
             return (
               <TouchableOpacity
-                key={lang.code}
+                key={lang.code || 'none'}
                 activeOpacity={0.75}
                 onPress={() => setSelectedLang(lang.code)}
                 accessibilityRole="radio"
-                accessibilityLabel={`${lang.label}, ${lang.sub}`}
+                accessibilityLabel={lang.sub ? `${lang.label}, ${lang.sub}` : lang.label}
                 accessibilityState={{ selected: isSelected, checked: isSelected }}
                 style={[
                   styles.languageCard,
@@ -144,9 +166,11 @@ export default function ChooseLanguageModal({ isVisible, onClose }) {
                   ]}>
                     {lang.label}
                   </Text>
-                  <Text style={[styles.langSub, { color: colors.textSecondary }]}>
-                    {lang.sub}
-                  </Text>
+                  {Boolean(lang.sub) && (
+                    <Text style={[styles.langSub, { color: colors.textSecondary }]}>
+                      {lang.sub}
+                    </Text>
+                  )}
                 </View>
 
                 {/* Radio Circle */}

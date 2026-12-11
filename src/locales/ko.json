@@ -1123,5 +1123,8 @@
   "Monochrome theme (Material You disabled)": "모노크롬 테마 (Material You 비활성화)",
   "Pure monochrome palette without Material You color tinting.": "Material You 색상 틴팅이 없는 순수 모노크롬 팔레트입니다.",
   "Golden": "골드",
-  "Brown": "브라운"
+  "Brown": "브라운",
+  "Secondary Dictation Language": "보조 받아쓰기 언어",
+  "Switch between two languages when dictating notes.": "메모를 받아쓸 때 두 언어 간에 전환합니다.",
+  "Switch dictation language": "받아쓰기 언어 전환"
 }

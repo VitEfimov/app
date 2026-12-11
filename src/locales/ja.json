@@ -1123,5 +1123,8 @@
   "Monochrome theme (Material You disabled)": "モノクロテーマ（Material You 無効）",
   "Pure monochrome palette without Material You color tinting.": "Material You の色合いを含まない純粋なモノクロパレット。",
   "Golden": "ゴールド",
-  "Brown": "ブラウン"
+  "Brown": "ブラウン",
+  "Secondary Dictation Language": "第2音声入力言語",
+  "Switch between two languages when dictating notes.": "メモの音声入力時に2つの言語を切り替えます。",
+  "Switch dictation language": "音声入力言語を切り替え"
 }
