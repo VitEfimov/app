@@ -51,7 +51,7 @@ import {
   createStandaloneDictationSession,
 } from '../utils/voiceRecorderHelper';
 
-const MemoizedNotesInput = React.memo(React.forwardRef(({ initialValue, placeholder, placeholderTextColor, style, onTextChange }, ref) => {
+const MemoizedNotesInput = React.memo(React.forwardRef(({ initialValue, placeholder, placeholderTextColor, style, onTextChange, disableSpellCheck = false }, ref) => {
   const [text, setText] = useState(initialValue || '');
 
   useEffect(() => {
@@ -93,6 +93,8 @@ const MemoizedNotesInput = React.memo(React.forwardRef(({ initialValue, placehol
       multiline={true}
       scrollEnabled={false}
       textAlignVertical="top"
+      autoCorrect={!disableSpellCheck}
+      spellCheck={!disableSpellCheck}
     />
   );
 }));
@@ -455,6 +457,18 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
     hasSecondaryDictationLang && activeDictationLangMode === 'secondary'
       ? secondaryDictationLangCode
       : primaryDictationLangCode;
+
+  const hasNonPrimaryScript = (str) => {
+    if (!str || typeof str !== 'string') return false;
+    const isPrimaryLatin = ['en', 'es', 'fr', 'de', 'it'].includes(primaryDictationLangCode);
+    if (isPrimaryLatin) {
+      // Cyrillic, CJK, Hiragana/Katakana, Hangul, Devanagari
+      return /[\u0400-\u04FF\u0900-\u097F\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]/.test(str);
+    }
+    return /[A-Za-z]{2,}/.test(str);
+  };
+  const disableNotesSpellCheck = hasSecondaryDictationLang || isDictatingOnly || hasNonPrimaryScript(notes);
+  const disableNameSpellCheck = hasSecondaryDictationLang || hasNonPrimaryScript(taskName);
 
   useEffect(() => {
     if (!hasSecondaryDictationLang && activeDictationLangMode !== 'primary') {
@@ -2470,6 +2484,8 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
                 placeholderTextColor={colors.textSecondary}
                 multiline={true}
                 scrollEnabled={false}
+                autoCorrect={!disableNameSpellCheck}
+                spellCheck={!disableNameSpellCheck}
               /> */}
 
 
@@ -2542,6 +2558,8 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
                 placeholderTextColor={colors.textSecondary}
                 multiline={true}
                 scrollEnabled={false}
+                autoCorrect={!disableNameSpellCheck}
+                spellCheck={!disableNameSpellCheck}
               />
 
               {/* Category indicator below task name */}
@@ -3147,6 +3165,7 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
                   ref={notesRef}
                   initialValue={notes}
                   onTextChange={setNotes}
+                  disableSpellCheck={disableNotesSpellCheck}
                   placeholder={t("Add details") || t("Add notes...") || "Add details"}
                   placeholderTextColor={colors.textSecondary}
                   style={[styles.notesInput, { color: colors.textPrimary, borderWidth: 0, backgroundColor: 'transparent', paddingHorizontal: 0, minHeight: isVeryCompact ? 32 : (isCompact ? 38 : 48) }]}

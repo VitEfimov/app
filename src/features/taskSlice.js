@@ -824,7 +824,7 @@ export const addTask = (payload) => async (dispatch, getState) => {
             const effReminder = resolveEffectiveDefaultReminder(
                 themeState,
                 payload.task.boardId || 'main',
-                { whenSelectingTime: Boolean(payload.task.time) }
+                { whenSelectingTime: Boolean(payload.task.time), hasTime: Boolean(payload.task.time) }
             );
             if (effReminder && effReminder !== 'None') {
                 payload.task.reminder = effReminder;
@@ -932,7 +932,7 @@ export const addMultipleTasks = (payload) => async (dispatch, getState) => {
                 const effReminder = resolveEffectiveDefaultReminder(
                     themeState,
                     task.boardId || 'main',
-                    { whenSelectingTime: Boolean(task.time) }
+                    { whenSelectingTime: Boolean(task.time), hasTime: Boolean(task.time) }
                 );
                 if (effReminder && effReminder !== 'None') {
                     task.reminder = effReminder;

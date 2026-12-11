@@ -722,6 +722,26 @@ const expoShareIntentKtPatches = [
                 } catch (_: Exception) {}
             }`,
   },
+  {
+    name: 'buffer-on-new-intent-for-warm-share',
+    marker: 'if (it.type != null) {',
+    target: `        OnNewIntent {
+            handleShareIntent(it)
+        }`,
+    replacement: `        OnNewIntent {
+            if (it.type != null) {
+                ExpoShareIntentSingleton.intent = it
+                ExpoShareIntentSingleton.isPending = true
+                if (instance != null) {
+                    handleShareIntent(it)
+                    if (instance?.currentActivity?.isTaskRoot != false) {
+                        ExpoShareIntentSingleton.intent = null
+                        ExpoShareIntentSingleton.isPending = false
+                    }
+                }
+            }
+        }`,
+  },
 ];
 
 const expoShareIntentHookPatches = [

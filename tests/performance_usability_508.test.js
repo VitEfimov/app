@@ -1734,8 +1734,23 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
     const appSrc = fs.readFileSync(path.resolve('App.js'), 'utf8');
     assert.match(
       appSrc,
+      /mod\?\.ShareIntentModule/,
+      'App.js must resolve ShareIntentModule (actual export name of expo-share-intent)'
+    );
+    assert.match(
+      appSrc,
       /nativeMod\.getShareIntent\(''\)/,
       'App.js must trigger an immediate post-ready getShareIntent pull on Android so shares open Edit Task on first open'
+    );
+    assert.match(
+      appSrc,
+      /resetShareIntentRef\.current\s*=\s*resetShareIntent/,
+      'App.js must store unmemoized resetShareIntent in a ref so re-renders never cancel in-flight share processing'
+    );
+    assert.match(
+      appSrc,
+      /\},\s*\[hasShareIntent,\s*shareIntent,\s*ready,\s*dispatch\]\);/,
+      'App.js share useEffect must NOT depend on unmemoized resetShareIntent'
     );
 
     // Verify applied patches in node_modules if present
@@ -1759,6 +1774,8 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
     assert.match(modalSrc, /hasStartedPlaybackRef\.current &&\s*!status\.isBuffering &&\s*playingAudioIdRef\.current === att\.id/, 'Audio playback listener must reset playingAudioId when OS audio focus loss pauses playback');
     assert.match(modalSrc, /testID="dictation_lang_toggle_btn"/, 'TaskDetailsModal must render 1-tap primary/secondary dictation language toggle pill');
     assert.match(modalSrc, /secondaryLanguage:/, 'TaskDetailsModal must pass secondaryLanguage to createStandaloneDictationSession');
+    assert.match(modalSrc, /autoCorrect=\{!disableSpellCheck\}/, 'MemoizedNotesInput must disable Android spellcheck/autocorrect underlines for secondary-language dictation');
+    assert.match(modalSrc, /spellCheck=\{!disableSpellCheck\}/, 'MemoizedNotesInput must set spellCheck={false} for secondary-language dictation');
 
     const themeSrc = fs.readFileSync(path.resolve('src/features/themeSlice.js'), 'utf8');
     assert.match(themeSrc, /secondaryDictationLanguage:/, 'themeSlice must persist secondaryDictationLanguage');

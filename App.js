@@ -208,7 +208,17 @@ function InitApp() {
   const [pendingNotificationPayload, setPendingNotificationPayload] = useState(null);
   const shareIntentResult = Platform.OS !== 'web' ? useShareIntent({ resetOnBackground: false }) : null;
   const { hasShareIntent, shareIntent, resetShareIntent } = shareIntentResult || {};
+  const resetShareIntentRef = useRef(resetShareIntent);
+  resetShareIntentRef.current = resetShareIntent;
   const processingShareRef = useRef(false);
+  const lastProcessedShareRef = useRef({ key: '', ts: 0 });
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
   const appPin = useSelector(state => state.themeReducer?.appPin);
   const blockScreenshots = useSelector(state => state.themeReducer?.blockScreenshots);
   const vibrationEnabled = useSelector(state => state.themeReducer?.vibrationEnabled);
@@ -679,7 +689,11 @@ function InitApp() {
     const pullNativeShare = () => {
       try {
         const mod = require('expo-share-intent');
-        const nativeMod = mod?.ExpoShareIntentModule || mod?.default?.ExpoShareIntentModule;
+        const nativeMod =
+          mod?.ShareIntentModule ||
+          mod?.ExpoShareIntentModule ||
+          mod?.default?.ShareIntentModule ||
+          mod?.default?.ExpoShareIntentModule;
         if (nativeMod && typeof nativeMod.getShareIntent === 'function') {
           nativeMod.getShareIntent('');
         }
@@ -693,8 +707,26 @@ function InitApp() {
   useEffect(() => {
     if (!hasShareIntent || !shareIntent || !ready || processingShareRef.current) return;
 
+    const shareFingerprint = JSON.stringify({
+      type: shareIntent?.type || null,
+      text: shareIntent?.text || shareIntent?.value || null,
+      webUrl: shareIntent?.webUrl || null,
+      files: Array.isArray(shareIntent?.files)
+        ? shareIntent.files.map((f) => f?.path || f?.uri || f?.contentUri || f?.filePath || f?.fileName || '')
+        : [],
+    });
+    const nowTs = Date.now();
+    if (
+      shareFingerprint &&
+      lastProcessedShareRef.current.key === shareFingerprint &&
+      nowTs - lastProcessedShareRef.current.ts < 3000
+    ) {
+      resetShareIntentRef.current?.();
+      return;
+    }
+
     processingShareRef.current = true;
-    let cancelled = false;
+    lastProcessedShareRef.current = { key: shareFingerprint, ts: nowTs };
 
     const handleIncomingShare = async () => {
       try {
@@ -707,7 +739,7 @@ function InitApp() {
           persistFiles: Platform.OS !== 'web',
         });
 
-        if (cancelled) return;
+        if (!isMountedRef.current) return;
 
         if (!result.isValid || !result.tasks || result.tasks.length === 0) {
           try {
@@ -720,7 +752,7 @@ function InitApp() {
               blockedCount: result?.blockedUris?.length || 0,
             });
           } catch (e) {}
-          resetShareIntent?.();
+          resetShareIntentRef.current?.();
           return;
         }
 
@@ -736,7 +768,7 @@ function InitApp() {
         }
 
         dispatch(setActiveBoardId(targetBoardId));
-        resetShareIntent?.();
+        resetShareIntentRef.current?.();
 
         const isPinLocked = Boolean(currentState.themeReducer?.appPin && !isUnlockedRef.current);
         const navParams =
@@ -765,18 +797,14 @@ function InitApp() {
         }
       } catch (err) {
         console.warn('Incoming share intent handling failed:', err);
-        resetShareIntent?.();
+        resetShareIntentRef.current?.();
       } finally {
         processingShareRef.current = false;
       }
     };
 
     handleIncomingShare();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [hasShareIntent, shareIntent, ready, dispatch, resetShareIntent]);
+  }, [hasShareIntent, shareIntent, ready, dispatch]);
 
   useEffect(() => {
     const handleAppStateChange = async (nextAppState) => {
