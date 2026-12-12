@@ -1126,5 +1126,8 @@
   "Brown": "Marron",
   "Secondary Dictation Language": "Langue de dictée secondaire",
   "Switch between two languages when dictating notes.": "Basculez entre deux langues lors de la dictée des notes.",
-  "Switch dictation language": "Changer la langue de dictée"
+  "Switch dictation language": "Changer la langue de dictée",
+  "Board Position": "Position du tableau",
+  "Move Left": "Déplacer à gauche",
+  "Move Right": "Déplacer à droite"
 }

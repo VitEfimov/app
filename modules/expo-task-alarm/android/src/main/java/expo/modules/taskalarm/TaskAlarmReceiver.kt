@@ -18,6 +18,7 @@ class TaskAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val lang = TaskTranslations.getSavedLanguage(context)
         val taskName = intent.getStringExtra("taskName") ?: TaskTranslations.t(context, "task_alarm", lang)
+        val boardName = intent.getStringExtra("boardName")?.trim().orEmpty()
         val channelId = intent.getStringExtra("channelId") ?: "task_alarm_channel"
         val requestCode = intent.getIntExtra("requestCode", 0)
         val taskId = intent.getStringExtra("taskId") ?: ""
@@ -41,13 +42,21 @@ class TaskAlarmReceiver : BroadcastReceiver() {
         // Locked screen (or screen off) -> full screen; active/unlocked phone -> popup banner
         val isFullScreenMode = !isInteractive || isLocked
         val isCar = CarUtils.shouldMuteForCar(context)
-        val activeChannelId = if (isCar) "task_car_silent_channel_v1" else channelId
+        val isVibeOff = channelId.contains("_vib0_")
+        // Dedicated high-importance ringing channel with null channel sound so AlarmAudioManager MediaPlayer
+        // plays continuous looping alarm audio (never cut off after 1 play on Android 14+) with zero double-sound.
+        val activeChannelId = when {
+            isCar -> "task_car_silent_channel_v1"
+            isVibeOff -> "task_alarm_ringing_vib0_v19"
+            else -> "task_alarm_ringing_v19"
+        }
 
         // Wake intent
         val alarmIntent = Intent(context, AlarmActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra("taskId", taskId)
             putExtra("taskName", taskName)
+            putExtra("boardName", boardName)
             putExtra("channelId", channelId)
             putExtra("requestCode", requestCode)
             putExtra("isCar", isCar)
@@ -74,6 +83,7 @@ class TaskAlarmReceiver : BroadcastReceiver() {
             putExtra("requestCode", requestCode)
             putExtra("taskId", taskId)
             putExtra("taskName", taskName)
+            putExtra("boardName", boardName)
             putExtra("channelId", channelId)
             putExtra("keepNotificationAllDay", keepNotificationAllDay)
         }
@@ -84,6 +94,7 @@ class TaskAlarmReceiver : BroadcastReceiver() {
             putExtra("requestCode", requestCode)
             putExtra("taskId", taskId)
             putExtra("taskName", taskName)
+            putExtra("boardName", boardName)
             putExtra("channelId", channelId)
             putExtra("presentationStyle", presentationStyle)
             putExtra("keepNotificationAllDay", keepNotificationAllDay)
@@ -91,43 +102,33 @@ class TaskAlarmReceiver : BroadcastReceiver() {
         }
         val snoozePendingIntent = PendingIntent.getBroadcast(context, requestCode + 2000, snoozeIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
-        val soundUri = if (isCar) null else AlarmAudioManager.getSoundUri(context, soundName)
-        var channelHasSound = false
-
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             val existingChannel = nm?.getNotificationChannel(activeChannelId)
             if (nm != null && existingChannel == null) {
-                val audioAttributes = AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ALARM)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
-                val fallbackChannel = NotificationChannel(
+                val ringingChannel = NotificationChannel(
                     activeChannelId,
                     if (isCar) TaskTranslations.t(context, "channel_car_silent", lang) else TaskTranslations.t(context, "channel_task_alarms", lang),
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
                     description = if (isCar) TaskTranslations.t(context, "channel_car_silent_desc", lang) else TaskTranslations.t(context, "channel_task_alarms_desc", lang)
+                    setSound(null, null)
                     if (isCar) {
-                        setSound(null, null)
                         enableVibration(false)
                     } else {
-                        setSound(soundUri, audioAttributes)
-                        enableVibration(!activeChannelId.contains("_vib0_"))
+                        enableVibration(!isVibeOff)
                         setBypassDnd(true)
                     }
                     lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                 }
-                nm.createNotificationChannel(fallbackChannel)
-                channelHasSound = !isCar && soundUri != null
-            } else if (existingChannel != null) {
-                channelHasSound = existingChannel.sound != null
+                nm.createNotificationChannel(ringingChannel)
             }
         }
 
+        val notificationTitle = boardName.ifBlank { TaskTranslations.t(context, "task_alarm", lang) }
         val notificationBuilder = NotificationCompat.Builder(context, activeChannelId)
             .setSmallIcon(iconResId)
-            .setContentTitle(TaskTranslations.t(context, "task_alarm", lang))
+            .setContentTitle(notificationTitle)
             .setContentText(taskName)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -136,14 +137,13 @@ class TaskAlarmReceiver : BroadcastReceiver() {
             .setOngoing(true)
             .setAutoCancel(false)
             .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setSound(null)
             .addAction(0, TaskTranslations.t(context, "snooze", lang), snoozePendingIntent)
             .addAction(0, TaskTranslations.t(context, "stop", lang), stopPendingIntent)
 
-        if (isCar) {
-            notificationBuilder.setSound(null)
+        if (isCar || isVibeOff) {
             notificationBuilder.setVibrate(null)
         } else {
-            notificationBuilder.setSound(soundUri)
             notificationBuilder.setDefaults(Notification.DEFAULT_VIBRATE or Notification.DEFAULT_LIGHTS)
         }
 
@@ -154,13 +154,9 @@ class TaskAlarmReceiver : BroadcastReceiver() {
         val notification = notificationBuilder.build()
 
         if (!isCar) {
-            // Request AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK on USAGE_ALARM so Amazon Music / YouTube lower their volume
-            AlarmAudioManager.requestAlarmFocus(context)
-            // Loop the v17 channel's alarm sound on USAGE_ALARM; only start MediaPlayer fallback if the channel had no sound
-            notification.flags = notification.flags or Notification.FLAG_INSISTENT
-            if (!channelHasSound) {
-                AlarmAudioManager.startAlarmSound(context, soundName)
-            }
+            // Single-stream continuous looping alarm audio on USAGE_ALARM with AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+            // so Amazon Music / YouTube duck and alarm loops reliably until Stop/Snooze even when keepNotificationAllDay is on.
+            AlarmAudioManager.startAlarmSound(context, soundName)
         }
 
         try {
@@ -170,7 +166,14 @@ class TaskAlarmReceiver : BroadcastReceiver() {
                 if (nm != null) {
                     for (sbn in nm.activeNotifications) {
                         val activeTag = sbn.tag ?: ""
-                        if (activeTag.startsWith("task_persist_")) continue
+                        // Temporarily replace any existing persistent notification for THIS same task while alarm rings;
+                        // AlarmActionReceiver will re-post it cleanly as soon as Stop is pressed.
+                        if (activeTag.startsWith("task_persist_")) {
+                            if (taskId.isNotEmpty() && activeTag == "task_persist_$taskId") {
+                                NotificationManagerCompat.from(context).cancel(sbn.tag, sbn.id)
+                            }
+                            continue
+                        }
                         val activeText = NotificationCompat.getContentText(sbn.notification)?.toString()?.trim() ?: ""
                         val activeBaseText = activeText.replace(beforeSuffixRegex, "").trim()
                         val matchesTaskId = taskId.isNotEmpty() && (activeTag == "task_exact_$taskId" || (activeTag.startsWith("task_offset_") && activeTag.endsWith("_$taskId")) || (activeTag.startsWith("task_esc_") && activeTag.endsWith("_$taskId")))

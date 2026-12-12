@@ -1362,7 +1362,8 @@ export async function scheduleTaskReminder(taskName, reminderValue, completionDa
       triggerDate.toDate(),
       taskId,
       timeStr,
-      themeState
+      themeState,
+      advancedOptions
     );
     if (persistentId) ids.push(persistentId);
   }
@@ -1529,12 +1530,66 @@ export async function scheduleTaskReminder(taskName, reminderValue, completionDa
   return ids;
 }
 
+export function resolveNotificationBoardName(advancedOptions = {}, lang = 'en') {
+  const explicitName = typeof advancedOptions?.boardName === 'string'
+    ? advancedOptions.boardName.trim()
+    : '';
+  const localizeIfMain = (rawName) => {
+    const clean = String(rawName || '').trim();
+    if (!clean) return '';
+    if (clean.toLowerCase() === 'main') {
+      const translated = tNotif('Main', { lng: lang });
+      return translated && translated !== 'Main' ? translated : 'Main';
+    }
+    return clean;
+  };
+  if (explicitName) {
+    return localizeIfMain(explicitName);
+  }
+
+  let boardId = advancedOptions?.boardId || advancedOptions?.board_id || null;
+  let boards = Array.isArray(advancedOptions?.boards) ? advancedOptions.boards : null;
+  const taskId = advancedOptions?.taskId;
+
+  if (!boards || (!boardId && taskId)) {
+    try {
+      const storeMod = require('../store');
+      const reduxState = storeMod?.default?.getState?.();
+      if (!boards && Array.isArray(reduxState?.userReducer?.boards)) {
+        boards = reduxState.userReducer.boards;
+      }
+      if (!boardId && taskId && Array.isArray(reduxState?.taskReducer?.tasks)) {
+        const foundTask = reduxState.taskReducer.tasks.find(
+          (t) => t && (String(t.id) === String(taskId) || String(t._id) === String(taskId))
+        );
+        if (foundTask) {
+          boardId = foundTask.boardId || foundTask.board_id || null;
+        }
+      }
+    } catch (e) {}
+  }
+
+  if (boardId && Array.isArray(boards)) {
+    const foundBoard = boards.find(
+      (b) => b && (String(b.id) === String(boardId) || String(b._id) === String(boardId))
+    );
+    if (foundBoard?.name) {
+      return localizeIfMain(foundBoard.name);
+    }
+  }
+  if (boardId && String(boardId).toLowerCase() === 'main') {
+    return localizeIfMain('Main');
+  }
+  return '';
+}
+
 export async function schedulePersistentTaskNotification(
   taskName,
   triggerDateObj,
   taskId = null,
   timeStr = null,
-  themeState = {}
+  themeState = {},
+  advancedOptions = {}
 ) {
   if (Platform.OS === 'web') return null;
   const targetDate = dayjs(triggerDateObj);
@@ -1543,6 +1598,7 @@ export async function schedulePersistentTaskNotification(
   const channelId = 'task_silent_notification_v2';
   const sound = null;
   const lang = resolveNotificationLanguage(themeState?.language || themeState?.appLanguage);
+  const boardTitle = resolveNotificationBoardName({ ...advancedOptions, taskId }, lang);
 
   try {
     if (Platform.OS === 'android') {
@@ -1560,13 +1616,15 @@ export async function schedulePersistentTaskNotification(
     const scheduledId = await Notifications.scheduleNotificationAsync({
       ...(persistentIdentifier ? { identifier: persistentIdentifier } : {}),
       content: {
-        title: tNotif('Task Reminder', { lng: lang }),
+        title: boardTitle || tNotif('Task Reminder', { lng: lang }),
         body: timeStr ? `${taskName} (${timeStr})` : taskName,
         sound: null,
         priority: Notifications.AndroidNotificationPriority.LOW,
         categoryIdentifier: 'task_persistent',
         data: {
           taskId,
+          boardId: advancedOptions?.boardId || null,
+          boardName: boardTitle || null,
           isAlarm: false,
           keepNotificationAllDay: true,
         },
@@ -1646,6 +1704,8 @@ export async function scheduleExactTaskReminder(
     const activeChannelId = isCar ? 'task_car_silent_channel_v1' : channelId;
     const activeSound = isCar ? null : sound;
 
+    const boardTitle = resolveNotificationBoardName({ ...advancedOptions, taskId }, lang);
+
     if (Platform.OS === 'android' && isAlarm) {
       const success = await scheduleExactAlarm(
         taskId,
@@ -1654,10 +1714,11 @@ export async function scheduleExactTaskReminder(
         sound,
         alarmPresentationStyle,
         advancedOptions?.keepNotificationAllDay,
-        channelId
+        channelId,
+        boardTitle
       );
       if (success) {
-        DevLogger.success(`Successfully scheduled exact native ALARM`, { taskId, channelId, sound, taskName, alarmPresentationStyle, isCar });
+        DevLogger.success(`Successfully scheduled exact native ALARM`, { taskId, channelId, sound, taskName, boardTitle, alarmPresentationStyle, isCar });
         return `native_alarm_${taskId}`;
       }
     }
@@ -1695,9 +1756,9 @@ export async function scheduleExactTaskReminder(
     const scheduledId = await Notifications.scheduleNotificationAsync({
       ...(deterministicId ? { identifier: deterministicId } : {}),
       content: {
-        title: isAlarm
+        title: boardTitle || (isAlarm
           ? tNotif('Task Alarm', { lng: lang })
-          : tNotif('Task Reminder', { lng: lang }),
+          : tNotif('Task Reminder', { lng: lang })),
 
         body: isAlarm
           ? tNotif('{{taskName}} is due now', { lng: lang, taskName })
@@ -1712,6 +1773,8 @@ export async function scheduleExactTaskReminder(
 
         data: {
           taskId,
+          boardId: advancedOptions?.boardId || null,
+          boardName: boardTitle || null,
           isAlarm,
           reminderType,
           reminderOffsetLabel: advancedOptions?.reminderOffsetLabel || null,
@@ -1922,6 +1985,7 @@ export async function rescheduleAllActiveTasks(tasks, themeState, dispatch, upda
         task.isAlarm || false,
         themeState,
         {
+          boardId: task.boardId || task.board_id || 'main',
           isNagMode: task.isNagMode,
           escalationLevel: task.escalationLevel,
           keepNotificationAllDay: task.keepNotificationAllDay,

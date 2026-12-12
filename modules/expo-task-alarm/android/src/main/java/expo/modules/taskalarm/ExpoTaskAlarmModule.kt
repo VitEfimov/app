@@ -362,7 +362,7 @@ class ExpoTaskAlarmModule : Module() {
       return@AsyncFunction false
     }
 
-    AsyncFunction("scheduleExactAlarm") { taskId: String, taskName: String, triggerTimeMillis: Long, soundOrChannel: String?, presentationStyle: String?, keepNotificationAllDay: Boolean?, explicitChannelId: String? ->
+    AsyncFunction("scheduleExactAlarm") { taskId: String, taskName: String, triggerTimeMillis: Long, soundOrChannel: String?, presentationStyle: String?, keepNotificationAllDay: Boolean?, explicitChannelId: String?, boardName: String? ->
       val context = appContext.reactContext ?: return@AsyncFunction false
       
       val resolvedChannelId: String
@@ -423,6 +423,7 @@ class ExpoTaskAlarmModule : Module() {
       val receiverIntent = Intent(context, TaskAlarmReceiver::class.java).apply {
           putExtra("taskId", taskId)
           putExtra("taskName", taskName)
+          putExtra("boardName", boardName ?: "")
           putExtra("channelId", resolvedChannelId)
           putExtra("soundName", resolvedSoundName)
           putExtra("requestCode", requestCode)
@@ -621,6 +622,9 @@ class ExpoTaskAlarmModule : Module() {
       pendingIntent.cancel()
       try {
           NotificationManagerCompat.from(context).cancel(requestCode)
+          if (taskId.isNotEmpty()) {
+              NotificationManagerCompat.from(context).cancel("task_persist_$taskId", ("persist_$taskId").hashCode())
+          }
           AlarmAudioManager.stopAlarmSound(context)
       } catch (e: Exception) {
           e.printStackTrace()

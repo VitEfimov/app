@@ -77,12 +77,15 @@ class TaskScheduleRemoteViewsFactory(
             is WidgetListRow.TaskCard -> {
                 val task = row.task
                 val rv = RemoteViews(context.packageName, R.layout.widget_schedule_task_item)
-                val accentColor = TaskWidgetDataStore.resolveTaskAccentColor(task, palette, snapshot.todayKey)
+                val hasPriority = TaskWidgetDataStore.hasTaskPriority(task)
+                val priorityBarColor = TaskWidgetDataStore.resolveTaskPriorityColor(task, palette)
+                val boardCircleColor = TaskWidgetDataStore.resolveTaskBoardColor(task, palette)
 
                 rv.setInt(R.id.widget_task_card_bg, "setColorFilter", palette.cardBg)
-                rv.setInt(R.id.widget_task_accent_bar, "setColorFilter", accentColor)
+                // Left vertical line reflects task priority color (neutral gray when task has no priority)
+                rv.setInt(R.id.widget_task_accent_bar, "setColorFilter", priorityBarColor)
 
-                // Checkbox visual state
+                // Checkbox circle uses the board's color (green filled checkmark when completed)
                 if (task.completed) {
                     rv.setViewVisibility(R.id.widget_task_check_ring, View.GONE)
                     rv.setViewVisibility(R.id.widget_task_check_fill, View.VISIBLE)
@@ -92,7 +95,7 @@ class TaskScheduleRemoteViewsFactory(
                     rv.setViewVisibility(R.id.widget_task_check_ring, View.VISIBLE)
                     rv.setViewVisibility(R.id.widget_task_check_fill, View.GONE)
                     rv.setViewVisibility(R.id.widget_task_check_mark, View.GONE)
-                    rv.setInt(R.id.widget_task_check_ring, "setColorFilter", accentColor)
+                    rv.setInt(R.id.widget_task_check_ring, "setColorFilter", boardCircleColor)
                 }
 
                 // Task title with strikethrough when completed
@@ -109,17 +112,25 @@ class TaskScheduleRemoteViewsFactory(
                     rv.setInt(R.id.widget_task_title, "setPaintFlags", Paint.ANTI_ALIAS_FLAG)
                 }
 
-                // Right pill badge (Time, Price, Habit Streak, or Priority)
+                // Right pill badge (Time, Price, Habit Streak, or Priority): priority-tinted when priority is set, neutral otherwise
                 val badge = task.badgeText.ifBlank { task.timeLabel }
                 if (badge.isNotBlank()) {
                     rv.setViewVisibility(R.id.widget_task_badge_wrap, View.VISIBLE)
                     rv.setTextViewText(R.id.widget_task_badge_text, badge)
-                    rv.setInt(
-                        R.id.widget_task_badge_bg,
-                        "setColorFilter",
-                        TaskWidgetDataStore.blendAlpha(accentColor, 0.22f)
-                    )
-                    rv.setTextColor(R.id.widget_task_badge_text, accentColor)
+                    if (hasPriority && !task.completed) {
+                        rv.setInt(
+                            R.id.widget_task_badge_bg,
+                            "setColorFilter",
+                            TaskWidgetDataStore.blendAlpha(priorityBarColor, 0.22f)
+                        )
+                        rv.setTextColor(R.id.widget_task_badge_text, priorityBarColor)
+                    } else {
+                        rv.setInt(R.id.widget_task_badge_bg, "setColorFilter", palette.pillBg)
+                        rv.setTextColor(
+                            R.id.widget_task_badge_text,
+                            if (task.completed) palette.textMuted else palette.textSecondary
+                        )
+                    }
                 } else {
                     rv.setViewVisibility(R.id.widget_task_badge_wrap, View.GONE)
                 }

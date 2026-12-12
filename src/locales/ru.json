@@ -1126,5 +1126,8 @@
   "Brown": "Коричневый",
   "Secondary Dictation Language": "Дополнительный язык диктовки",
   "Switch between two languages when dictating notes.": "Переключайтесь между двумя языками при диктовке заметок.",
-  "Switch dictation language": "Переключить язык диктовки"
+  "Switch dictation language": "Переключить язык диктовки",
+  "Board Position": "Позиция доски",
+  "Move Left": "Влево",
+  "Move Right": "Вправо"
 }

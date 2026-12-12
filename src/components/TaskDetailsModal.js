@@ -1068,6 +1068,9 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
       deferredNotificationJob = async () => {
         try {
           await cancelNotification(task.notificationId, effectiveTaskId);
+          const activeBoardObj = boards.find(
+            (b) => b && (String(b.id) === String(selectedBoardId) || String(b._id) === String(selectedBoardId))
+          );
           const notifIds = await scheduleTaskReminder(
             taskName,
             reminder,
@@ -1077,6 +1080,8 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
             isAlarm,
             themeState,
             {
+              boardId: selectedBoardId || task.boardId || 'main',
+              boardName: activeBoardObj?.name || '',
               dateString: targetDateStr,
               isNagMode: nextNagMode,
               escalationLevel: nextEscalation,

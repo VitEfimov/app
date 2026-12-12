@@ -21,7 +21,8 @@ export async function scheduleExactAlarm(
   soundName: string,
   presentationStyle?: string,
   keepNotificationAllDay?: boolean,
-  channelId?: string
+  channelId?: string,
+  boardName?: string
 ): Promise<boolean> {
   if (!ExpoTaskAlarm || typeof ExpoTaskAlarm.scheduleExactAlarm !== 'function') return false;
   try {
@@ -32,11 +33,24 @@ export async function scheduleExactAlarm(
       soundName,
       presentationStyle || 'adaptive',
       !!keepNotificationAllDay,
-      channelId || ''
+      channelId || '',
+      boardName || ''
     );
   } catch (e) {
-    console.warn('scheduleExactAlarm failed:', e);
-    return false;
+    try {
+      return await ExpoTaskAlarm.scheduleExactAlarm(
+        taskId,
+        taskName,
+        triggerTimeMillis,
+        soundName,
+        presentationStyle || 'adaptive',
+        !!keepNotificationAllDay,
+        channelId || ''
+      );
+    } catch (fallbackErr) {
+      console.warn('scheduleExactAlarm failed:', fallbackErr);
+      return false;
+    }
   }
 }
 

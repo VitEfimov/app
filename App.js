@@ -1023,8 +1023,24 @@ function InitApp() {
 
           const newTime = dayjs().add(snoozeMins, 'minute');
           
+          const boardsList = store.getState().userReducer?.boards || [];
+          const snoozeBoardObj = boardsList.find(
+            (b) => b && (String(b.id) === String(taskBoardId) || String(b._id) === String(taskBoardId))
+          );
           // Schedule new reminder without changing the actual task's time
-          const notifId = await scheduleExactTaskReminder(taskName, newTime.toDate(), taskId, isAlarm, 'task_reminder', themeState);
+          const notifId = await scheduleExactTaskReminder(
+            taskName,
+            newTime.toDate(),
+            taskId,
+            isAlarm,
+            'task_reminder',
+            themeState,
+            {
+              boardId: taskBoardId,
+              boardName: snoozeBoardObj?.name || '',
+              keepNotificationAllDay: Boolean(task?.keepNotificationAllDay),
+            }
+          );
           if (notifId && task) {
             const prevNotifIds = Array.isArray(task.notificationId)
               ? task.notificationId

@@ -774,14 +774,14 @@ describe('Localization Parity Across All 10 Supported Languages', () => {
     }
 
     const enCount = Object.keys(loaded['en']).length;
-    assert.strictEqual(enCount, 1128, `English locale must contain 1128 keys, got ${enCount}`);
+    assert.strictEqual(enCount, 1131, `English locale must contain 1131 keys, got ${enCount}`);
 
     for (const lang of languages) {
       const count = Object.keys(loaded[lang]).length;
       assert.strictEqual(
         count,
-        1128,
-        `Language ${lang} has ${count} keys, expected 1128 (matching EN)`
+        1131,
+        `Language ${lang} has ${count} keys, expected 1131 (matching EN)`
       );
     }
 
@@ -1402,7 +1402,7 @@ describe('Modern Performance Architecture: MMKV JSI & Fast Storage Engine', () =
     assert.match(pinLockContent, /paddingBottom:\s*20\s*\+\s*\(insets\?\.bottom\s*\|\|\s*0\)/, 'PinLockScreen (statusBarTranslucent Modal) must apply bottom safe-area inset');
 
     const toastContent = fs.readFileSync(path.resolve('src/styles/ToastContext.js'), 'utf8');
-    assert.match(toastContent, /bottom:\s*30\s*\+\s*\(insets\?\.bottom\s*\|\|\s*0\)/, 'ToastProvider must offset bottom toast above system navigation bar');
+    assert.match(toastContent, /bottom:\s*(?:30|72)\s*\+\s*\(insets\?\.bottom\s*\|\|\s*0\)/, 'ToastProvider must offset bottom toast above system navigation bar');
   });
 
   describe('Phase 4: Modal & Sheet Architecture Hardening (In-Tree Overlays & BackHandler)', () => {
@@ -2356,7 +2356,7 @@ describe('Modern Performance Architecture: MMKV JSI & Fast Storage Engine', () =
       assert.match(alarmActivitySrc, /nameView\?\.setOnClickListener \{ openTaskAction\(\) \}/, 'Date/time view tap must open task');
       
       // Deep link URI
-      assert.match(alarmActivitySrc, /taskmanager:\/\/board\?editTaskId=\$safeTaskId/, 'Must deep link to board with editTaskId');
+      assert.match(alarmActivitySrc, /taskcalendar:\/\/board\?editTaskId=\$safeTaskId/, 'Must deep link to board with editTaskId');
     });
 
     test('CalendarScreen task pane background matches BoardScreen and TaskRow colors.bgMain', () => {

@@ -1791,4 +1791,58 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
     );
     assert.match(voiceKt, /EXTRA_ENABLE_LANGUAGE_SWITCH/, 'VoiceNoteManager.kt must support Android 14+ dual-language switching when secondary language is configured');
   });
+
+  test('ALARM-ALLDAY-BOARD-WIDGET-01: Alarm+KeepAllDay loops & stays pinned after Stop, Toast zIndex raised, Board reorder added, Board name in notifications, and Widget uses priority bar + board circle', () => {
+    // 1. Alarm + Keep All Day
+    const receiverKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/TaskAlarmReceiver.kt'),
+      'utf8'
+    );
+    assert.match(receiverKt, /task_alarm_ringing_v19/, 'TaskAlarmReceiver must use dedicated silent-channel-sound ringing channel to avoid double sound while MediaPlayer loops');
+    assert.match(receiverKt, /AlarmAudioManager\.startAlarmSound\(context, soundName\)/, 'TaskAlarmReceiver must loop alarm via AlarmAudioManager MediaPlayer');
+    assert.match(receiverKt, /val notificationTitle = boardName\.ifBlank/, 'TaskAlarmReceiver must display board name as notification title');
+
+    const actionKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/AlarmActionReceiver.kt'),
+      'utf8'
+    );
+    assert.match(actionKt, /task_persistent_silent_channel_v2/, 'AlarmActionReceiver must use IMPORTANCE_DEFAULT silent channel for persistent reminder after Stop');
+    assert.match(actionKt, /FLAG_ONGOING_EVENT/, 'Persistent reminder must set FLAG_ONGOING_EVENT so it stays pinned after Stop');
+    assert.match(actionKt, /FLAG_NO_CLEAR/, 'Persistent reminder must set FLAG_NO_CLEAR so it stays pinned all day');
+    assert.match(actionKt, /taskcalendar:\/\/board\?editTaskId=/, 'AlarmActionReceiver must use taskcalendar:// deep link scheme');
+    assert.match(actionKt, /NotificationManagerCompat\.from\(context\)\.cancel\(notificationId\)\s*if \(keepAllDay\)/, 'STOP_ALARM must cancel ringing alarm before posting persistent reminder');
+
+    // 2. Complete Toast Banner z-index & elevation
+    const toastSrc = fs.readFileSync(path.resolve('src/styles/ToastContext.js'), 'utf8');
+    assert.match(toastSrc, /zIndex:\s*999999/, 'Toast banner must have high zIndex above tab bar and overlays');
+    assert.match(toastSrc, /elevation:\s*999/, 'Toast banner must have high Android elevation so it renders above bottom tab bar');
+
+    // 3. Board Header Reordering
+    const userSliceSrc = fs.readFileSync(path.resolve('src/features/userSlice.js'), 'utf8');
+    assert.match(userSliceSrc, /reorderBoard:\s*\(state,\s*action\)\s*=>/, 'userSlice must define reorderBoard reducer');
+    const boardScreenSrc = fs.readFileSync(path.resolve('src/screens/BoardScreen.js'), 'utf8');
+    assert.match(boardScreenSrc, /testID="board_move_left_btn"/, 'BoardScreen Board Options must include Move Left button');
+    assert.match(boardScreenSrc, /testID="board_move_right_btn"/, 'BoardScreen Board Options must include Move Right button');
+
+    // 4. Board Name in Notifications
+    const notifSrc = fs.readFileSync(path.resolve('src/utils/notifications.js'), 'utf8');
+    assert.match(notifSrc, /export function resolveNotificationBoardName/, 'notifications.js must export resolveNotificationBoardName');
+    assert.match(notifSrc, /title:\s*boardTitle \|\| \(isAlarm/, 'scheduleExactTaskReminder must use board name as notification title');
+
+    // 5. Widget priority bar + neutral default + board-colored checkbox circle
+    const widgetStoreKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/TaskWidgetDataStore.kt'),
+      'utf8'
+    );
+    assert.match(widgetStoreKt, /fun resolveTaskPriorityColor/, 'TaskWidgetDataStore must resolve left line color by priority');
+    assert.match(widgetStoreKt, /else -> blendAlpha\(palette\.textMuted,\s*0\.35f\)/, 'Tasks without priority must use neutral bar color on widget');
+    assert.match(widgetStoreKt, /fun resolveTaskBoardColor/, 'TaskWidgetDataStore must resolve checkbox circle color by board color');
+
+    const widgetFactoryKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/TaskWidgetRemoteViewsService.kt'),
+      'utf8'
+    );
+    assert.match(widgetFactoryKt, /widget_task_accent_bar,\s*"setColorFilter",\s*priorityBarColor/, 'Widget vertical bar must use priorityBarColor');
+    assert.match(widgetFactoryKt, /widget_task_check_ring,\s*"setColorFilter",\s*boardCircleColor/, 'Widget checkbox circle must use boardCircleColor');
+  });
 });

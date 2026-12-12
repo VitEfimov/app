@@ -25,7 +25,7 @@ import dayjs from 'dayjs';
 import isSameOrBefore from 'dayjs/plugin/isSameOrBefore';
 import Svg, { Path, Circle, Line, Rect } from 'react-native-svg';
 import { updateTask, updateMultipleTasks, deleteTask, deleteMultipleTasks, addTask, addMultipleTasks, deleteTasksByBoard, processAutoManageTasks, purgeOrphanedTasksThunk, rolloverHabitTasks, toggleBoardCalendarSync } from '../features/taskSlice';
-import { addBoardAsync, renameBoardAsync, updateBoardColorAsync, deleteBoardAsync, setActiveBoardId } from '../features/userSlice';
+import { addBoardAsync, renameBoardAsync, updateBoardColorAsync, deleteBoardAsync, setActiveBoardId, reorderBoard } from '../features/userSlice';
 import { setBoardsCollapsed, setGoogleDrawerOpen, setThemeMode, setBoardCurrency, setHabitStreakMode, setBoardDefaultReminder, DEFAULT_REMINDER_OPTIONS } from '../features/themeSlice';
 import { isBoardCalendarSyncEnabled, getBoardCalendarSyncKey, isQuickListBoardType, isCalendarSyncSupportedForBoard } from '../utils/calendarSyncSchedule';
 import { useTaskRowConfig } from '../components/TaskRowConfigContext';
@@ -2614,6 +2614,72 @@ export default function BoardScreen({ route, navigation }) {
               )}
             </ScrollView>
           </View>
+
+          {boardOptionsConfig.board && boards.length > 1 && (() => {
+            const targetBoard = boardOptionsConfig.board;
+            const targetId = targetBoard?.id || targetBoard?._id;
+            const currentIdx = boards.findIndex(b => b && (String(b.id) === String(targetId) || String(b._id) === String(targetId)));
+            if (currentIdx < 0) return null;
+            const canMoveLeft = currentIdx > 0;
+            const canMoveRight = currentIdx < boards.length - 1;
+            return (
+              <View style={[styles.optionBtn, { borderBottomColor: colors.borderColor, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10 }]}>
+                <Text style={[styles.optionText, { color: colors.textSecondary, fontSize: 13 }]}>
+                  {t('Board Position') || 'Board Position'} ({currentIdx + 1}/{boards.length})
+                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <TouchableOpacity
+                    testID="board_move_left_btn"
+                    accessible={true}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('Move Left') || 'Move Left'}
+                    disabled={!canMoveLeft}
+                    onPress={() => {
+                      if (!canMoveLeft) return;
+                      dispatch(reorderBoard({ boardId: targetId, direction: 'left' }));
+                    }}
+                    style={{
+                      paddingHorizontal: 10,
+                      paddingVertical: 6,
+                      borderRadius: 10,
+                      borderWidth: 1,
+                      borderColor: colors.borderColor,
+                      backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)',
+                      opacity: canMoveLeft ? 1 : 0.35,
+                    }}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: colors.textPrimary }}>
+                      ← {t('Move Left') || 'Move Left'}
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    testID="board_move_right_btn"
+                    accessible={true}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('Move Right') || 'Move Right'}
+                    disabled={!canMoveRight}
+                    onPress={() => {
+                      if (!canMoveRight) return;
+                      dispatch(reorderBoard({ boardId: targetId, direction: 'right' }));
+                    }}
+                    style={{
+                      paddingHorizontal: 10,
+                      paddingVertical: 6,
+                      borderRadius: 10,
+                      borderWidth: 1,
+                      borderColor: colors.borderColor,
+                      backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)',
+                      opacity: canMoveRight ? 1 : 0.35,
+                    }}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: colors.textPrimary }}>
+                      {t('Move Right') || 'Move Right'} →
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            );
+          })()}
 
           {boardOptionsConfig.board && isCalendarSyncSupportedForBoard(boardOptionsConfig.board) && (() => {
             const targetBoard = boardOptionsConfig.board;

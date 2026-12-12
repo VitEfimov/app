@@ -414,22 +414,35 @@ object TaskWidgetDataStore {
         }
     }
 
-    fun resolveTaskAccentColor(task: WidgetTaskItem, palette: WidgetThemePalette, todayKey: String): Int {
+    fun hasTaskPriority(task: WidgetTaskItem): Boolean {
+        return when (task.priority.lowercase(Locale.US)) {
+            "high", "urgent", "medium", "low" -> true
+            else -> false
+        }
+    }
+
+    fun resolveTaskPriorityColor(task: WidgetTaskItem, palette: WidgetThemePalette): Int {
         if (task.completed) return palette.successColor
-        val isOverdue = task.dateKey.isNotEmpty() && task.dateKey < todayKey &&
-            task.boardType != "grocery" && task.boardType != "shopping" && task.boardType != "packing" && task.boardType != "media"
-        if (isOverdue) return palette.dangerColor
         return when (task.priority.lowercase(Locale.US)) {
             "high", "urgent" -> palette.dangerColor
             "medium" -> palette.warningColor
-            "low" -> palette.infoColor
-            else -> when (task.boardType) {
-                "grocery", "shopping" -> palette.successColor
-                "expenses" -> palette.warningColor
-                "habits" -> Color.parseColor("#FF7043")
-                "packing" -> palette.infoColor
-                else -> parseColorSafe(task.accentHex, palette.accentColor)
-            }
+            "low" -> palette.successColor
+            else -> blendAlpha(palette.textMuted, 0.35f)
+        }
+    }
+
+    fun resolveTaskBoardColor(task: WidgetTaskItem, palette: WidgetThemePalette): Int {
+        if (task.completed) return palette.successColor
+        return parseColorSafe(task.accentHex, palette.accentColor)
+    }
+
+    fun resolveTaskAccentColor(task: WidgetTaskItem, palette: WidgetThemePalette, todayKey: String): Int {
+        if (task.completed) return palette.successColor
+        return when (task.priority.lowercase(Locale.US)) {
+            "high", "urgent" -> palette.dangerColor
+            "medium" -> palette.warningColor
+            "low" -> palette.successColor
+            else -> palette.textSecondary
         }
     }
 

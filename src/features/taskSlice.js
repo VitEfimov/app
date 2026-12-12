@@ -854,6 +854,8 @@ export const addTask = (payload) => async (dispatch, getState) => {
                 isAlarm,
                 themeState,
                 {
+                    boardId: payload.task.boardId || payload.task.board_id || 'main',
+                    boards: state.userReducer?.boards || [],
                     dateString: payload.task.dateString,
                     isNagMode: payload.task.isNagMode,
                     escalationLevel: payload.task.escalationLevel,
@@ -974,6 +976,8 @@ export const addMultipleTasks = (payload) => async (dispatch, getState) => {
                         isAlarm,
                         themeState,
                         {
+                            boardId: task.boardId || task.board_id || 'main',
+                            boards: state.userReducer?.boards || [],
                             isNagMode: task.isNagMode,
                             escalationLevel: task.escalationLevel,
                             keepNotificationAllDay: task.keepNotificationAllDay
@@ -1243,6 +1247,8 @@ export const updateTask = (payload) => async (dispatch, getState) => {
                                 isAlarm,
                                 state.themeReducer,
                                 {
+                                    boardId: updatedTask.boardId || updatedTask.board_id || 'main',
+                                    boards: state.userReducer?.boards || [],
                                     dateString: updatedTask.dateString,
                                     isNagMode: updatedTask.isNagMode,
                                     escalationLevel: updatedTask.escalationLevel,
@@ -1930,6 +1936,8 @@ export const processAutoManageTasks = (force = false) => async (dispatch, getSta
                         !!item.task.isAlarm,
                         themeState,
                         {
+                            boardId: item.task.boardId || item.task.board_id || 'main',
+                            boards: getState().userReducer?.boards || [],
                             dateString: item.targetDateStr,
                             isNagMode: item.task.isNagMode,
                             escalationLevel: item.task.escalationLevel,

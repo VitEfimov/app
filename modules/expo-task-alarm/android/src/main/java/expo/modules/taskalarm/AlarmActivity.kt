@@ -45,6 +45,7 @@ class AlarmActivity : Activity() {
         val locale = TaskTranslations.getLocale(lang)
         val rawTaskName = intent.getStringExtra("taskName") ?: TaskTranslations.t(this, "untitled_task", lang)
         val taskName = rawTaskName.replace("\u0000", "").take(500)
+        val boardName = (intent.getStringExtra("boardName") ?: "").replace("\u0000", "").trim().take(120)
         val channelId = intent.getStringExtra("channelId") ?: "task_alarm_channel"
         val requestCode = intent.getIntExtra("requestCode", 0)
         val rawTaskId = intent.getStringExtra("taskId") ?: ""
@@ -69,16 +70,15 @@ class AlarmActivity : Activity() {
         
         val openTaskAction = {
             AlarmAudioManager.stopAlarmSound(this)
+            NotificationManagerCompat.from(this).cancel(requestCode)
             if (keepAllDay) {
-                AlarmActionReceiver.postSilentPersistentReminder(this, requestCode, taskName, taskId)
-            } else {
-                NotificationManagerCompat.from(this).cancel(requestCode)
+                AlarmActionReceiver.postSilentPersistentReminder(this, requestCode, taskName, taskId, boardName)
             }
             
             try {
                 if (taskId.isNotEmpty()) {
                     val safeTaskId = Uri.encode(taskId)
-                    val launchIntent = Intent(Intent.ACTION_VIEW, Uri.parse("taskmanager://board?editTaskId=$safeTaskId")).apply {
+                    val launchIntent = Intent(Intent.ACTION_VIEW, Uri.parse("taskcalendar://board?editTaskId=$safeTaskId")).apply {
                         setPackage(packageName)
                         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                     }
@@ -102,7 +102,7 @@ class AlarmActivity : Activity() {
         val nameView = findViewById<TextView>(nameId)
         val dateFormat = SimpleDateFormat("EEE, MMM d • hh:mm a", locale)
         val currentDateTime = dateFormat.format(Date())
-        nameView?.text = currentDateTime
+        nameView?.text = if (boardName.isNotEmpty()) "$boardName • $currentDateTime" else currentDateTime
         nameView?.setOnClickListener { openTaskAction() }
 
         findViewById<android.view.View>(android.R.id.content)?.setOnClickListener { openTaskAction() }
@@ -111,10 +111,9 @@ class AlarmActivity : Activity() {
         dismissBtn?.text = TaskTranslations.t(this, "stop", lang)
         dismissBtn?.setOnClickListener {
             AlarmAudioManager.stopAlarmSound(this)
+            NotificationManagerCompat.from(this).cancel(requestCode)
             if (keepAllDay) {
-                AlarmActionReceiver.postSilentPersistentReminder(this, requestCode, taskName, taskId)
-            } else {
-                NotificationManagerCompat.from(this).cancel(requestCode)
+                AlarmActionReceiver.postSilentPersistentReminder(this, requestCode, taskName, taskId, boardName)
             }
             finish()
         }
@@ -129,6 +128,7 @@ class AlarmActivity : Activity() {
             val snoozeIntent = Intent(this, TaskAlarmReceiver::class.java).apply {
                 putExtra("taskId", taskId)
                 putExtra("taskName", taskName)
+                putExtra("boardName", boardName)
                 putExtra("channelId", channelId)
                 putExtra("requestCode", requestCode)
                 putExtra("presentationStyle", intent.getStringExtra("presentationStyle") ?: "fullscreen")

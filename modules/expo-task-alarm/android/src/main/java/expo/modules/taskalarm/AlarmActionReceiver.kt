@@ -13,20 +13,27 @@ import androidx.core.app.NotificationManagerCompat
 class AlarmActionReceiver : BroadcastReceiver() {
 
     companion object {
-        fun postSilentPersistentReminder(context: Context, notificationId: Int, taskName: String, taskId: String) {
+        fun postSilentPersistentReminder(
+            context: Context,
+            notificationId: Int,
+            taskName: String,
+            taskId: String,
+            boardName: String? = null
+        ) {
             val lang = TaskTranslations.getSavedLanguage(context)
-            val channelId = "task_persistent_silent_channel"
+            val channelId = "task_persistent_silent_channel_v2"
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager
                 if (nm != null && nm.getNotificationChannel(channelId) == null) {
                     val channel = android.app.NotificationChannel(
                         channelId,
                         TaskTranslations.t(context, "channel_persistent", lang),
-                        android.app.NotificationManager.IMPORTANCE_LOW
+                        android.app.NotificationManager.IMPORTANCE_DEFAULT
                     ).apply {
                         description = TaskTranslations.t(context, "channel_persistent_desc", lang)
                         setSound(null, null)
                         enableVibration(false)
+                        lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
                     }
                     nm.createNotificationChannel(channel)
                 }
@@ -39,7 +46,7 @@ class AlarmActionReceiver : BroadcastReceiver() {
 
             val launchIntent = if (taskId.isNotEmpty()) {
                 val safeTaskId = Uri.encode(taskId)
-                Intent(Intent.ACTION_VIEW, Uri.parse("taskmanager://board?editTaskId=$safeTaskId")).apply {
+                Intent(Intent.ACTION_VIEW, Uri.parse("taskcalendar://board?editTaskId=$safeTaskId")).apply {
                     setPackage(context.packageName)
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 }
@@ -49,29 +56,39 @@ class AlarmActionReceiver : BroadcastReceiver() {
                 }
             }
 
+            val persistentTag = if (taskId.isNotEmpty()) "task_persist_$taskId" else null
+            val persistentId = if (taskId.isNotEmpty()) ("persist_$taskId").hashCode() else notificationId
+
             val contentPendingIntent = PendingIntent.getActivity(
                 context,
-                notificationId + 5000,
+                persistentId + 5000,
                 launchIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
             val dismissIntent = Intent(context, AlarmActionReceiver::class.java).apply {
                 action = "DISMISS_PERSISTENT"
-                putExtra("requestCode", notificationId)
+                putExtra("requestCode", persistentId)
+                if (persistentTag != null) {
+                    putExtra("persistentTag", persistentTag)
+                }
             }
             val dismissPendingIntent = PendingIntent.getBroadcast(
                 context,
-                notificationId + 6000,
+                persistentId + 6000,
                 dismissIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
+            val title = boardName?.trim()?.takeIf { it.isNotEmpty() }
+                ?: TaskTranslations.t(context, "task_reminder", lang)
+
             val notification = NotificationCompat.Builder(context, channelId)
                 .setSmallIcon(iconResId)
-                .setContentTitle(TaskTranslations.t(context, "task_reminder", lang))
+                .setContentTitle(title)
                 .setContentText(taskName)
-                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setCategory(NotificationCompat.CATEGORY_REMINDER)
                 .setContentIntent(contentPendingIntent)
                 .setOngoing(true)
@@ -81,8 +98,16 @@ class AlarmActionReceiver : BroadcastReceiver() {
                 .addAction(0, TaskTranslations.t(context, "dismiss", lang), dismissPendingIntent)
                 .build()
 
+            notification.flags = notification.flags or
+                android.app.Notification.FLAG_ONGOING_EVENT or
+                android.app.Notification.FLAG_NO_CLEAR
+
             try {
-                NotificationManagerCompat.from(context).notify(notificationId, notification)
+                if (persistentTag != null) {
+                    NotificationManagerCompat.from(context).notify(persistentTag, persistentId, notification)
+                } else {
+                    NotificationManagerCompat.from(context).notify(persistentId, notification)
+                }
             } catch (e: SecurityException) {
                 e.printStackTrace()
             }
@@ -95,6 +120,7 @@ class AlarmActionReceiver : BroadcastReceiver() {
         val keepAllDay = intent.getBooleanExtra("keepNotificationAllDay", false)
         val taskId = intent.getStringExtra("taskId") ?: ""
         val taskName = intent.getStringExtra("taskName") ?: "Task"
+        val boardName = intent.getStringExtra("boardName")?.trim().orEmpty()
         val channelId = intent.getStringExtra("channelId") ?: "task_alarm_channel"
         val presentationStyle = intent.getStringExtra("presentationStyle") ?: "fullscreen"
         val soundName = intent.getStringExtra("soundName")
@@ -103,17 +129,22 @@ class AlarmActionReceiver : BroadcastReceiver() {
         AlarmAudioManager.stopAlarmSound(context)
 
         if (action == "STOP_ALARM") {
+            // Cancel the ringing alarm notification first so it transitions cleanly
+            NotificationManagerCompat.from(context).cancel(notificationId)
             if (keepAllDay) {
-                // If keep notification all day is enabled, replace alarm with a silent persistent notification
-                postSilentPersistentReminder(context, notificationId, taskName, taskId)
-            } else {
-                NotificationManagerCompat.from(context).cancel(notificationId)
+                // Keep notification all day: pin a silent ongoing notification in the shade until completed/dismissed
+                postSilentPersistentReminder(context, notificationId, taskName, taskId, boardName)
             }
             return
         }
 
         if (action == "DISMISS_PERSISTENT") {
-            NotificationManagerCompat.from(context).cancel(notificationId)
+            val persistentTag = intent.getStringExtra("persistentTag")
+            if (!persistentTag.isNullOrEmpty()) {
+                NotificationManagerCompat.from(context).cancel(persistentTag, notificationId)
+            } else {
+                NotificationManagerCompat.from(context).cancel(notificationId)
+            }
             return
         }
 
@@ -125,6 +156,7 @@ class AlarmActionReceiver : BroadcastReceiver() {
             val snoozeIntent = Intent(context, TaskAlarmReceiver::class.java).apply {
                 putExtra("taskId", taskId)
                 putExtra("taskName", taskName)
+                putExtra("boardName", boardName)
                 putExtra("channelId", channelId)
                 putExtra("requestCode", notificationId)
                 putExtra("presentationStyle", presentationStyle)

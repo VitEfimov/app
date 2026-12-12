@@ -1126,5 +1126,8 @@
   "Brown": "棕色",
   "Secondary Dictation Language": "第二听写语言",
   "Switch between two languages when dictating notes.": "听写备注时在两种语言之间切换。",
-  "Switch dictation language": "切换听写语言"
+  "Switch dictation language": "切换听写语言",
+  "Board Position": "看板位置",
+  "Move Left": "左移",
+  "Move Right": "右移"
 }

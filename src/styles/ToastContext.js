@@ -116,7 +116,7 @@ export const ToastProvider = ({ children }) => {
     <ToastContext.Provider value={{ showToast, hideToast }}>
       {children}
       {toastConfig.visible && (
-        <View style={[styles.toastWrapper, { bottom: 30 + (insets?.bottom || 0) }]} pointerEvents="box-none">
+        <View style={[styles.toastWrapper, { bottom: 72 + (insets?.bottom || 0) }]} pointerEvents="box-none">
           <Animated.View 
             key={`toast_${toastConfig.id}`}
             accessible={true}
@@ -154,11 +154,12 @@ export const ToastProvider = ({ children }) => {
 const styles = StyleSheet.create({
   toastWrapper: {
     position: 'absolute',
-    bottom: 30,
+    bottom: 72,
     left: 0,
     right: 0,
     alignItems: 'center',
-    zIndex: 9999,
+    zIndex: 999999,
+    elevation: 999,
   },
   container: {
     flexDirection: 'row',
@@ -169,12 +170,12 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     width: '90%',
     maxWidth: 400,
-    elevation: 6,
+    elevation: 999,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 3 },
     shadowOpacity: 0.3,
     shadowRadius: 4,
-    zIndex: 9999
+    zIndex: 999999
   },
   message: {
     flex: 1,

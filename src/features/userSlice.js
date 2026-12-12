@@ -431,6 +431,29 @@ const userSlice = createSlice({
                 persistBoards(state.boards);
             }
         },
+        reorderBoard: (state, action) => {
+            const { boardId, direction, fromIndex, toIndex } = action.payload || {};
+            if (!Array.isArray(state.boards) || state.boards.length < 2) return;
+            let srcIdx = typeof fromIndex === 'number' ? fromIndex : -1;
+            if (srcIdx < 0 && boardId !== undefined && boardId !== null) {
+                srcIdx = state.boards.findIndex(
+                    b => b && (String(b.id) === String(boardId) || String(b._id) === String(boardId))
+                );
+            }
+            if (srcIdx < 0 || srcIdx >= state.boards.length) return;
+
+            let dstIdx = typeof toIndex === 'number'
+                ? toIndex
+                : (direction === 'left' ? srcIdx - 1 : direction === 'right' ? srcIdx + 1 : srcIdx);
+            dstIdx = Math.max(0, Math.min(state.boards.length - 1, dstIdx));
+            if (dstIdx === srcIdx) return;
+
+            const next = [...state.boards];
+            const [moved] = next.splice(srcIdx, 1);
+            next.splice(dstIdx, 0, moved);
+            state.boards = next;
+            persistBoards(state.boards);
+        },
     },
     extraReducers: (builder) => {
         builder
@@ -573,6 +596,6 @@ const userSlice = createSlice({
     }
 });
 
-export const { hydrateUserState, logout, continueAsGuest, updateUserTheme, updateShowWeather, setActiveBoardId, setDashboardFilterType, toggleLayoutVersion, toggleTaskOptionsCollapsed, setTaskOptionsCollapsed, updateBoardRepeatSettings } = userSlice.actions;
+export const { hydrateUserState, logout, continueAsGuest, updateUserTheme, updateShowWeather, setActiveBoardId, setDashboardFilterType, toggleLayoutVersion, toggleTaskOptionsCollapsed, setTaskOptionsCollapsed, updateBoardRepeatSettings, reorderBoard } = userSlice.actions;
 export default userSlice.reducer;
 
