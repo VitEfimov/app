@@ -93,7 +93,7 @@ const MemoizedNotesInput = React.memo(React.forwardRef(({ initialValue, placehol
       multiline={true}
       scrollEnabled={false}
       textAlignVertical="top"
-      autoCorrect={!disableSpellCheck}
+      autoCorrect={true}
       spellCheck={!disableSpellCheck}
     />
   );
@@ -2484,8 +2484,6 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
                 placeholderTextColor={colors.textSecondary}
                 multiline={true}
                 scrollEnabled={false}
-                autoCorrect={!disableNameSpellCheck}
-                spellCheck={!disableNameSpellCheck}
               /> */}
 
 
@@ -2558,7 +2556,7 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
                 placeholderTextColor={colors.textSecondary}
                 multiline={true}
                 scrollEnabled={false}
-                autoCorrect={!disableNameSpellCheck}
+                autoCorrect={true}
                 spellCheck={!disableNameSpellCheck}
               />
 

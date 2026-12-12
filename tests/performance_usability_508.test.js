@@ -1774,8 +1774,8 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
     assert.match(modalSrc, /hasStartedPlaybackRef\.current &&\s*!status\.isBuffering &&\s*playingAudioIdRef\.current === att\.id/, 'Audio playback listener must reset playingAudioId when OS audio focus loss pauses playback');
     assert.match(modalSrc, /testID="dictation_lang_toggle_btn"/, 'TaskDetailsModal must render 1-tap primary/secondary dictation language toggle pill');
     assert.match(modalSrc, /secondaryLanguage:/, 'TaskDetailsModal must pass secondaryLanguage to createStandaloneDictationSession');
-    assert.match(modalSrc, /autoCorrect=\{!disableSpellCheck\}/, 'MemoizedNotesInput must disable Android spellcheck/autocorrect underlines for secondary-language dictation');
-    assert.match(modalSrc, /spellCheck=\{!disableSpellCheck\}/, 'MemoizedNotesInput must set spellCheck={false} for secondary-language dictation');
+    assert.match(modalSrc, /autoCorrect=\{true\}/, 'MemoizedNotesInput must keep OS keyboard autoCorrect enabled (industry standard)');
+    assert.match(modalSrc, /spellCheck=\{!disableSpellCheck\}/, 'MemoizedNotesInput must set spellCheck={false} on iOS/Web for secondary-language dictation without disabling autocorrect');
 
     const themeSrc = fs.readFileSync(path.resolve('src/features/themeSlice.js'), 'utf8');
     assert.match(themeSrc, /secondaryDictationLanguage:/, 'themeSlice must persist secondaryDictationLanguage');
