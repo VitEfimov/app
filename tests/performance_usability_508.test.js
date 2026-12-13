@@ -1845,4 +1845,34 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
     assert.match(widgetFactoryKt, /widget_task_accent_bar,\s*"setColorFilter",\s*priorityBarColor/, 'Widget vertical bar must use priorityBarColor');
     assert.match(widgetFactoryKt, /widget_task_check_ring,\s*"setColorFilter",\s*boardCircleColor/, 'Widget checkbox circle must use boardCircleColor');
   });
+
+  test('CSV-UTF8-BOM-AND-EDIT-SPACE-01: Multilingual CSV encodes strict raw UTF-8 + BOM bytes via Base64 and Edit Task name input eliminates onContentSizeChange ratchet void', () => {
+    const gdprSrc = fs.readFileSync(path.resolve('src/utils/gdprHelper.js'), 'utf8');
+    assert.match(gdprSrc, /export function encodeUtf8WithBomBase64/, 'gdprHelper must export encodeUtf8WithBomBase64');
+    assert.match(gdprSrc, /EncodingType\?\.Base64 \|\| 'base64'/, 'Native CSV export must write raw UTF-8+BOM bytes via Base64 independent of JVM charset');
+    assert.match(gdprSrc, /YYYY-MM-DD_HH-mm-ss/, 'CSV export filename must include timestamp so Android viewers never serve stale cached CSV');
+
+    // Execute encodeUtf8WithBomBase64 logic on Cyrillic, CJK, Korean, Hindi, and Emoji
+    const fnMatch = gdprSrc.match(/export function encodeUtf8WithBomBase64\(text\) \{[\s\S]*?\n\}/);
+    assert.ok(fnMatch, 'encodeUtf8WithBomBase64 implementation must exist');
+    const encodeFn = new Function('text', fnMatch[0].replace(/^export function encodeUtf8WithBomBase64\(text\) \{/, '').replace(/\}$/, ''));
+    const sample = 'Task Name\r\n"План на музыку для ТМ и новых героев"\r\n"買い物 · 采购 · 할 일 · कार्य 🎉"';
+    const b64 = encodeFn(sample);
+    const rawBuf = Buffer.from(b64, 'base64');
+    assert.strictEqual(rawBuf[0], 0xEF, 'Byte 0 must be UTF-8 BOM 0xEF');
+    assert.strictEqual(rawBuf[1], 0xBB, 'Byte 1 must be UTF-8 BOM 0xBB');
+    assert.strictEqual(rawBuf[2], 0xBF, 'Byte 2 must be UTF-8 BOM 0xBF');
+    assert.strictEqual(rawBuf.slice(3).toString('utf8'), sample, 'Decoded UTF-8 payload must match multilingual input byte-for-byte');
+
+    // Verify Edit Task active TextInput has NO onContentSizeChange ratchet loop
+    const modalSrc = fs.readFileSync(path.resolve('src/components/TaskDetailsModal.js'), 'utf8');
+    assert.match(
+      modalSrc,
+      /const nameInputHeight = useMemo\(\s*\(\) => estimateTaskNameHeight\(taskName, isVeryCompact\)/,
+      'nameInputHeight must be derived deterministically via useMemo from estimateTaskNameHeight'
+    );
+    const activeInputIdx = modalSrc.lastIndexOf('testID="task_details_name_input"');
+    const activeBlock = modalSrc.slice(activeInputIdx, activeInputIdx + 1600);
+    assert.ok(!/onContentSizeChange/.test(activeBlock), 'Active task_details_name_input must NOT attach onContentSizeChange ratchet loop that caused giant empty voids');
+  });
 });

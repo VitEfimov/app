@@ -1195,9 +1195,11 @@ describe('GDPR Data Portability, Right to Erasure & Privacy Compliance', () => {
       'expo-file-system': {
         cacheDirectory: 'file:///data/user/0/com.taskcalendar/cache/',
         documentDirectory: 'file:///data/user/0/com.taskcalendar/files/',
-        EncodingType: { UTF8: 'utf8' },
-        writeAsStringAsync: async (uri, content) => {
-          writtenFiles[uri] = content;
+        EncodingType: { UTF8: 'utf8', Base64: 'base64' },
+        writeAsStringAsync: async (uri, content, opts) => {
+          writtenFiles[uri] = opts?.encoding === 'base64'
+            ? Buffer.from(content, 'base64').toString('utf8')
+            : content;
         }
       },
       'expo-sharing': {

@@ -27,8 +27,65 @@ import { getTaskDateStr } from './filters';
  */
 function escapeCsv(field) {
   if (field === null || field === undefined) return '""';
-  const str = String(field).replace(/"/g, '""');
+  let str = String(field);
+  try {
+    if (typeof str.normalize === 'function') {
+      str = str.normalize('NFC');
+    }
+  } catch (_) {}
+  str = str.replace(/"/g, '""');
   return `"${str}"`;
+}
+
+/**
+ * Explicitly encode a JS string to strict UTF-8 bytes with leading UTF-8 BOM (EF BB BF)
+ * as Base64 so native Android FileSystem writes raw UTF-8 bytes independent of JVM defaultCharset.
+ */
+export function encodeUtf8WithBomBase64(text) {
+  const str = String(text || '');
+  const clean = str.charCodeAt(0) === 0xFEFF ? str.slice(1) : str;
+  const bytes = [0xEF, 0xBB, 0xBF];
+  for (let i = 0; i < clean.length; i++) {
+    let code = clean.charCodeAt(i);
+    if (code >= 0xD800 && code <= 0xDBFF && i + 1 < clean.length) {
+      const next = clean.charCodeAt(i + 1);
+      if (next >= 0xDC00 && next <= 0xDFFF) {
+        code = ((code - 0xD800) << 10) + (next - 0xDC00) + 0x10000;
+        i++;
+      }
+    }
+    if (code < 0x80) {
+      bytes.push(code);
+    } else if (code < 0x800) {
+      bytes.push(0xC0 | (code >> 6), 0x80 | (code & 0x3F));
+    } else if (code < 0x10000) {
+      bytes.push(
+        0xE0 | (code >> 12),
+        0x80 | ((code >> 6) & 0x3F),
+        0x80 | (code & 0x3F)
+      );
+    } else {
+      bytes.push(
+        0xF0 | (code >> 18),
+        0x80 | ((code >> 12) & 0x3F),
+        0x80 | ((code >> 6) & 0x3F),
+        0x80 | (code & 0x3F)
+      );
+    }
+  }
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  let b64 = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i];
+    const b1 = i + 1 < bytes.length ? bytes[i + 1] : 0;
+    const b2 = i + 2 < bytes.length ? bytes[i + 2] : 0;
+    const triplet = (b0 << 16) | (b1 << 8) | b2;
+    b64 += alphabet[(triplet >> 18) & 0x3F];
+    b64 += alphabet[(triplet >> 12) & 0x3F];
+    b64 += i + 1 < bytes.length ? alphabet[(triplet >> 6) & 0x3F] : '=';
+    b64 += i + 2 < bytes.length ? alphabet[triplet & 0x3F] : '=';
+  }
+  return b64;
 }
 
 /**
@@ -188,8 +245,8 @@ export function buildTasksCsvContent({ tasks = [], boards = [] } = {}) {
  * Export tasks as formatted CSV (spreadsheet compatible)
  */
 export async function exportTasksAsCsvAsync({ tasks = [], boards = [] } = {}) {
-  const today = dayjs().format('YYYY-MM-DD');
-  const filename = `taskcalendar_tasks_${today}.csv`;
+  const stamp = dayjs().format('YYYY-MM-DD_HH-mm-ss');
+  const filename = `taskcalendar_tasks_${stamp}.csv`;
   const mimeType = 'text/csv';
 
   const csvContent = buildTasksCsvContent({ tasks, boards });
@@ -208,10 +265,12 @@ export async function exportTasksAsCsvAsync({ tasks = [], boards = [] } = {}) {
     return { success: true, filename };
   }
 
-  // Native iOS / Android handling
+  // Native iOS / Android handling: write explicit raw UTF-8 + BOM bytes via Base64
+  // so Android/Google Sheets/Excel always receive exact EF BB BF UTF-8 regardless of JVM charset.
   const fileUri = `${FileSystem.cacheDirectory || FileSystem.documentDirectory}${filename}`;
-  await FileSystem.writeAsStringAsync(fileUri, csvContent, {
-    encoding: FileSystem.EncodingType.UTF8
+  const base64Utf8WithBom = encodeUtf8WithBomBase64(csvContent);
+  await FileSystem.writeAsStringAsync(fileUri, base64Utf8WithBom, {
+    encoding: FileSystem.EncodingType?.Base64 || 'base64'
   });
 
   const canShare = await Sharing.isAvailableAsync();

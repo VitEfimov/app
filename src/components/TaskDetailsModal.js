@@ -388,7 +388,12 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
     }
     return Math.max(lh + 4, totalLines * lh + 6);
   }, [isVeryCompact, isWideScreen]);
-  const [nameInputHeight, setNameInputHeight] = useState(30);
+  // Derive minHeight deterministically from taskName (never ratcheted via onContentSizeChange feedback,
+  // which previously caused Android EditText minHeight += 4 loops creating 300-600px empty voids).
+  const nameInputHeight = useMemo(
+    () => estimateTaskNameHeight(taskName, isVeryCompact),
+    [taskName, isVeryCompact, estimateTaskNameHeight]
+  );
   const [scrollViewHeight, setScrollViewHeight] = useState(0);
   const [scrollContentHeight, setScrollContentHeight] = useState(0);
   const [notes, setNotes] = useState('');
@@ -740,7 +745,6 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
         : [];
 
       setTaskName(initialTaskName);
-      setNameInputHeight(estimateTaskNameHeight(initialTaskName, isVeryCompact));
       setScrollOffset(0);
       scrollOffsetRef.current = 0;
       sheetTranslateY.stopAnimation();
@@ -2533,29 +2537,6 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
                 ]}
                 value={taskName}
                 onChangeText={setTaskName}
-                onContentSizeChange={
-                  Platform.OS === 'web'
-                    ? undefined
-                    : (e) => {
-                      const h = e.nativeEvent?.contentSize?.height;
-
-                      if (!Number.isFinite(h) || h <= 0) return;
-
-                      const minHeight = isVeryCompact ? 26 : 30;
-                      const newHeight = Math.max(
-                        minHeight,
-                        Math.ceil(h) + 4
-                      );
-
-                      setNameInputHeight((prev) => {
-                        if (Math.abs(prev - newHeight) < 1) {
-                          return prev;
-                        }
-
-                        return newHeight;
-                      });
-                    }
-                }
                 onBlur={handleNameBlur}
                 placeholder={t('What needs to be done?')}
                 placeholderTextColor={colors.textSecondary}
