@@ -77,20 +77,17 @@ class TaskScheduleRemoteViewsFactory(
             is WidgetListRow.TaskCard -> {
                 val task = row.task
                 val rv = RemoteViews(context.packageName, R.layout.widget_schedule_task_item)
-                val isTintedStyle = snapshot.widgetCardStyle.equals("tinted", ignoreCase = true)
-                val priorityBarColor = TaskWidgetDataStore.resolveTaskPriorityColor(task, palette)
+                val hasPriority = TaskWidgetDataStore.hasTaskPriority(task)
+                val priorityColor = TaskWidgetDataStore.resolveTaskPriorityColor(task, palette)
                 val boardColor = TaskWidgetDataStore.resolveTaskBoardColor(task, palette)
-                val cardBgColor = if (isTintedStyle) {
-                    TaskWidgetDataStore.resolveTintedCardBg(task, palette)
-                } else {
-                    palette.cardBg
-                }
+                // Light priority-colored card background when priority is set, neutral cardBg otherwise
+                val cardBgColor = TaskWidgetDataStore.resolvePriorityTintedCardBg(task, palette)
 
                 rv.setInt(R.id.widget_task_card_bg, "setColorFilter", cardBgColor)
-                // Left vertical line reflects task priority color (neutral gray when task has no priority)
-                rv.setInt(R.id.widget_task_accent_bar, "setColorFilter", priorityBarColor)
+                // Left vertical stripe reflects priority color (neutral gray when no priority)
+                rv.setInt(R.id.widget_task_accent_bar, "setColorFilter", priorityColor)
 
-                // Checkbox circle stays clean neutral gray when uncompleted (green filled checkmark when completed)
+                // Checkbox circle uses priority color when priority is set, neutral gray otherwise (green check when completed)
                 if (task.completed) {
                     rv.setViewVisibility(R.id.widget_task_check_ring, View.GONE)
                     rv.setViewVisibility(R.id.widget_task_check_fill, View.VISIBLE)
@@ -100,11 +97,12 @@ class TaskScheduleRemoteViewsFactory(
                     rv.setViewVisibility(R.id.widget_task_check_ring, View.VISIBLE)
                     rv.setViewVisibility(R.id.widget_task_check_fill, View.GONE)
                     rv.setViewVisibility(R.id.widget_task_check_mark, View.GONE)
-                    rv.setInt(
-                        R.id.widget_task_check_ring,
-                        "setColorFilter",
+                    val circleColor = if (hasPriority) {
+                        priorityColor
+                    } else {
                         TaskWidgetDataStore.blendAlpha(palette.textSecondary, 0.72f)
-                    )
+                    }
+                    rv.setInt(R.id.widget_task_check_ring, "setColorFilter", circleColor)
                 }
 
                 // Task title with strikethrough when completed
@@ -121,7 +119,7 @@ class TaskScheduleRemoteViewsFactory(
                     rv.setInt(R.id.widget_task_title, "setPaintFlags", Paint.ANTI_ALIAS_FLAG)
                 }
 
-                // Right pill badge (Time, Price, Habit Streak, or Priority): clean neutral pill
+                // Right pill badge (Time, Price, Habit Streak): clean neutral pill
                 val badge = task.badgeText.ifBlank { task.timeLabel }
                 if (badge.isNotBlank()) {
                     rv.setViewVisibility(R.id.widget_task_badge_wrap, View.VISIBLE)
@@ -135,10 +133,10 @@ class TaskScheduleRemoteViewsFactory(
                     rv.setViewVisibility(R.id.widget_task_badge_wrap, View.GONE)
                 }
 
-                // Subtitle metadata + Board Badge Pill (badges mode) vs plain metadata (tinted cards mode)
+                // Subtitle metadata + Board-colored Badge Pill
                 val fullMeta = task.metaText.ifBlank { task.boardName }
                 val boardLabel = task.boardName.trim()
-                if (!isTintedStyle && boardLabel.isNotEmpty()) {
+                if (boardLabel.isNotEmpty()) {
                     val suffixDot = " • $boardLabel"
                     val prefixMeta = when {
                         fullMeta.endsWith(suffixDot) -> fullMeta.removeSuffix(suffixDot).trim()

@@ -185,9 +185,6 @@ const initialState = {
   // Voice Dictation Secondary Language ('' = disabled / single language)
   secondaryDictationLanguage: loaded?.secondaryDictationLanguage || '',
 
-  // Home Screen Board Widget Card Style ('badges' | 'tinted')
-  widgetCardStyle: loaded?.widgetCardStyle === 'tinted' ? 'tinted' : 'badges',
-
   // Navigation & Drawer
   isGoogleDrawerOpen: false,
   jumpToTodayTrigger: 0
@@ -492,9 +489,6 @@ const themeSlice = createSlice({
     },
     setSecondaryDictationLanguage: (state, action) => {
       state.secondaryDictationLanguage = action.payload ? String(action.payload) : '';
-    },
-    setWidgetCardStyle: (state, action) => {
-      state.widgetCardStyle = action.payload === 'tinted' ? 'tinted' : 'badges';
     }
   }
 });
@@ -622,7 +616,7 @@ export const {
   setShowRecurringTasksOnBoard, setAndroidAutoEnabled, setDefaultReminderEnabled, setDefaultReminderTime, setBoardDefaultReminder, setDbSyncEnabled,
   setCalendarSyncEnabled, setCalendarPushEnabled, setCalendarAlarmsEnabled, setSelectedCalendarId, setSelectedCalendarIds, toggleSelectedCalendarId, setLastCalendarSyncAt, setBoardCalendarSync,
   setBlockScreenshots, setCurrencyCode, setBoardCurrency, setHabitStreakMode, setBoardExpensesSettings,
-  setSecondaryDictationLanguage, setWidgetCardStyle,
+  setSecondaryDictationLanguage,
   setGoogleDrawerOpen, triggerJumpToToday
 } = themeSlice.actions;
 

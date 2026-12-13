@@ -64,8 +64,7 @@ data class WidgetSnapshot(
     val completedTodayCount: Int,
     val overdueCount: Int,
     val tasks: List<WidgetTaskItem>,
-    val language: String = "en",
-    val widgetCardStyle: String = "badges" // "badges" | "tinted"
+    val language: String = "en"
 )
 
 sealed class WidgetListRow {
@@ -339,8 +338,6 @@ object TaskWidgetDataStore {
             val defaultWeekStart = TaskTranslations.getDefaultWeekStartDay(lang)
             val themeMode = root.optString("themeMode", fallbackThemeMode)
             val accentHex = root.optString("accentHex", "#6C5CE7")
-            val rawCardStyle = root.optString("widgetCardStyle", "badges")
-            val widgetCardStyle = if (rawCardStyle.equals("tinted", ignoreCase = true)) "tinted" else "badges"
             val weekStartDay = if (jsonLang != null && TaskTranslations.normalizeLangCode(jsonLang) == lang && root.has("weekStartDay")) {
                 root.optInt("weekStartDay", defaultWeekStart)
             } else {
@@ -406,8 +403,7 @@ object TaskWidgetDataStore {
                 completedTodayCount = completedToday,
                 overdueCount = overdue,
                 tasks = items,
-                language = lang,
-                widgetCardStyle = widgetCardStyle
+                language = lang
             )
         } catch (_: Exception) {
             WidgetSnapshot(
@@ -449,11 +445,11 @@ object TaskWidgetDataStore {
         return parseColorSafe(task.accentHex, palette.accentColor)
     }
 
-    fun resolveTintedCardBg(task: WidgetTaskItem, palette: WidgetThemePalette): Int {
-        if (task.completed) return palette.cardBg
-        val boardColor = resolveTaskBoardColor(task, palette)
-        val ratio = if (palette.themeMode == "light") 0.11f else 0.17f
-        return blendColors(palette.cardBg, boardColor, ratio)
+    fun resolvePriorityTintedCardBg(task: WidgetTaskItem, palette: WidgetThemePalette): Int {
+        if (task.completed || !hasTaskPriority(task)) return palette.cardBg
+        val priorityColor = resolveTaskPriorityColor(task, palette)
+        val ratio = if (palette.themeMode == "light") 0.10f else 0.14f
+        return blendColors(palette.cardBg, priorityColor, ratio)
     }
 
     fun resolveBoardBadgeBgColor(boardColor: Int, palette: WidgetThemePalette): Int {

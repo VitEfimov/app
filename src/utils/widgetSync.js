@@ -651,14 +651,11 @@ export function buildWidgetSnapshotFromState(state = {}, options = {}) {
       .slice(0, MAX_WIDGET_SNAPSHOT_TASKS);
   }
 
-  const widgetCardStyle = themeState?.widgetCardStyle === 'tinted' ? 'tinted' : 'badges';
-
   return {
     todayKey,
     language,
     themeMode,
     accentHex,
-    widgetCardStyle,
     weekStartDay,
     currencySymbol,
     activeBoardName,

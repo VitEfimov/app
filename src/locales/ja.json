@@ -1129,8 +1129,5 @@
   "Switch dictation language": "音声入力言語を切り替え",
   "Board Position": "ボードの位置",
   "Move Left": "左へ移動",
-  "Move Right": "右へ移動",
-  "Widget Card Style": "ウィジェットカードスタイル",
-  "Board Badges": "ボードバッジ",
-  "Tinted Cards": "色付きカード"
+  "Move Right": "右へ移動"
 }
