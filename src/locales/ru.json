@@ -1129,5 +1129,8 @@
   "Switch dictation language": "Переключить язык диктовки",
   "Board Position": "Позиция доски",
   "Move Left": "Влево",
-  "Move Right": "Вправо"
+  "Move Right": "Вправо",
+  "Widget Card Style": "Стиль карточек виджета",
+  "Board Badges": "Значки досок",
+  "Tinted Cards": "Тонированные карточки"
 }

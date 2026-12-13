@@ -1129,5 +1129,8 @@
   "Switch dictation language": "Cambiar idioma de dictado",
   "Board Position": "Posición del tablero",
   "Move Left": "Mover a la izquierda",
-  "Move Right": "Mover a la derecha"
+  "Move Right": "Mover a la derecha",
+  "Widget Card Style": "Estilo de tarjetas del widget",
+  "Board Badges": "Insignias de tablero",
+  "Tinted Cards": "Tarjetas tintadas"
 }

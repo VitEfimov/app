@@ -1129,5 +1129,8 @@
   "Switch dictation language": "Changer la langue de dictée",
   "Board Position": "Position du tableau",
   "Move Left": "Déplacer à gauche",
-  "Move Right": "Déplacer à droite"
+  "Move Right": "Déplacer à droite",
+  "Widget Card Style": "Style des cartes du widget",
+  "Board Badges": "Badges de tableau",
+  "Tinted Cards": "Cartes teintées"
 }

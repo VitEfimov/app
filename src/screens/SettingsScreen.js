@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TouchableWithoutF
 import { useDispatch, useSelector } from 'react-redux';
 import { clearTasks, updateTask, batchSyncCalendarTasks, toggleBoardCalendarSync } from '../features/taskSlice';
 import { rescheduleAllActiveTasks, testAndroidDefaultNotification, scheduleLocalNotification } from '../utils/notifications';
-import { setTaskNameWrap, setFontSize, setProgressMode, setDefaultSnoozeTime, setThemeMode, setAppPin, setBiometricUnlockEnabled, setBlockScreenshots, setAlarmSound, setNotificationSound, setVibrationEnabled, setShowRecurringTasksOnBoard, setAndroidAutoEnabled, setDefaultReminderEnabled, setDefaultReminderTime, setBoardDefaultReminder, DEFAULT_REMINDER_OPTIONS, setDbSyncEnabled, setCalendarSyncEnabled, setCalendarAlarmsEnabled, setSelectedCalendarId, setSelectedCalendarIds, toggleSelectedCalendarId, setSecondaryDictationLanguage } from '../features/themeSlice';
+import { setTaskNameWrap, setFontSize, setProgressMode, setDefaultSnoozeTime, setThemeMode, setAppPin, setBiometricUnlockEnabled, setBlockScreenshots, setAlarmSound, setNotificationSound, setVibrationEnabled, setShowRecurringTasksOnBoard, setAndroidAutoEnabled, setDefaultReminderEnabled, setDefaultReminderTime, setBoardDefaultReminder, DEFAULT_REMINDER_OPTIONS, setDbSyncEnabled, setCalendarSyncEnabled, setCalendarAlarmsEnabled, setSelectedCalendarId, setSelectedCalendarIds, toggleSelectedCalendarId, setSecondaryDictationLanguage, setWidgetCardStyle } from '../features/themeSlice';
 import { checkCalendarPermissionsAsync, requestCalendarPermissionsAsync, getWritableCalendarsAsync, getCalendarSyncScheduleStateAsync, getNextScheduledSyncTime, isBoardCalendarSyncEnabled, getBoardCalendarSyncKey, isCalendarSyncSupportedForBoard } from '../utils/calendarSync';
 import { getBoardColor } from '../utils/boardColors';
 import { registerBackgroundFetchAsync } from '../utils/backgroundTasks';
@@ -109,6 +109,13 @@ const IconMic = ({ color = '#6246EA', size = 20 }) => (
     <Path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
     <Path d="M19 10v2a7 7 0 0 1-14 0v-2" />
     <Path d="M12 19v4M8 23h8" />
+  </Svg>
+);
+
+const IconWidgetLayout = ({ color = '#6246EA', size = 20 }) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+    <Rect x="3" y="3" width="18" height="7" rx="2" />
+    <Rect x="3" y="14" width="18" height="7" rx="2" />
   </Svg>
 );
 
@@ -1073,6 +1080,58 @@ export default function SettingsScreen({ navigation }) {
               accessibilityLabel={t('Show recurring tasks') || 'Show recurring tasks'}
               accessibilityHint={t('Toggles display of recurring tasks in upcoming section') || 'Toggles display of recurring tasks in upcoming section'}
             />
+          </View>
+
+          <View style={[styles.divider, { backgroundColor: colors.borderColor || '#F0F0F4' }]} />
+
+          {/* Widget Card Style Toggle (Board Badges vs Tinted Cards) */}
+          <View style={[styles.cardItemRow, { flexDirection: 'column', alignItems: 'stretch', gap: 10 }]}>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <View style={[styles.iconWrapper, { backgroundColor: iconBg }]} accessible={false} importantForAccessibility="no">
+                <IconWidgetLayout color={primaryAccent} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.itemTitle, { color: colors.textPrimary }]}>
+                  {t('Widget Card Style') || 'Widget Card Style'}
+                </Text>
+              </View>
+            </View>
+            <View style={{ flexDirection: 'row', gap: 8, paddingLeft: 48 }}>
+              {[
+                { key: 'badges', label: t('Board Badges') || 'Board Badges', testID: 'widget_style_badges_btn' },
+                { key: 'tinted', label: t('Tinted Cards') || 'Tinted Cards', testID: 'widget_style_tinted_btn' },
+              ].map((opt) => {
+                const activeStyle = theme.widgetCardStyle === 'tinted' ? 'tinted' : 'badges';
+                const isSelected = activeStyle === opt.key;
+                return (
+                  <TouchableOpacity
+                    key={opt.key}
+                    testID={opt.testID}
+                    activeOpacity={0.75}
+                    onPress={() => dispatch(setWidgetCardStyle(opt.key))}
+                    accessible={true}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: isSelected, checked: isSelected }}
+                    accessibilityLabel={opt.label}
+                    style={{
+                      flex: 1,
+                      paddingVertical: 8,
+                      paddingHorizontal: 10,
+                      borderRadius: 10,
+                      borderWidth: 1.5,
+                      borderColor: isSelected ? primaryAccent : (colors.borderColor || '#E5E5EA'),
+                      backgroundColor: isSelected ? iconBg : (isDark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.03)'),
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: isSelected ? '700' : '600', color: isSelected ? primaryAccent : colors.textPrimary }}>
+                      {opt.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
           </View>
 
           <View style={[styles.divider, { backgroundColor: colors.borderColor || '#F0F0F4' }]} />

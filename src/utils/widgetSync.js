@@ -574,7 +574,7 @@ export function buildWidgetSnapshotFromState(state = {}, options = {}) {
       const metaParts = [];
       if (dateKey < todayKey && !completed) metaParts.push(tw('Overdue'));
       else if (dateKey === todayKey) metaParts.push(tw('Due Today'));
-      else metaParts.push(dateKey);
+      else metaParts.push(dayjs(dateKey).isValid() ? dayjs(dateKey).format('ddd, MMM D') : dateKey);
       if (isRecurring) metaParts.push(`↻ ${tw('Recurring')}`);
       metaParts.push(boardName);
       metaText = metaParts.join(' • ');
@@ -651,11 +651,14 @@ export function buildWidgetSnapshotFromState(state = {}, options = {}) {
       .slice(0, MAX_WIDGET_SNAPSHOT_TASKS);
   }
 
+  const widgetCardStyle = themeState?.widgetCardStyle === 'tinted' ? 'tinted' : 'badges';
+
   return {
     todayKey,
     language,
     themeMode,
     accentHex,
+    widgetCardStyle,
     weekStartDay,
     currencySymbol,
     activeBoardName,

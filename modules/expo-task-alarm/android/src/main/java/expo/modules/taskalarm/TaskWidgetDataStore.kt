@@ -64,7 +64,8 @@ data class WidgetSnapshot(
     val completedTodayCount: Int,
     val overdueCount: Int,
     val tasks: List<WidgetTaskItem>,
-    val language: String = "en"
+    val language: String = "en",
+    val widgetCardStyle: String = "badges" // "badges" | "tinted"
 )
 
 sealed class WidgetListRow {
@@ -114,6 +115,15 @@ object TaskWidgetDataStore {
     fun blendAlpha(color: Int, alphaFraction: Float): Int {
         val a = (255 * alphaFraction.coerceIn(0f, 1f)).toInt()
         return Color.argb(a, Color.red(color), Color.green(color), Color.blue(color))
+    }
+
+    fun blendColors(baseColor: Int, overlayColor: Int, ratio: Float): Int {
+        val t = ratio.coerceIn(0f, 1f)
+        val inv = 1f - t
+        val r = (Color.red(baseColor) * inv + Color.red(overlayColor) * t).toInt().coerceIn(0, 255)
+        val g = (Color.green(baseColor) * inv + Color.green(overlayColor) * t).toInt().coerceIn(0, 255)
+        val b = (Color.blue(baseColor) * inv + Color.blue(overlayColor) * t).toInt().coerceIn(0, 255)
+        return Color.argb(255, r, g, b)
     }
 
     fun getTodayDateKey(): String {
@@ -329,6 +339,8 @@ object TaskWidgetDataStore {
             val defaultWeekStart = TaskTranslations.getDefaultWeekStartDay(lang)
             val themeMode = root.optString("themeMode", fallbackThemeMode)
             val accentHex = root.optString("accentHex", "#6C5CE7")
+            val rawCardStyle = root.optString("widgetCardStyle", "badges")
+            val widgetCardStyle = if (rawCardStyle.equals("tinted", ignoreCase = true)) "tinted" else "badges"
             val weekStartDay = if (jsonLang != null && TaskTranslations.normalizeLangCode(jsonLang) == lang && root.has("weekStartDay")) {
                 root.optInt("weekStartDay", defaultWeekStart)
             } else {
@@ -394,7 +406,8 @@ object TaskWidgetDataStore {
                 completedTodayCount = completedToday,
                 overdueCount = overdue,
                 tasks = items,
-                language = lang
+                language = lang,
+                widgetCardStyle = widgetCardStyle
             )
         } catch (_: Exception) {
             WidgetSnapshot(
@@ -427,13 +440,33 @@ object TaskWidgetDataStore {
             "high", "urgent" -> palette.dangerColor
             "medium" -> palette.warningColor
             "low" -> palette.successColor
-            else -> blendAlpha(palette.textMuted, 0.35f)
+            else -> blendAlpha(palette.textMuted, 0.55f)
         }
     }
 
     fun resolveTaskBoardColor(task: WidgetTaskItem, palette: WidgetThemePalette): Int {
         if (task.completed) return palette.successColor
         return parseColorSafe(task.accentHex, palette.accentColor)
+    }
+
+    fun resolveTintedCardBg(task: WidgetTaskItem, palette: WidgetThemePalette): Int {
+        if (task.completed) return palette.cardBg
+        val boardColor = resolveTaskBoardColor(task, palette)
+        val ratio = if (palette.themeMode == "light") 0.11f else 0.17f
+        return blendColors(palette.cardBg, boardColor, ratio)
+    }
+
+    fun resolveBoardBadgeBgColor(boardColor: Int, palette: WidgetThemePalette): Int {
+        val ratio = if (palette.themeMode == "light") 0.16f else 0.28f
+        return blendColors(palette.cardBg, boardColor, ratio)
+    }
+
+    fun resolveBoardBadgeTextColor(boardColor: Int, palette: WidgetThemePalette): Int {
+        return if (palette.themeMode == "light") {
+            blendColors(boardColor, Color.BLACK, 0.18f)
+        } else {
+            blendColors(boardColor, Color.WHITE, 0.34f)
+        }
     }
 
     fun resolveTaskAccentColor(task: WidgetTaskItem, palette: WidgetThemePalette, todayKey: String): Int {

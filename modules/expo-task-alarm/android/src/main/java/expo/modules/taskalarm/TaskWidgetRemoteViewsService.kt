@@ -77,15 +77,20 @@ class TaskScheduleRemoteViewsFactory(
             is WidgetListRow.TaskCard -> {
                 val task = row.task
                 val rv = RemoteViews(context.packageName, R.layout.widget_schedule_task_item)
-                val hasPriority = TaskWidgetDataStore.hasTaskPriority(task)
+                val isTintedStyle = snapshot.widgetCardStyle.equals("tinted", ignoreCase = true)
                 val priorityBarColor = TaskWidgetDataStore.resolveTaskPriorityColor(task, palette)
-                val boardCircleColor = TaskWidgetDataStore.resolveTaskBoardColor(task, palette)
+                val boardColor = TaskWidgetDataStore.resolveTaskBoardColor(task, palette)
+                val cardBgColor = if (isTintedStyle) {
+                    TaskWidgetDataStore.resolveTintedCardBg(task, palette)
+                } else {
+                    palette.cardBg
+                }
 
-                rv.setInt(R.id.widget_task_card_bg, "setColorFilter", palette.cardBg)
+                rv.setInt(R.id.widget_task_card_bg, "setColorFilter", cardBgColor)
                 // Left vertical line reflects task priority color (neutral gray when task has no priority)
                 rv.setInt(R.id.widget_task_accent_bar, "setColorFilter", priorityBarColor)
 
-                // Checkbox circle uses the board's color (green filled checkmark when completed)
+                // Checkbox circle stays clean neutral gray when uncompleted (green filled checkmark when completed)
                 if (task.completed) {
                     rv.setViewVisibility(R.id.widget_task_check_ring, View.GONE)
                     rv.setViewVisibility(R.id.widget_task_check_fill, View.VISIBLE)
@@ -95,7 +100,11 @@ class TaskScheduleRemoteViewsFactory(
                     rv.setViewVisibility(R.id.widget_task_check_ring, View.VISIBLE)
                     rv.setViewVisibility(R.id.widget_task_check_fill, View.GONE)
                     rv.setViewVisibility(R.id.widget_task_check_mark, View.GONE)
-                    rv.setInt(R.id.widget_task_check_ring, "setColorFilter", boardCircleColor)
+                    rv.setInt(
+                        R.id.widget_task_check_ring,
+                        "setColorFilter",
+                        TaskWidgetDataStore.blendAlpha(palette.textSecondary, 0.72f)
+                    )
                 }
 
                 // Task title with strikethrough when completed
@@ -112,33 +121,54 @@ class TaskScheduleRemoteViewsFactory(
                     rv.setInt(R.id.widget_task_title, "setPaintFlags", Paint.ANTI_ALIAS_FLAG)
                 }
 
-                // Right pill badge (Time, Price, Habit Streak, or Priority): priority-tinted when priority is set, neutral otherwise
+                // Right pill badge (Time, Price, Habit Streak, or Priority): clean neutral pill
                 val badge = task.badgeText.ifBlank { task.timeLabel }
                 if (badge.isNotBlank()) {
                     rv.setViewVisibility(R.id.widget_task_badge_wrap, View.VISIBLE)
                     rv.setTextViewText(R.id.widget_task_badge_text, badge)
-                    if (hasPriority && !task.completed) {
-                        rv.setInt(
-                            R.id.widget_task_badge_bg,
-                            "setColorFilter",
-                            TaskWidgetDataStore.blendAlpha(priorityBarColor, 0.22f)
-                        )
-                        rv.setTextColor(R.id.widget_task_badge_text, priorityBarColor)
-                    } else {
-                        rv.setInt(R.id.widget_task_badge_bg, "setColorFilter", palette.pillBg)
-                        rv.setTextColor(
-                            R.id.widget_task_badge_text,
-                            if (task.completed) palette.textMuted else palette.textSecondary
-                        )
-                    }
+                    rv.setInt(R.id.widget_task_badge_bg, "setColorFilter", palette.pillBg)
+                    rv.setTextColor(
+                        R.id.widget_task_badge_text,
+                        if (task.completed) palette.textMuted else palette.textPrimary
+                    )
                 } else {
                     rv.setViewVisibility(R.id.widget_task_badge_wrap, View.GONE)
                 }
 
-                // Subtitle metadata
-                val meta = task.metaText.ifBlank { task.boardName }
-                rv.setTextViewText(R.id.widget_task_meta, meta)
-                rv.setTextColor(R.id.widget_task_meta, palette.textSecondary)
+                // Subtitle metadata + Board Badge Pill (badges mode) vs plain metadata (tinted cards mode)
+                val fullMeta = task.metaText.ifBlank { task.boardName }
+                val boardLabel = task.boardName.trim()
+                if (!isTintedStyle && boardLabel.isNotEmpty()) {
+                    val suffixDot = " • $boardLabel"
+                    val prefixMeta = when {
+                        fullMeta.endsWith(suffixDot) -> fullMeta.removeSuffix(suffixDot).trim()
+                        fullMeta.equals(boardLabel, ignoreCase = true) -> ""
+                        else -> fullMeta
+                    }
+                    if (prefixMeta.isNotEmpty()) {
+                        rv.setViewVisibility(R.id.widget_task_meta, View.VISIBLE)
+                        rv.setTextViewText(R.id.widget_task_meta, prefixMeta)
+                        rv.setTextColor(R.id.widget_task_meta, palette.textSecondary)
+                    } else {
+                        rv.setViewVisibility(R.id.widget_task_meta, View.GONE)
+                    }
+                    rv.setViewVisibility(R.id.widget_task_board_badge_wrap, View.VISIBLE)
+                    rv.setTextViewText(R.id.widget_task_board_badge_text, boardLabel)
+                    rv.setInt(
+                        R.id.widget_task_board_badge_bg,
+                        "setColorFilter",
+                        TaskWidgetDataStore.resolveBoardBadgeBgColor(boardColor, palette)
+                    )
+                    rv.setTextColor(
+                        R.id.widget_task_board_badge_text,
+                        TaskWidgetDataStore.resolveBoardBadgeTextColor(boardColor, palette)
+                    )
+                } else {
+                    rv.setViewVisibility(R.id.widget_task_board_badge_wrap, View.GONE)
+                    rv.setViewVisibility(R.id.widget_task_meta, View.VISIBLE)
+                    rv.setTextViewText(R.id.widget_task_meta, fullMeta)
+                    rv.setTextColor(R.id.widget_task_meta, palette.textSecondary)
+                }
 
                 // Fill-in intent 1: Tapping the checkbox toggles completion directly on the widget without opening the app!
                 val toggleFillIn = Intent().apply {
@@ -148,7 +178,7 @@ class TaskScheduleRemoteViewsFactory(
                 }
                 rv.setOnClickFillInIntent(R.id.widget_task_check_btn, toggleFillIn)
 
-                // Fill-in intent 2: Tapping the task title/body opens the task in the app!
+                // Fill-in intent 2: Tapping the task title/body or right badge opens the task in the app!
                 val openFillIn = Intent().apply {
                     data = android.net.Uri.parse("taskcalendar://widget/open/${task.id}")
                     putExtra(TaskWidgetActionReceiver.EXTRA_WIDGET_ACTION, TaskWidgetActionReceiver.ACTION_WIDGET_LAUNCH_APP)
@@ -158,6 +188,7 @@ class TaskScheduleRemoteViewsFactory(
                     putExtra(TaskWidgetActionReceiver.EXTRA_DATE_KEY, task.dateKey)
                 }
                 rv.setOnClickFillInIntent(R.id.widget_task_body, openFillIn)
+                rv.setOnClickFillInIntent(R.id.widget_task_badge_wrap, openFillIn)
 
                 rv
             }

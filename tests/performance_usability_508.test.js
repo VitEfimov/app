@@ -1829,21 +1829,39 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
     assert.match(notifSrc, /export function resolveNotificationBoardName/, 'notifications.js must export resolveNotificationBoardName');
     assert.match(notifSrc, /title:\s*boardTitle \|\| \(isAlarm/, 'scheduleExactTaskReminder must use board name as notification title');
 
-    // 5. Widget priority bar + neutral default + board-colored checkbox circle
+    // 5. Widget priority bar + neutral default + 2-style Board Badges / Tinted Cards toggle
     const widgetStoreKt = fs.readFileSync(
       path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/TaskWidgetDataStore.kt'),
       'utf8'
     );
     assert.match(widgetStoreKt, /fun resolveTaskPriorityColor/, 'TaskWidgetDataStore must resolve left line color by priority');
-    assert.match(widgetStoreKt, /else -> blendAlpha\(palette\.textMuted,\s*0\.35f\)/, 'Tasks without priority must use neutral bar color on widget');
-    assert.match(widgetStoreKt, /fun resolveTaskBoardColor/, 'TaskWidgetDataStore must resolve checkbox circle color by board color');
+    assert.match(widgetStoreKt, /else -> blendAlpha\(palette\.textMuted,\s*0\.55f\)/, 'Tasks without priority must use neutral bar color on widget');
+    assert.match(widgetStoreKt, /fun resolveTintedCardBg/, 'TaskWidgetDataStore must support Tinted Cards board background blending');
+    assert.match(widgetStoreKt, /fun resolveBoardBadgeBgColor/, 'TaskWidgetDataStore must support Board Badges pill coloring');
 
     const widgetFactoryKt = fs.readFileSync(
       path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/TaskWidgetRemoteViewsService.kt'),
       'utf8'
     );
     assert.match(widgetFactoryKt, /widget_task_accent_bar,\s*"setColorFilter",\s*priorityBarColor/, 'Widget vertical bar must use priorityBarColor');
-    assert.match(widgetFactoryKt, /widget_task_check_ring,\s*"setColorFilter",\s*boardCircleColor/, 'Widget checkbox circle must use boardCircleColor');
+    assert.match(widgetFactoryKt, /widget_task_board_badge_wrap/, 'Widget must render colored board badge pill in badges style and hide in tinted style');
+    assert.match(widgetFactoryKt, /snapshot\.widgetCardStyle\.equals\("tinted"/, 'Widget must switch between Board Badges and Tinted Cards modes');
+
+    const widgetXml = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/res/layout/widget_schedule_task_item.xml'),
+      'utf8'
+    );
+    assert.match(widgetXml, /widget_task_board_badge_wrap/, 'Widget task item XML must include board badge pill container');
+
+    const settingsSrc = fs.readFileSync(path.resolve('src/screens/SettingsScreen.js'), 'utf8');
+    assert.match(settingsSrc, /widget_style_badges_btn/, 'SettingsScreen must expose Board Badges toggle button');
+    assert.match(settingsSrc, /widget_style_tinted_btn/, 'SettingsScreen must expose Tinted Cards toggle button');
+
+    const themeSrc = fs.readFileSync(path.resolve('src/features/themeSlice.js'), 'utf8');
+    assert.match(themeSrc, /setWidgetCardStyle/, 'themeSlice must persist widgetCardStyle');
+
+    const widgetSyncSrc = fs.readFileSync(path.resolve('src/utils/widgetSync.js'), 'utf8');
+    assert.match(widgetSyncSrc, /widgetCardStyle/, 'widgetSync must forward widgetCardStyle to Android widgets');
   });
 
   test('CSV-UTF8-BOM-AND-EDIT-SPACE-01: Multilingual CSV encodes strict raw UTF-8 + BOM bytes via Base64 and Edit Task name input eliminates onContentSizeChange ratchet void', () => {
