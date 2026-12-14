@@ -77,16 +77,28 @@ class TaskMonthWidgetProvider : AppWidgetProvider() {
             views.setTextColor(R.id.widget_month_today_text, palette.textPrimary)
             views.setTextColor(R.id.widget_month_next_text, palette.textPrimary)
 
-            // Compute exact canvas aspect ratio from live widget dimensions so circles and numbers are never stretched
+            // Compute exact canvas aspect ratio from live widget dimensions & fixed drawer budget
+            // so the month grid fills 100% of available width/height (zero side margins) and NEVER jumps in size
+            // when tapping between dates with 0, 1, or 2+ tasks.
             val options = try { appWidgetManager.getAppWidgetOptions(appWidgetId) } catch (_: Exception) { null }
             val minWidthDp = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) ?: 0
+            val minHeightDp = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0) ?: 0
             val maxHeightDp = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0) ?: 0
-            val gridWidthDp = if (minWidthDp > 80) (minWidthDp - 24).coerceAtLeast(180) else 300
-            val gridHeightDp = if (maxHeightDp > 140) (maxHeightDp - 140).coerceAtLeast(180) else 265
-            val canvasWidth = 700
+            val effectiveHeightDp = when {
+                maxHeightDp > 0 -> maxHeightDp
+                minHeightDp > 0 -> minHeightDp
+                else -> 340
+            }
+            // Half-screen (~300-379dp) uses a fixed 1-row agenda slot so the calendar stays large & readable;
+            // taller widgets (>= 380dp) use a fixed 2-row agenda slot.
+            val maxPreviewRows = if (effectiveHeightDp >= 380) 2 else 1
+            val drawerHeightDp = if (maxPreviewRows == 2) 132 else 84
+            val gridWidthDp = if (minWidthDp > 80) (minWidthDp - 24).coerceAtLeast(220) else 320
+            val gridHeightDp = (effectiveHeightDp - 24 - 50 - drawerHeightDp - 6).coerceAtLeast(150)
+            val canvasWidth = 760
             val canvasHeight = ((canvasWidth.toFloat() * gridHeightDp.toFloat()) / gridWidthDp.toFloat())
                 .toInt()
-                .coerceIn(500, 820)
+                .coerceIn(330, 860)
 
             // Render anti-aliased Month Grid Canvas with 1:1 circular proportions
             val gridRender = TaskWidgetDataStore.renderMonthCalendarBitmap(
@@ -203,8 +215,13 @@ class TaskMonthWidgetProvider : AppWidgetProvider() {
             views.setTextColor(R.id.widget_month_open_day_btn, palette.textSecondary)
 
             if (dayTasks.isEmpty()) {
-                views.setViewVisibility(R.id.widget_month_row1, View.GONE)
-                views.setViewVisibility(R.id.widget_month_row2, View.GONE)
+                // Keep row1 (and row2 in tall mode) INVISIBLE instead of GONE so the drawer keeps exact fixed height
+                // and the calendar grid NEVER changes size when tapping empty vs populated dates!
+                views.setViewVisibility(R.id.widget_month_row1, View.INVISIBLE)
+                views.setViewVisibility(
+                    R.id.widget_month_row2,
+                    if (maxPreviewRows >= 2) View.INVISIBLE else View.GONE
+                )
                 views.setViewVisibility(R.id.widget_month_empty_text, View.VISIBLE)
                 views.setTextViewText(R.id.widget_month_empty_text, TaskTranslations.t(context, "no_tasks_for_day", lang))
                 views.setTextColor(R.id.widget_month_empty_text, palette.textMuted)
@@ -215,29 +232,39 @@ class TaskMonthWidgetProvider : AppWidgetProvider() {
                     views = views,
                     task = dayTasks[0],
                     palette = palette,
-                    todayKey = snapshot.todayKey,
                     rowId = R.id.widget_month_row1,
+                    rowBgId = R.id.widget_month_row1_bg,
                     dotId = R.id.widget_month_row1_dot,
                     checkId = R.id.widget_month_row1_check,
                     titleId = R.id.widget_month_row1_title,
+                    boardWrapId = R.id.widget_month_row1_board_wrap,
+                    boardBgId = R.id.widget_month_row1_board_bg,
+                    boardTextId = R.id.widget_month_row1_board_text,
                     metaId = R.id.widget_month_row1_meta,
                     reqBase = 7400
                 )
 
-                if (dayTasks.size >= 2) {
-                    bindPreviewRow(
-                        context = context,
-                        views = views,
-                        task = dayTasks[1],
-                        palette = palette,
-                        todayKey = snapshot.todayKey,
-                        rowId = R.id.widget_month_row2,
-                        dotId = R.id.widget_month_row2_dot,
-                        checkId = R.id.widget_month_row2_check,
-                        titleId = R.id.widget_month_row2_title,
-                        metaId = R.id.widget_month_row2_meta,
-                        reqBase = 7410
-                    )
+                if (maxPreviewRows >= 2) {
+                    if (dayTasks.size >= 2) {
+                        bindPreviewRow(
+                            context = context,
+                            views = views,
+                            task = dayTasks[1],
+                            palette = palette,
+                            rowId = R.id.widget_month_row2,
+                            rowBgId = R.id.widget_month_row2_bg,
+                            dotId = R.id.widget_month_row2_dot,
+                            checkId = R.id.widget_month_row2_check,
+                            titleId = R.id.widget_month_row2_title,
+                            boardWrapId = R.id.widget_month_row2_board_wrap,
+                            boardBgId = R.id.widget_month_row2_board_bg,
+                            boardTextId = R.id.widget_month_row2_board_text,
+                            metaId = R.id.widget_month_row2_meta,
+                            reqBase = 7410
+                        )
+                    } else {
+                        views.setViewVisibility(R.id.widget_month_row2, View.INVISIBLE)
+                    }
                 } else {
                     views.setViewVisibility(R.id.widget_month_row2, View.GONE)
                 }
@@ -251,19 +278,32 @@ class TaskMonthWidgetProvider : AppWidgetProvider() {
             views: RemoteViews,
             task: WidgetTaskItem,
             palette: WidgetThemePalette,
-            todayKey: String,
             rowId: Int,
+            rowBgId: Int,
             dotId: Int,
             checkId: Int,
             titleId: Int,
+            boardWrapId: Int,
+            boardBgId: Int,
+            boardTextId: Int,
             metaId: Int,
             reqBase: Int
         ) {
             views.setViewVisibility(rowId, View.VISIBLE)
-            val accent = TaskWidgetDataStore.resolveTaskAccentColor(task, palette, todayKey)
-            views.setInt(dotId, "setColorFilter", accent)
+            val hasPriority = TaskWidgetDataStore.hasTaskPriority(task)
+            val priorityColor = TaskWidgetDataStore.resolveTaskPriorityColor(task, palette)
+            val boardColor = TaskWidgetDataStore.resolveTaskBoardColor(task, palette)
+            val rowBgColor = TaskWidgetDataStore.resolvePriorityTintedCardBg(task, palette)
+
+            views.setInt(rowBgId, "setColorFilter", rowBgColor)
+            views.setInt(dotId, "setColorFilter", priorityColor)
             views.setTextViewText(checkId, if (task.completed) "✓" else "◯")
-            views.setTextColor(checkId, if (task.completed) palette.successColor else accent)
+            val checkColor = when {
+                task.completed -> palette.successColor
+                hasPriority -> priorityColor
+                else -> TaskWidgetDataStore.blendAlpha(palette.textSecondary, 0.72f)
+            }
+            views.setTextColor(checkId, checkColor)
 
             views.setTextViewText(titleId, task.title)
             if (task.completed) {
@@ -274,9 +314,31 @@ class TaskMonthWidgetProvider : AppWidgetProvider() {
                 views.setInt(titleId, "setPaintFlags", Paint.ANTI_ALIAS_FLAG)
             }
 
-            val meta = task.badgeText.ifBlank { task.timeLabel.ifBlank { task.boardName } }
-            views.setTextViewText(metaId, meta)
-            views.setTextColor(metaId, palette.textSecondary)
+            val boardLabel = task.boardName.trim()
+            if (boardLabel.isNotEmpty()) {
+                views.setViewVisibility(boardWrapId, View.VISIBLE)
+                views.setTextViewText(boardTextId, boardLabel)
+                views.setInt(
+                    boardBgId,
+                    "setColorFilter",
+                    TaskWidgetDataStore.resolveBoardBadgeBgColor(boardColor, palette)
+                )
+                views.setTextColor(
+                    boardTextId,
+                    TaskWidgetDataStore.resolveBoardBadgeTextColor(boardColor, palette)
+                )
+            } else {
+                views.setViewVisibility(boardWrapId, View.GONE)
+            }
+
+            val meta = task.badgeText.ifBlank { task.timeLabel }
+            if (meta.isNotBlank()) {
+                views.setViewVisibility(metaId, View.VISIBLE)
+                views.setTextViewText(metaId, meta)
+                views.setTextColor(metaId, palette.textSecondary)
+            } else {
+                views.setViewVisibility(metaId, View.GONE)
+            }
 
             // 1. Tapping the checkbox (`◯` / `✓`) or left bar toggles completion directly on the widget without opening the app!
             val toggleIntent = Intent(context, TaskWidgetActionReceiver::class.java).apply {
@@ -287,7 +349,7 @@ class TaskMonthWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(checkId, togglePending)
             views.setOnClickPendingIntent(dotId, togglePending)
 
-            // 2. Tapping the task title or meta on the Calendar Month widget opens the app on the Calendar screen for that date!
+            // 2. Tapping the task title, board badge, or meta on the Calendar Month widget opens the app on the Calendar screen for that date!
             val openCalDayIntent = Intent(context, TaskWidgetActionReceiver::class.java).apply {
                 action = TaskWidgetActionReceiver.ACTION_WIDGET_LAUNCH_APP
                 putExtra(TaskWidgetActionReceiver.EXTRA_LAUNCH_TYPE, "open_calendar_date")
@@ -297,6 +359,7 @@ class TaskMonthWidgetProvider : AppWidgetProvider() {
             }
             val openCalDayPending = PendingIntent.getBroadcast(context, reqBase + 2, openCalDayIntent, immutableFlags())
             views.setOnClickPendingIntent(titleId, openCalDayPending)
+            views.setOnClickPendingIntent(boardWrapId, openCalDayPending)
             views.setOnClickPendingIntent(metaId, openCalDayPending)
         }
     }

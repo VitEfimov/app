@@ -1884,4 +1884,125 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
     const activeBlock = modalSrc.slice(activeInputIdx, activeInputIdx + 1600);
     assert.ok(!/onContentSizeChange/.test(activeBlock), 'Active task_details_name_input must NOT attach onContentSizeChange ratchet loop that caused giant empty voids');
   });
+
+  test('MONTH-WIDGET-SIZING-AND-STYLE-01: Month Calendar widget locks drawer height across 0/1/2 tasks, stays full-width & readable at half-screen, enforces useful min size, and applies board badge + priority stripe/circle/tint styling', () => {
+    const infoXml = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/res/xml/widget_month_info.xml'),
+      'utf8'
+    );
+    assert.match(infoXml, /android:minWidth="250dp"/, 'widget_month_info.xml must enforce minimal useful width (250dp)');
+    assert.match(infoXml, /android:minHeight="310dp"/, 'widget_month_info.xml must enforce minimal useful height (310dp)');
+    assert.match(infoXml, /android:minResizeWidth="250dp"/, 'widget_month_info.xml must prevent resizing narrower than 250dp');
+    assert.match(infoXml, /android:minResizeHeight="280dp"/, 'widget_month_info.xml must prevent resizing shorter than 280dp');
+
+    const monthXml = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/res/layout/widget_month.xml'),
+      'utf8'
+    );
+    assert.match(monthXml, /android:id="@\+id\/widget_month_canvas"[\s\S]*?android:scaleType="fitCenter"/, 'widget_month_canvas must keep fitCenter');
+    assert.match(monthXml, /android:id="@\+id\/widget_month_row1_bg"/, 'Month widget preview row 1 must have tinted card background');
+    assert.match(monthXml, /android:id="@\+id\/widget_month_row1_board_wrap"/, 'Month widget preview row 1 must display board badge pill');
+    assert.match(monthXml, /android:id="@\+id\/widget_month_row2_bg"/, 'Month widget preview row 2 must have tinted card background');
+    assert.match(monthXml, /android:id="@\+id\/widget_month_row2_board_wrap"/, 'Month widget preview row 2 must display board badge pill');
+    assert.match(
+      monthXml,
+      /android:id="@\+id\/widget_month_empty_text"[\s\S]*?android:layout_height="match_parent"/,
+      'widget_month_empty_text must overlay the fixed-slot FrameLayout so empty days keep exact drawer height'
+    );
+
+    const providerKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/TaskMonthWidgetProvider.kt'),
+      'utf8'
+    );
+    assert.match(providerKt, /val maxPreviewRows = if \(effectiveHeightDp >= 380\) 2 else 1/, 'Half-screen month widgets must use 1 fixed agenda row so the calendar grid stays large and usable');
+    assert.match(providerKt, /views\.setViewVisibility\(R\.id\.widget_month_row1,\s*View\.INVISIBLE\)/, 'Empty days must mark row1 INVISIBLE (not GONE) so the calendar never jumps in size');
+    assert.match(providerKt, /views\.setViewVisibility\(R\.id\.widget_month_row2,\s*View\.INVISIBLE\)/, '1-task days in 2-row mode must mark row2 INVISIBLE (not GONE) so the calendar never jumps in size');
+    assert.match(providerKt, /\.coerceIn\(330,\s*860\)/, 'Month widget canvasHeight clamp must allow wide landscape ratios down to 330px so fitCenter fills 100% width with zero side margins');
+    assert.match(providerKt, /resolvePriorityTintedCardBg\(task,\s*palette\)/, 'Month widget preview rows must apply light priority background tint (neutral when no priority)');
+    assert.match(providerKt, /resolveTaskPriorityColor\(task,\s*palette\)/, 'Month widget preview rows must apply priority stripe & circle color (neutral when no priority)');
+    assert.match(providerKt, /resolveBoardBadgeBgColor\(boardColor,\s*palette\)/, 'Month widget preview rows must keep board-colored badge pill');
+
+    const storeKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/TaskWidgetDataStore.kt'),
+      'utf8'
+    );
+    assert.match(storeKt, /val height = canvasHeight\.coerceIn\(320,\s*1200\)/, 'renderMonthCalendarBitmap must support compact half-screen height down to 320px without squeezing width');
+    assert.match(
+      storeKt,
+      /hasTaskPriority\(tItem\) -> resolveTaskPriorityColor\(tItem,\s*palette\)[\s\S]*?else -> resolveTaskBoardColor\(tItem,\s*palette\)/,
+      'Calendar grid dots must use priority color for priority tasks and board color for non-priority tasks'
+    );
+  });
+
+  test('BOARD-WIDGET-SPECIFIC-LIST-AND-QUICKLIST-01: Board widget supports per-widget specific board/list picker and full Quick List add/complete/delete bi-directional sync', () => {
+    // 1. JS snapshot syncs full boards list and handles Quick List CREATE_TASK & DELETE_TASK
+    const widgetSyncSrc = fs.readFileSync(path.resolve('src/utils/widgetSync.js'), 'utf8');
+    assert.match(widgetSyncSrc, /boards:\s*widgetBoards/, 'buildWidgetSnapshotFromState must export full boards list including empty Quick Lists');
+    assert.match(widgetSyncSrc, /else if \(isQuickList\)/, 'Quick List items must not be mislabeled Overdue when dateKey is empty');
+    assert.match(widgetSyncSrc, /item\.type === ['"]DELETE_TASK['"]/, 'consumePendingWidgetActionsAsync must process DELETE_TASK actions from widget');
+    assert.match(widgetSyncSrc, /isQuickListItem:\s*isQuickList/, 'Widget CREATE_TASK for Quick Lists must preserve isQuickListItem and undated fields');
+
+    const appSrc = fs.readFileSync(path.resolve('App.js'), 'utf8');
+    assert.match(appSrc, /event\.type === 'DELETE_TASK'/, 'App.js widget listener must consume DELETE_TASK events live');
+
+    // 2. Native Android Store, ActionReceiver, Manifest & Floating Board Picker
+    const storeKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/TaskWidgetDataStore.kt'),
+      'utf8'
+    );
+    assert.match(storeKt, /data class WidgetBoardInfo/, 'TaskWidgetDataStore must parse WidgetBoardInfo from snapshot JSON');
+    assert.match(storeKt, /fun getScheduleFilter\(context: Context, appWidgetId: Int\)/, 'Board widget filter must support per-appWidgetId selection');
+    assert.match(storeKt, /fun setScheduleFilter\(context: Context, appWidgetId: Int, filterValue: String\)/, 'Board widget filter must persist per-appWidgetId board selection');
+    assert.match(storeKt, /fun deleteTaskFromWidget\(context: Context, taskId: String\)/, 'TaskWidgetDataStore must support instant widget-side task deletion');
+    assert.match(storeKt, /else if \(type == "DELETE_TASK"\)/, 'saveSnapshotFromJs must guard pending DELETE_TASK actions from stale JS resurrection');
+
+    const receiverKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/TaskWidgetActionReceiver.kt'),
+      'utf8'
+    );
+    assert.match(receiverKt, /ACTION_WIDGET_DELETE_TASK/, 'TaskWidgetActionReceiver must handle ACTION_WIDGET_DELETE_TASK');
+
+    const manifestXml = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/AndroidManifest.xml'),
+      'utf8'
+    );
+    assert.match(manifestXml, /WidgetBoardPickerActivity/, 'AndroidManifest must register floating WidgetBoardPickerActivity');
+    assert.match(manifestXml, /ACTION_WIDGET_DELETE_TASK/, 'AndroidManifest must register ACTION_WIDGET_DELETE_TASK intent filter');
+
+    const pickerKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/WidgetBoardPickerActivity.kt'),
+      'utf8'
+    );
+    assert.match(pickerKt, /filterTouchesWhenObscured = true/, 'WidgetBoardPickerActivity must enforce tapjacking protection');
+    assert.match(pickerKt, /TaskWidgetDataStore\.setScheduleFilter/, 'WidgetBoardPickerActivity must save per-widget filter & refresh');
+
+    // 3. Quick Add pre-selects pinned board, hides date/priority for Quick Lists, and offers "+ Next" rapid entry
+    const quickAddKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/WidgetQuickAddActivity.kt'),
+      'utf8'
+    );
+    assert.match(quickAddKt, /EXTRA_BOARD_ID/, 'WidgetQuickAddActivity must pre-select pinned board from EXTRA_BOARD_ID');
+    assert.match(quickAddKt, /keepOpenForNext/, 'WidgetQuickAddActivity must support rapid multi-item entry for Quick Lists and interactive lists');
+
+    // 4. Board Widget provider, adapter & item XML wire picker, per-widget board rows, and inline delete button
+    const providerKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/TaskScheduleWidgetProvider.kt'),
+      'utf8'
+    );
+    assert.match(providerKt, /WidgetBoardPickerActivity::class\.java/, 'Filter pill must launch WidgetBoardPickerActivity');
+    assert.match(providerKt, /EXTRA_BOARD_ID, selectedBoard\.id/, 'Header tap and + button must pass pinned selectedBoard.id');
+
+    const factoryKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/TaskWidgetRemoteViewsService.kt'),
+      'utf8'
+    );
+    assert.match(factoryKt, /widget_task_delete_btn/, 'Board widget adapter must wire inline delete button for Quick Lists & interactive list boards');
+    assert.match(factoryKt, /ACTION_WIDGET_DELETE_TASK/, 'Inline delete button must dispatch ACTION_WIDGET_DELETE_TASK');
+
+    const itemXml = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/res/layout/widget_schedule_task_item.xml'),
+      'utf8'
+    );
+    assert.match(itemXml, /android:id="@\+id\/widget_task_delete_btn"/, 'widget_schedule_task_item.xml must include inline delete button');
+  });
 });

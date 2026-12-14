@@ -1,5 +1,6 @@
 package expo.modules.taskalarm
 
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Paint
@@ -9,17 +10,24 @@ import android.widget.RemoteViewsService
 
 class TaskWidgetRemoteViewsService : RemoteViewsService() {
     override fun onGetViewFactory(intent: Intent): RemoteViewsFactory {
-        return TaskScheduleRemoteViewsFactory(applicationContext)
+        val appWidgetId = intent.getIntExtra(
+            AppWidgetManager.EXTRA_APPWIDGET_ID,
+            AppWidgetManager.INVALID_APPWIDGET_ID
+        )
+        return TaskScheduleRemoteViewsFactory(applicationContext, appWidgetId)
     }
 }
 
 class TaskScheduleRemoteViewsFactory(
-    private val context: Context
+    private val context: Context,
+    private val appWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
 ) : RemoteViewsService.RemoteViewsFactory {
 
     private var rows: List<WidgetListRow> = emptyList()
     private var snapshot: WidgetSnapshot = TaskWidgetDataStore.loadSnapshot(context)
     private var palette: WidgetThemePalette = TaskWidgetDataStore.resolvePalette(context, snapshot)
+    private var currentFilter: String = "ALL"
+    private var selectedBoard: WidgetBoardInfo? = null
 
     override fun onCreate() {
         reloadRows()
@@ -32,7 +40,9 @@ class TaskScheduleRemoteViewsFactory(
     private fun reloadRows() {
         snapshot = TaskWidgetDataStore.loadSnapshot(context)
         palette = TaskWidgetDataStore.resolvePalette(context, snapshot)
-        rows = TaskWidgetDataStore.buildScheduleRows(context, snapshot, palette)
+        currentFilter = TaskWidgetDataStore.getScheduleFilter(context, appWidgetId)
+        selectedBoard = TaskWidgetDataStore.resolveSelectedBoard(snapshot, currentFilter)
+        rows = TaskWidgetDataStore.buildScheduleRows(context, snapshot, palette, appWidgetId)
     }
 
     override fun onDestroy() {
@@ -52,6 +62,7 @@ class TaskScheduleRemoteViewsFactory(
     override fun getViewAt(position: Int): RemoteViews? {
         if (position < 0 || position >= rows.size) return null
         val row = rows[position]
+        val isSpecificBoard = selectedBoard != null
 
         return when (row) {
             is WidgetListRow.SectionHeader -> {
@@ -67,6 +78,9 @@ class TaskScheduleRemoteViewsFactory(
                     putExtra(TaskWidgetActionReceiver.EXTRA_WIDGET_ACTION, TaskWidgetActionReceiver.ACTION_WIDGET_LAUNCH_APP)
                     putExtra(TaskWidgetActionReceiver.EXTRA_LAUNCH_TYPE, "open_board")
                     putExtra(TaskWidgetActionReceiver.EXTRA_DATE_KEY, snapshot.todayKey)
+                    if (selectedBoard != null) {
+                        putExtra(TaskWidgetActionReceiver.EXTRA_BOARD_ID, selectedBoard!!.id)
+                    }
                 }
                 rv.setOnClickFillInIntent(R.id.widget_section_root, openBoardFillIn)
                 rv.setOnClickFillInIntent(R.id.widget_section_title, openBoardFillIn)
@@ -77,6 +91,8 @@ class TaskScheduleRemoteViewsFactory(
             is WidgetListRow.TaskCard -> {
                 val task = row.task
                 val rv = RemoteViews(context.packageName, R.layout.widget_schedule_task_item)
+                val isQuickListItem = TaskWidgetDataStore.isQuickListType(task.boardType)
+                val isInteractiveList = TaskWidgetDataStore.isInteractiveListType(task.boardType)
                 val hasPriority = TaskWidgetDataStore.hasTaskPriority(task)
                 val priorityColor = TaskWidgetDataStore.resolveTaskPriorityColor(task, palette)
                 val boardColor = TaskWidgetDataStore.resolveTaskBoardColor(task, palette)
@@ -136,36 +152,71 @@ class TaskScheduleRemoteViewsFactory(
                 // Subtitle metadata + Board-colored Badge Pill
                 val fullMeta = task.metaText.ifBlank { task.boardName }
                 val boardLabel = task.boardName.trim()
-                if (boardLabel.isNotEmpty()) {
-                    val suffixDot = " • $boardLabel"
-                    val prefixMeta = when {
-                        fullMeta.endsWith(suffixDot) -> fullMeta.removeSuffix(suffixDot).trim()
-                        fullMeta.equals(boardLabel, ignoreCase = true) -> ""
-                        else -> fullMeta
-                    }
-                    if (prefixMeta.isNotEmpty()) {
+                val suffixDot = " • $boardLabel"
+                val prefixMeta = when {
+                    boardLabel.isNotEmpty() && fullMeta.endsWith(suffixDot) -> fullMeta.removeSuffix(suffixDot).trim()
+                    boardLabel.isNotEmpty() && fullMeta.equals(boardLabel, ignoreCase = true) -> ""
+                    else -> fullMeta
+                }
+
+                if (isSpecificBoard) {
+                    // When pinned to a specific board/list, omit redundant board badge pill;
+                    // hide entire sub-row if there's no extra metadata (clean compact rows for Quick Lists!)
+                    rv.setViewVisibility(R.id.widget_task_board_badge_wrap, View.GONE)
+                    if (!isQuickListItem && prefixMeta.isNotEmpty()) {
+                        rv.setViewVisibility(R.id.widget_task_sub_row, View.VISIBLE)
                         rv.setViewVisibility(R.id.widget_task_meta, View.VISIBLE)
                         rv.setTextViewText(R.id.widget_task_meta, prefixMeta)
                         rv.setTextColor(R.id.widget_task_meta, palette.textSecondary)
                     } else {
-                        rv.setViewVisibility(R.id.widget_task_meta, View.GONE)
+                        rv.setViewVisibility(R.id.widget_task_sub_row, View.GONE)
                     }
-                    rv.setViewVisibility(R.id.widget_task_board_badge_wrap, View.VISIBLE)
-                    rv.setTextViewText(R.id.widget_task_board_badge_text, boardLabel)
-                    rv.setInt(
-                        R.id.widget_task_board_badge_bg,
-                        "setColorFilter",
-                        TaskWidgetDataStore.resolveBoardBadgeBgColor(boardColor, palette)
-                    )
-                    rv.setTextColor(
-                        R.id.widget_task_board_badge_text,
-                        TaskWidgetDataStore.resolveBoardBadgeTextColor(boardColor, palette)
-                    )
                 } else {
-                    rv.setViewVisibility(R.id.widget_task_board_badge_wrap, View.GONE)
-                    rv.setViewVisibility(R.id.widget_task_meta, View.VISIBLE)
-                    rv.setTextViewText(R.id.widget_task_meta, fullMeta)
-                    rv.setTextColor(R.id.widget_task_meta, palette.textSecondary)
+                    rv.setViewVisibility(R.id.widget_task_sub_row, View.VISIBLE)
+                    if (boardLabel.isNotEmpty()) {
+                        if (prefixMeta.isNotEmpty()) {
+                            rv.setViewVisibility(R.id.widget_task_meta, View.VISIBLE)
+                            rv.setTextViewText(R.id.widget_task_meta, prefixMeta)
+                            rv.setTextColor(R.id.widget_task_meta, palette.textSecondary)
+                        } else {
+                            rv.setViewVisibility(R.id.widget_task_meta, View.GONE)
+                        }
+                        rv.setViewVisibility(R.id.widget_task_board_badge_wrap, View.VISIBLE)
+                        rv.setTextViewText(R.id.widget_task_board_badge_text, boardLabel)
+                        rv.setInt(
+                            R.id.widget_task_board_badge_bg,
+                            "setColorFilter",
+                            TaskWidgetDataStore.resolveBoardBadgeBgColor(boardColor, palette)
+                        )
+                        rv.setTextColor(
+                            R.id.widget_task_board_badge_text,
+                            TaskWidgetDataStore.resolveBoardBadgeTextColor(boardColor, palette)
+                        )
+                    } else {
+                        rv.setViewVisibility(R.id.widget_task_board_badge_wrap, View.GONE)
+                        rv.setViewVisibility(R.id.widget_task_meta, View.VISIBLE)
+                        rv.setTextViewText(R.id.widget_task_meta, fullMeta)
+                        rv.setTextColor(R.id.widget_task_meta, palette.textSecondary)
+                    }
+                }
+
+                // Inline Delete button (✕): enabled for Quick List items and when viewing any specific interactive list board!
+                val showDeleteButton = isQuickListItem || (isSpecificBoard && isInteractiveList)
+                if (showDeleteButton) {
+                    rv.setViewVisibility(R.id.widget_task_delete_btn, View.VISIBLE)
+                    rv.setTextColor(R.id.widget_task_delete_icon, palette.textMuted)
+                    rv.setContentDescription(
+                        R.id.widget_task_delete_btn,
+                        TaskTranslations.t(context, "delete_item_desc", snapshot.language)
+                    )
+                    val deleteFillIn = Intent().apply {
+                        data = android.net.Uri.parse("taskcalendar://widget/delete/${task.id}")
+                        putExtra(TaskWidgetActionReceiver.EXTRA_WIDGET_ACTION, TaskWidgetActionReceiver.ACTION_WIDGET_DELETE_TASK)
+                        putExtra(TaskWidgetActionReceiver.EXTRA_TASK_ID, task.id)
+                    }
+                    rv.setOnClickFillInIntent(R.id.widget_task_delete_btn, deleteFillIn)
+                } else {
+                    rv.setViewVisibility(R.id.widget_task_delete_btn, View.GONE)
                 }
 
                 // Fill-in intent 1: Tapping the checkbox toggles completion directly on the widget without opening the app!
@@ -176,11 +227,14 @@ class TaskScheduleRemoteViewsFactory(
                 }
                 rv.setOnClickFillInIntent(R.id.widget_task_check_btn, toggleFillIn)
 
-                // Fill-in intent 2: Tapping the task title/body or right badge opens the task in the app!
+                // Fill-in intent 2: Tapping the task title/body or right badge opens the task (or Quick List board) in the app!
                 val openFillIn = Intent().apply {
                     data = android.net.Uri.parse("taskcalendar://widget/open/${task.id}")
                     putExtra(TaskWidgetActionReceiver.EXTRA_WIDGET_ACTION, TaskWidgetActionReceiver.ACTION_WIDGET_LAUNCH_APP)
-                    putExtra(TaskWidgetActionReceiver.EXTRA_LAUNCH_TYPE, "open_task")
+                    putExtra(
+                        TaskWidgetActionReceiver.EXTRA_LAUNCH_TYPE,
+                        if (isQuickListItem) "open_board" else "open_task"
+                    )
                     putExtra(TaskWidgetActionReceiver.EXTRA_TASK_ID, task.id)
                     putExtra(TaskWidgetActionReceiver.EXTRA_BOARD_ID, task.boardId)
                     putExtra(TaskWidgetActionReceiver.EXTRA_DATE_KEY, task.dateKey)

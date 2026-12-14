@@ -61,7 +61,9 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="expo.modules.taskalarm.ACTION_WIDGET_TOGGLE_TASK" />
+                <action android:name="expo.modules.taskalarm.ACTION_WIDGET_DELETE_TASK" />
                 <action android:name="expo.modules.taskalarm.ACTION_WIDGET_CYCLE_FILTER" />
+                <action android:name="expo.modules.taskalarm.ACTION_WIDGET_SET_FILTER" />
                 <action android:name="expo.modules.taskalarm.ACTION_WIDGET_MONTH_PREV" />
                 <action android:name="expo.modules.taskalarm.ACTION_WIDGET_MONTH_NEXT" />
                 <action android:name="expo.modules.taskalarm.ACTION_WIDGET_MONTH_TODAY" />
@@ -77,6 +79,14 @@
             android:taskAffinity=""
             android:excludeFromRecents="true"
             android:windowSoftInputMode="stateVisible|adjustResize"
+            android:theme="@android:style/Theme.DeviceDefault.Dialog.NoActionBar" />
+
+        <!-- Floating Home-Screen Board & List Picker Dialog Activity (select specific board/list per widget) -->
+        <activity
+            android:name="expo.modules.taskalarm.WidgetBoardPickerActivity"
+            android:exported="true"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
             android:theme="@android:style/Theme.DeviceDefault.Dialog.NoActionBar" />
     </application>
 </manifest>

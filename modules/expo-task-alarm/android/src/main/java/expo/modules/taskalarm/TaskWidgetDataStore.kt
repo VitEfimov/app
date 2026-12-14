@@ -52,6 +52,13 @@ data class WidgetThemePalette(
     val infoColor: Int
 )
 
+data class WidgetBoardInfo(
+    val id: String,
+    val name: String,
+    val type: String,
+    val accentHex: String
+)
+
 data class WidgetSnapshot(
     val todayKey: String,
     val themeMode: String,
@@ -64,7 +71,8 @@ data class WidgetSnapshot(
     val completedTodayCount: Int,
     val overdueCount: Int,
     val tasks: List<WidgetTaskItem>,
-    val language: String = "en"
+    val language: String = "en",
+    val boards: List<WidgetBoardInfo> = emptyList()
 )
 
 sealed class WidgetListRow {
@@ -95,8 +103,19 @@ object TaskWidgetDataStore {
     const val KEY_SELECTED_DATE = "widget_selected_date"
     const val KEY_PENDING_ACTIONS = "pending_widget_actions"
     const val KEY_PENDING_LAUNCH = "pending_widget_launch_action"
+    const val BOARD_FILTER_PREFIX = "BOARD:"
 
     val FILTER_MODES = listOf("ALL", "TODAY", "LISTS", "HABITS")
+
+    fun isQuickListType(boardType: String?): Boolean {
+        val clean = boardType?.trim()?.lowercase(Locale.US) ?: ""
+        return clean == "simple_list" || clean == "quick_list"
+    }
+
+    fun isInteractiveListType(boardType: String?): Boolean {
+        val clean = boardType?.trim()?.lowercase(Locale.US) ?: ""
+        return isQuickListType(clean) || clean == "grocery" || clean == "shopping" || clean == "packing" || clean == "media"
+    }
 
     @Volatile
     var widgetActionBridgeListener: ((Map<String, Any?>) -> Unit)? = null
@@ -150,9 +169,52 @@ object TaskWidgetDataStore {
     }
 
     fun getScheduleFilter(context: Context): String {
+        return getScheduleFilter(context, AppWidgetManager.INVALID_APPWIDGET_ID)
+    }
+
+    fun getScheduleFilter(context: Context, appWidgetId: Int): String {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val raw = prefs.getString(KEY_FILTER_MODE, "ALL") ?: "ALL"
-        return if (FILTER_MODES.contains(raw)) raw else "ALL"
+        val perWidgetKey = if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            "${KEY_FILTER_MODE}_$appWidgetId"
+        } else {
+            null
+        }
+        val raw = (if (perWidgetKey != null) prefs.getString(perWidgetKey, null) else null)
+            ?: prefs.getString(KEY_FILTER_MODE, "ALL")
+            ?: "ALL"
+        return when {
+            FILTER_MODES.contains(raw) -> raw
+            raw.startsWith(BOARD_FILTER_PREFIX) && raw.length > BOARD_FILTER_PREFIX.length -> raw
+            else -> "ALL"
+        }
+    }
+
+    fun setScheduleFilter(context: Context, appWidgetId: Int, filterValue: String) {
+        val clean = filterValue.trim()
+        val isValid = FILTER_MODES.contains(clean) ||
+            (clean.startsWith(BOARD_FILTER_PREFIX) && clean.length > BOARD_FILTER_PREFIX.length)
+        if (!isValid) return
+        val editor = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+        if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            editor.putString("${KEY_FILTER_MODE}_$appWidgetId", clean)
+        } else {
+            editor.putString(KEY_FILTER_MODE, clean)
+        }
+        editor.apply()
+    }
+
+    fun resolveSelectedBoard(snapshot: WidgetSnapshot, filter: String): WidgetBoardInfo? {
+        if (!filter.startsWith(BOARD_FILTER_PREFIX)) return null
+        val targetId = filter.removePrefix(BOARD_FILTER_PREFIX)
+        if (targetId.isBlank()) return null
+        snapshot.boards.firstOrNull { it.id == targetId }?.let { return it }
+        val matchingTask = snapshot.tasks.firstOrNull { it.boardId == targetId } ?: return null
+        return WidgetBoardInfo(
+            id = matchingTask.boardId,
+            name = matchingTask.boardName,
+            type = matchingTask.boardType,
+            accentHex = matchingTask.accentHex
+        )
     }
 
     fun cycleScheduleFilter(context: Context): String {
@@ -391,6 +453,41 @@ object TaskWidgetDataStore {
                 )
             }
 
+            val boardsList = ArrayList<WidgetBoardInfo>()
+            val seenBoardIds = HashSet<String>()
+            val boardsArr = root.optJSONArray("boards")
+            if (boardsArr != null) {
+                for (i in 0 until boardsArr.length()) {
+                    val bObj = boardsArr.optJSONObject(i) ?: continue
+                    val bId = bObj.optString("id", "").trim()
+                    if (bId.isEmpty() || !seenBoardIds.add(bId)) continue
+                    val bName = bObj.optString("name", "").trim().ifBlank {
+                        if (bId == "main") TaskTranslations.t(context, "board_main", lang)
+                        else TaskTranslations.t(context, "tasks_default", lang)
+                    }
+                    boardsList.add(
+                        WidgetBoardInfo(
+                            id = bId,
+                            name = bName,
+                            type = bObj.optString("type", "standard").lowercase(Locale.US),
+                            accentHex = bObj.optString("accentHex", accentHex)
+                        )
+                    )
+                }
+            }
+            for (item in items) {
+                if (item.boardId.isNotBlank() && seenBoardIds.add(item.boardId)) {
+                    boardsList.add(
+                        WidgetBoardInfo(
+                            id = item.boardId,
+                            name = item.boardName.ifBlank { TaskTranslations.t(context, "tasks_default", lang) },
+                            type = item.boardType.lowercase(Locale.US),
+                            accentHex = item.accentHex
+                        )
+                    )
+                }
+            }
+
             WidgetSnapshot(
                 todayKey = todayKey,
                 themeMode = themeMode,
@@ -403,7 +500,8 @@ object TaskWidgetDataStore {
                 completedTodayCount = completedToday,
                 overdueCount = overdue,
                 tasks = items,
-                language = lang
+                language = lang,
+                boards = boardsList
             )
         } catch (_: Exception) {
             WidgetSnapshot(
@@ -475,8 +573,13 @@ object TaskWidgetDataStore {
         }
     }
 
-    fun buildScheduleRows(context: Context, snapshot: WidgetSnapshot, palette: WidgetThemePalette): List<WidgetListRow> {
-        val filter = getScheduleFilter(context)
+    fun buildScheduleRows(
+        context: Context,
+        snapshot: WidgetSnapshot,
+        palette: WidgetThemePalette,
+        appWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
+    ): List<WidgetListRow> {
+        val filter = getScheduleFilter(context, appWidgetId)
         val lang = snapshot.language
         val locale = TaskTranslations.getLocale(lang)
         val todayKey = snapshot.todayKey
@@ -495,6 +598,124 @@ object TaskWidgetDataStore {
                 val pa = pRank[a.priority.lowercase(Locale.US)] ?: 3
                 val pb = pRank[b.priority.lowercase(Locale.US)] ?: 3
                 pa.compareTo(pb)
+            }
+        }
+
+        val selectedBoard = resolveSelectedBoard(snapshot, filter)
+        if (selectedBoard != null) {
+            val targetBoardId = selectedBoard.id
+            val bType = selectedBoard.type.lowercase(Locale.US)
+            val boardTasks = snapshot.tasks.filter { it.boardId == targetBoardId }
+
+            if (isInteractiveListType(bType)) {
+                val activeItems = boardTasks.filter { !it.completed }
+                val completedItems = boardTasks.filter { it.completed }
+                activeItems.forEach { rows.add(WidgetListRow.TaskCard(it)) }
+                if (completedItems.isNotEmpty()) {
+                    rows.add(
+                        WidgetListRow.SectionHeader(
+                            title = TaskTranslations.t(context, "completed_upper", lang),
+                            rightSummary = TaskTranslations.formatCount(context, completedItems.size, "done", lang),
+                            dotColor = palette.successColor,
+                            textColor = palette.textMuted
+                        )
+                    )
+                    completedItems.forEach { rows.add(WidgetListRow.TaskCard(it)) }
+                }
+                return rows
+            } else if (bType == "habits") {
+                val habits = boardTasks.sortedWith(comparator)
+                if (habits.isNotEmpty()) {
+                    val doneCount = habits.count { it.completed }
+                    rows.add(
+                        WidgetListRow.SectionHeader(
+                            title = TaskTranslations.t(context, "daily_habits_upper", lang),
+                            rightSummary = "$doneCount/${habits.size} ${TaskTranslations.t(context, "today_lower", lang)}",
+                            dotColor = Color.parseColor("#FF7043"),
+                            textColor = palette.textSecondary
+                        )
+                    )
+                    habits.forEach { rows.add(WidgetListRow.TaskCard(it)) }
+                }
+                return rows
+            } else {
+                // Specific standard / expenses / birthdays board: Overdue -> Today -> Tomorrow -> Upcoming -> Completed Today
+                val overdueList = boardTasks.filter {
+                    !it.completed && it.dateKey.isNotEmpty() && it.dateKey < todayKey
+                }.sortedWith(comparator)
+                if (overdueList.isNotEmpty()) {
+                    rows.add(
+                        WidgetListRow.SectionHeader(
+                            title = TaskTranslations.t(context, "overdue_upper", lang),
+                            rightSummary = TaskTranslations.formatCount(context, overdueList.size, "overdue", lang),
+                            dotColor = palette.dangerColor,
+                            textColor = palette.dangerColor
+                        )
+                    )
+                    overdueList.take(15).forEach { rows.add(WidgetListRow.TaskCard(it)) }
+                }
+
+                val todayBoard = boardTasks.filter { !it.completed && it.dateKey == todayKey }.sortedWith(comparator)
+                if (todayBoard.isNotEmpty()) {
+                    rows.add(
+                        WidgetListRow.SectionHeader(
+                            title = "${TaskTranslations.t(context, "today_upper", lang)} • ${formatShortHeaderDate(todayKey, lang)}",
+                            rightSummary = TaskTranslations.formatCount(context, todayBoard.size, "due", lang),
+                            dotColor = palette.accentColor,
+                            textColor = palette.textSecondary
+                        )
+                    )
+                    todayBoard.take(20).forEach { rows.add(WidgetListRow.TaskCard(it)) }
+                }
+
+                val tomorrowBoard = boardTasks.filter { !it.completed && it.dateKey == tomorrowKey }.sortedWith(comparator)
+                if (tomorrowBoard.isNotEmpty()) {
+                    rows.add(
+                        WidgetListRow.SectionHeader(
+                            title = "${TaskTranslations.t(context, "tomorrow_upper", lang)} • ${formatShortHeaderDate(tomorrowKey, lang)}",
+                            rightSummary = TaskTranslations.formatCount(context, tomorrowBoard.size, "scheduled", lang),
+                            dotColor = palette.infoColor,
+                            textColor = palette.textSecondary
+                        )
+                    )
+                    tomorrowBoard.take(15).forEach { rows.add(WidgetListRow.TaskCard(it)) }
+                }
+
+                val upcomingByDate = boardTasks
+                    .filter { !it.completed && it.dateKey > tomorrowKey }
+                    .sortedWith(comparator)
+                    .groupBy { it.dateKey }
+                var upcomingCount = 0
+                for ((dKey, dateItems) in upcomingByDate) {
+                    if (upcomingCount >= 20) break
+                    rows.add(
+                        WidgetListRow.SectionHeader(
+                            title = formatShortHeaderDate(dKey, lang),
+                            rightSummary = "${dateItems.size}",
+                            dotColor = palette.textMuted,
+                            textColor = palette.textSecondary
+                        )
+                    )
+                    for (item in dateItems) {
+                        if (upcomingCount >= 20) break
+                        rows.add(WidgetListRow.TaskCard(item))
+                        upcomingCount++
+                    }
+                }
+
+                val doneBoard = boardTasks.filter { it.completed }.sortedWith(comparator)
+                if (doneBoard.isNotEmpty()) {
+                    rows.add(
+                        WidgetListRow.SectionHeader(
+                            title = TaskTranslations.t(context, "completed_upper", lang),
+                            rightSummary = TaskTranslations.formatCount(context, doneBoard.size, "done", lang),
+                            dotColor = palette.successColor,
+                            textColor = palette.textMuted
+                        )
+                    )
+                    doneBoard.take(10).forEach { rows.add(WidgetListRow.TaskCard(it)) }
+                }
+                return rows
             }
         }
 
@@ -545,7 +766,7 @@ object TaskWidgetDataStore {
             }
 
             "LISTS" -> {
-                val listTypes = setOf("grocery", "shopping", "expenses", "packing", "media", "simple_list", "birthdays")
+                val listTypes = setOf("grocery", "shopping", "expenses", "packing", "media", "simple_list", "quick_list", "birthdays")
                 val listTasks = snapshot.tasks.filter { listTypes.contains(it.boardType) }
                 val grouped = listTasks.groupBy { "${it.boardType}::${it.boardName}" }
 
@@ -773,6 +994,82 @@ object TaskWidgetDataStore {
     }
 
     /**
+     * Deletes a task directly from the Home Screen widget snapshot in SharedPreferences
+     * for instant <16ms removal, and queues DELETE_TASK for Redux synchronization.
+     */
+    fun deleteTaskFromWidget(context: Context, taskId: String): Boolean {
+        if (taskId.isBlank()) return false
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_SNAPSHOT_JSON, null) ?: return false
+
+        return try {
+            val root = JSONObject(raw)
+            val arr = root.optJSONArray("tasks") ?: return false
+            val filtered = JSONArray()
+            var removed = false
+
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                if (obj.optString("id") == taskId) {
+                    removed = true
+                } else {
+                    filtered.put(obj)
+                }
+            }
+            if (!removed) return false
+            root.put("tasks", filtered)
+
+            if (!taskId.startsWith("widget_example_")) {
+                val pendingRaw = prefs.getString(KEY_PENDING_ACTIONS, "[]") ?: "[]"
+                val pendingArr = try { JSONArray(pendingRaw) } catch (_: Exception) { JSONArray() }
+                val nextPending = JSONArray()
+                var hadPendingCreate = false
+
+                for (i in 0 until pendingArr.length()) {
+                    val act = pendingArr.optJSONObject(i) ?: continue
+                    if (act.optString("taskId") == taskId) {
+                        if (act.optString("type") == "CREATE_TASK") {
+                            hadPendingCreate = true
+                        }
+                    } else {
+                        nextPending.put(act)
+                    }
+                }
+                if (!hadPendingCreate) {
+                    nextPending.put(JSONObject().apply {
+                        put("type", "DELETE_TASK")
+                        put("taskId", taskId)
+                        put("timestamp", System.currentTimeMillis())
+                    })
+                }
+
+                prefs.edit()
+                    .putString(KEY_SNAPSHOT_JSON, root.toString())
+                    .putString(KEY_PENDING_ACTIONS, nextPending.toString())
+                    .apply()
+
+                if (!hadPendingCreate) {
+                    try {
+                        widgetActionBridgeListener?.invoke(
+                            mapOf(
+                                "type" to "DELETE_TASK",
+                                "taskId" to taskId
+                            )
+                        )
+                    } catch (_: Exception) {}
+                }
+            } else {
+                prefs.edit().putString(KEY_SNAPSHOT_JSON, root.toString()).apply()
+            }
+
+            refreshAllWidgets(context)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
      * Creates a brand-new task directly from the Home Screen WidgetQuickAddActivity
      * without opening the main React Native app, updates all widgets immediately,
      * and queues CREATE_TASK for Redux persistence.
@@ -802,22 +1099,28 @@ object TaskWidgetDataStore {
 
         val tasksArr = root.optJSONArray("tasks") ?: JSONArray()
         val newId = "wtask_${System.currentTimeMillis()}"
+        val isQuickList = isQuickListType(boardType)
+        val effectiveDateKey = if (isQuickList) "" else dateKey
+        val effectivePriority = if (isQuickList) "none" else priority
+        val effectiveTime24 = if (isQuickList) "" else time24
+        val effectiveTimeLabel = if (isQuickList) "" else timeLabel
+        val boardAccentHex = snap.boards.firstOrNull { it.id == boardId }?.accentHex ?: snap.accentHex
 
         // Smart parse quantity (e.g. "Milk x2" or "Milk ×2") and price (e.g. "$4.50")
         var qty = 1
         val qtyMatch = Regex("""(?:×|\bx)\s*(\d+)\b""", RegexOption.IGNORE_CASE).find(cleanTitle)
-        if (qtyMatch != null) {
+        if (qtyMatch != null && !isQuickList) {
             qty = (qtyMatch.groupValues[1].toIntOrNull() ?: 1).coerceAtLeast(1)
         }
         var unitPrice = 0.0
         val priceMatch = Regex("""[$€£¥₽]\s*(\d+(?:\.\d{1,2})?)""").find(cleanTitle)
-        if (priceMatch != null) {
+        if (priceMatch != null && !isQuickList) {
             unitPrice = priceMatch.groupValues[1].toDoubleOrNull() ?: 0.0
         }
         val priceTotal = if (boardType == "grocery" || boardType == "shopping") unitPrice * qty else unitPrice
 
-        val sortTimeMinutes = if (time24.contains(":")) {
-            val parts = time24.split(":")
+        val sortTimeMinutes = if (effectiveTime24.contains(":")) {
+            val parts = effectiveTime24.split(":")
             val h = parts.getOrNull(0)?.toIntOrNull() ?: 0
             val m = parts.getOrNull(1)?.toIntOrNull() ?: 0
             h * 60 + m
@@ -826,28 +1129,30 @@ object TaskWidgetDataStore {
         }
 
         val badgeText = when {
+            isQuickList -> ""
             priceTotal > 0.0 -> String.format(Locale.US, "%s%.2f", snap.currencySymbol, priceTotal)
-            timeLabel.isNotBlank() -> timeLabel
-            priority == "high" -> TaskTranslations.t(context, "priority_high_upper", snap.language)
+            effectiveTimeLabel.isNotBlank() -> effectiveTimeLabel
+            effectivePriority == "high" -> TaskTranslations.t(context, "priority_high_upper", snap.language)
             else -> ""
         }
 
         val metaParts = ArrayList<String>()
-        if (timeLabel.isNotBlank()) metaParts.add(timeLabel)
+        if (effectiveTimeLabel.isNotBlank()) metaParts.add(effectiveTimeLabel)
         metaParts.add(boardName.ifBlank { TaskTranslations.t(context, "board_main", snap.language) })
         val metaText = metaParts.joinToString(" • ")
 
         val newTaskJson = JSONObject().apply {
             put("id", newId)
             put("title", cleanTitle)
-            put("dateKey", dateKey)
-            put("timeLabel", timeLabel)
+            put("dateKey", effectiveDateKey)
+            put("timeLabel", effectiveTimeLabel)
             put("sortTimeMinutes", sortTimeMinutes)
             put("completed", false)
-            put("priority", priority)
+            put("priority", effectivePriority)
             put("boardId", boardId)
             put("boardName", boardName)
             put("boardType", boardType)
+            put("isQuickListItem", isQuickList)
             put("isAlarm", false)
             put("isRecurring", false)
             put("subtaskSummary", "")
@@ -855,7 +1160,7 @@ object TaskWidgetDataStore {
             put("metaText", metaText)
             put("priceTotal", priceTotal)
             put("streakDays", 0)
-            put("accentHex", snap.accentHex)
+            put("accentHex", boardAccentHex)
         }
         tasksArr.put(newTaskJson)
         root.put("tasks", tasksArr)
@@ -866,23 +1171,26 @@ object TaskWidgetDataStore {
             put("type", "CREATE_TASK")
             put("taskId", newId)
             put("title", cleanTitle)
-            put("dateKey", dateKey)
-            put("time", time24.ifBlank { null })
-            put("priority", priority)
+            put("dateKey", effectiveDateKey)
+            put("time", effectiveTime24.ifBlank { null })
+            put("priority", effectivePriority)
             put("boardId", boardId)
             put("boardName", boardName)
             put("boardType", boardType)
+            put("isQuickListItem", isQuickList)
             put("itemQuantity", qty)
             put("itemPrice", unitPrice)
             put("timestamp", System.currentTimeMillis())
         }
         pendingArr.put(createAction)
 
-        prefs.edit()
+        val editor = prefs.edit()
             .putString(KEY_SNAPSHOT_JSON, root.toString())
             .putString(KEY_PENDING_ACTIONS, pendingArr.toString())
-            .putString(KEY_SELECTED_DATE, dateKey)
-            .apply()
+        if (!isQuickList && effectiveDateKey.isNotBlank()) {
+            editor.putString(KEY_SELECTED_DATE, effectiveDateKey)
+        }
+        editor.apply()
 
         try {
             widgetActionBridgeListener?.invoke(
@@ -968,6 +1276,7 @@ object TaskWidgetDataStore {
                 } catch (_: Exception) {}
             }
 
+            val pendingDeletedIds = HashSet<String>()
             for (i in 0 until pendingArr.length()) {
                 val act = pendingArr.optJSONObject(i) ?: continue
                 val type = act.optString("type", "")
@@ -987,6 +1296,7 @@ object TaskWidgetDataStore {
                             put("boardId", act.optString("boardId", "main"))
                             put("boardName", act.optString("boardName", "Main"))
                             put("boardType", act.optString("boardType", "standard"))
+                            put("isQuickListItem", act.optBoolean("isQuickListItem", false))
                             put("badgeText", "")
                             put("metaText", act.optString("boardName", "Main"))
                             put("priceTotal", act.optDouble("itemPrice", 0.0))
@@ -998,11 +1308,26 @@ object TaskWidgetDataStore {
                     }
                 } else if (type == "TOGGLE_TASK") {
                     existingById[tId]?.put("completed", act.optBoolean("completed", false))
+                } else if (type == "DELETE_TASK") {
+                    pendingDeletedIds.add(tId)
                 }
             }
 
-            // Remove CREATE_TASK / TOGGLE_TASK from pendingArr ONLY once the incoming JS payload
-            // has confirmed the task exists (or matches the toggled state) in Redux!
+            val finalTasksArr = if (pendingDeletedIds.isNotEmpty()) {
+                val kept = JSONArray()
+                for (i in 0 until tasksArr.length()) {
+                    val obj = tasksArr.optJSONObject(i) ?: continue
+                    if (!pendingDeletedIds.contains(obj.optString("id", ""))) {
+                        kept.put(obj)
+                    }
+                }
+                kept
+            } else {
+                tasksArr
+            }
+
+            // Remove CREATE_TASK / TOGGLE_TASK / DELETE_TASK from pendingArr ONLY once the incoming JS payload
+            // has confirmed the task exists, matches the toggled state, or has been removed in Redux!
             val remainingPending = JSONArray()
             for (i in 0 until pendingArr.length()) {
                 val act = pendingArr.optJSONObject(i) ?: continue
@@ -1041,10 +1366,25 @@ object TaskWidgetDataStore {
                     if (!incomingMatched) {
                         remainingPending.put(act)
                     }
+                } else if (type == "DELETE_TASK") {
+                    val incomingStillHasTask = try {
+                        val rawTasks = JSONObject(jsonPayload).optJSONArray("tasks") ?: JSONArray()
+                        var stillPresent = false
+                        for (j in 0 until rawTasks.length()) {
+                            if (rawTasks.optJSONObject(j)?.optString("id") == tId) {
+                                stillPresent = true
+                                break
+                            }
+                        }
+                        stillPresent
+                    } catch (_: Exception) { false }
+                    if (incomingStillHasTask) {
+                        remainingPending.put(act)
+                    }
                 }
             }
 
-            root.put("tasks", tasksArr)
+            root.put("tasks", finalTasksArr)
             prefs.edit()
                 .putString(KEY_SNAPSHOT_JSON, root.toString())
                 .putString(KEY_PENDING_ACTIONS, remainingPending.toString())
@@ -1131,7 +1471,7 @@ object TaskWidgetDataStore {
         val monthTaskCount = calendarTasks.count { !it.completed && it.dateKey.startsWith(monthPrefix) }
 
         val width = canvasWidth.coerceIn(480, 1200)
-        val height = canvasHeight.coerceIn(460, 1200)
+        val height = canvasHeight.coerceIn(320, 1200)
         val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
 
@@ -1140,11 +1480,11 @@ object TaskWidgetDataStore {
         val colWidth = width / 7f
         val rowHeight = gridHeight / 6f
         val cellMinSide = minOf(colWidth, rowHeight)
-        val circleRadius = (cellMinSide * 0.30f).coerceIn(18f, 28f)
+        val circleRadius = minOf(colWidth * 0.30f, rowHeight * 0.34f).coerceIn(15f, 30f)
 
         val dowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = palette.textMuted
-            textSize = (cellMinSide * 0.21f).coerceIn(15f, 21f)
+            textSize = minOf(colWidth * 0.22f, headerHeight * 0.56f).coerceIn(15f, 22f)
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
@@ -1153,12 +1493,12 @@ object TaskWidgetDataStore {
 
         for (c in 0 until 7) {
             val cx = c * colWidth + colWidth / 2f
-            val cy = headerHeight * 0.66f
+            val cy = headerHeight * 0.68f
             canvas.drawText(dowLabels[c], cx, cy, dowPaint)
         }
 
         val dayTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = (cellMinSide * 0.29f).coerceIn(20f, 27f)
+            textSize = minOf(colWidth * 0.29f, rowHeight * 0.40f).coerceIn(19f, 29f)
             textAlign = Paint.Align.CENTER
         }
         val circlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -1215,14 +1555,19 @@ object TaskWidgetDataStore {
             if (!dayTasks.isNullOrEmpty()) {
                 val sortedDayTasks = dayTasks.sortedBy { it.completed }
                 val dotsToShow = sortedDayTasks.take(4)
-                val dotRadius = (cellMinSide * 0.045f).coerceIn(3.5f, 4.8f)
-                val dotSpacing = dotRadius * 2.8f
+                val dotRadius = (cellMinSide * 0.052f).coerceIn(3.2f, 5.0f)
+                val dotSpacing = dotRadius * 2.7f
                 val totalDotsWidth = (dotsToShow.size - 1) * dotSpacing
                 val startX = cx - totalDotsWidth / 2f
-                val dotY = cy + circleRadius + (rowHeight * 0.16f).coerceIn(10f, 16f)
+                val rowBottomY = headerHeight + (r + 1) * rowHeight
+                val dotY = minOf(cy + circleRadius + dotRadius + 3.5f, rowBottomY - dotRadius - 2f)
 
                 for ((dIdx, tItem) in dotsToShow.withIndex()) {
-                    dotPaint.color = resolveTaskAccentColor(tItem, palette, todayKey)
+                    dotPaint.color = when {
+                        tItem.completed -> palette.successColor
+                        hasTaskPriority(tItem) -> resolveTaskPriorityColor(tItem, palette)
+                        else -> resolveTaskBoardColor(tItem, palette)
+                    }
                     canvas.drawCircle(startX + dIdx * dotSpacing, dotY, dotRadius, dotPaint)
                 }
             }

@@ -22,6 +22,15 @@ class TaskScheduleWidgetProvider : AppWidgetProvider() {
         }
     }
 
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        super.onDeleted(context, appWidgetIds)
+        val editor = context.getSharedPreferences(TaskWidgetDataStore.PREFS_NAME, Context.MODE_PRIVATE).edit()
+        for (appWidgetId in appWidgetIds) {
+            editor.remove("${TaskWidgetDataStore.KEY_FILTER_MODE}_$appWidgetId")
+        }
+        editor.apply()
+    }
+
     companion object {
         private fun immutableFlags(): Int {
             var flags = PendingIntent.FLAG_UPDATE_CURRENT
@@ -46,7 +55,13 @@ class TaskScheduleWidgetProvider : AppWidgetProvider() {
         ) {
             val snapshot = TaskWidgetDataStore.loadSnapshot(context)
             val palette = TaskWidgetDataStore.resolvePalette(context, snapshot)
-            val filter = TaskWidgetDataStore.getScheduleFilter(context)
+            val filter = TaskWidgetDataStore.getScheduleFilter(context, appWidgetId)
+            val selectedBoard = TaskWidgetDataStore.resolveSelectedBoard(snapshot, filter)
+            val effectiveAccent = if (selectedBoard != null) {
+                TaskWidgetDataStore.parseColorSafe(selectedBoard.accentHex, palette.accentColor)
+            } else {
+                palette.accentColor
+            }
 
             val views = RemoteViews(context.packageName, R.layout.widget_schedule)
 
@@ -54,7 +69,7 @@ class TaskScheduleWidgetProvider : AppWidgetProvider() {
             views.setInt(R.id.widget_schedule_bg, "setColorFilter", palette.surfaceBg)
             views.setInt(R.id.widget_schedule_header_bg, "setColorFilter", palette.headerBg)
             views.setInt(R.id.widget_schedule_filter_bg, "setColorFilter", palette.pillBg)
-            views.setInt(R.id.widget_schedule_add_bg, "setColorFilter", palette.accentColor)
+            views.setInt(R.id.widget_schedule_add_bg, "setColorFilter", effectiveAccent)
             views.setInt(
                 R.id.widget_schedule_empty_badge_bg,
                 "setColorFilter",
@@ -63,36 +78,97 @@ class TaskScheduleWidgetProvider : AppWidgetProvider() {
 
             // Header typography & summary
             val lang = snapshot.language
-            val dayHeader = TaskWidgetDataStore.formatShortHeaderDate(snapshot.todayKey, lang)
+            val dayHeader = if (selectedBoard != null && TaskWidgetDataStore.isQuickListType(selectedBoard.type)) {
+                TaskTranslations.t(context, "quick_list_upper", lang)
+            } else {
+                TaskWidgetDataStore.formatShortHeaderDate(snapshot.todayKey, lang)
+            }
             views.setTextViewText(R.id.widget_schedule_day_label, dayHeader)
-            views.setTextColor(R.id.widget_schedule_day_label, palette.accentColor)
+            views.setTextColor(R.id.widget_schedule_day_label, effectiveAccent)
 
-            val headerTitle = when (filter) {
-                "TODAY" -> TaskTranslations.t(context, "todays_focus", lang)
-                "LISTS" -> TaskTranslations.t(context, "specialized_lists", lang)
-                "HABITS" -> TaskTranslations.t(context, "daily_habits", lang)
+            val headerTitle = when {
+                selectedBoard != null -> selectedBoard.name
+                filter == "TODAY" -> TaskTranslations.t(context, "todays_focus", lang)
+                filter == "LISTS" -> TaskTranslations.t(context, "specialized_lists", lang)
+                filter == "HABITS" -> TaskTranslations.t(context, "daily_habits", lang)
                 else -> TaskTranslations.t(context, "schedule_and_tasks", lang)
             }
             views.setTextViewText(R.id.widget_schedule_title, headerTitle)
             views.setTextColor(R.id.widget_schedule_title, palette.textPrimary)
 
             val summaryParts = ArrayList<String>()
-            summaryParts.add(TaskTranslations.formatCount(context, snapshot.dueTodayCount, "due_today", lang))
-            if (snapshot.overdueCount > 0) {
-                summaryParts.add(TaskTranslations.formatCount(context, snapshot.overdueCount, "overdue", lang))
-            } else if (snapshot.completedTodayCount > 0) {
-                summaryParts.add(TaskTranslations.formatCount(context, snapshot.completedTodayCount, "done", lang))
-            }
-            if (snapshot.bestHabitStreak > 0) {
-                summaryParts.add("🔥 ${snapshot.bestHabitStreak}${TaskTranslations.t(context, "day_short", lang)}")
+            if (selectedBoard != null) {
+                val bTasks = snapshot.tasks.filter { it.boardId == selectedBoard.id }
+                val activeCount = bTasks.count { !it.completed }
+                val doneCount = bTasks.count { it.completed }
+                when (selectedBoard.type.lowercase(Locale.US)) {
+                    "simple_list", "quick_list" -> {
+                        if (activeCount > 0) {
+                            summaryParts.add(TaskTranslations.formatCount(context, activeCount, "left", lang))
+                        } else if (bTasks.isEmpty()) {
+                            summaryParts.add(TaskTranslations.formatItemsCount(context, 0, lang))
+                        } else {
+                            summaryParts.add(TaskTranslations.t(context, "all_done", lang))
+                        }
+                        if (doneCount > 0) {
+                            summaryParts.add(TaskTranslations.formatCount(context, doneCount, "done", lang))
+                        }
+                    }
+                    "grocery", "shopping", "expenses" -> {
+                        val remainingSum = bTasks.filter { !it.completed }.sumOf { it.priceTotal }
+                        if (remainingSum > 0.0) {
+                            summaryParts.add(String.format(Locale.US, "%s%.2f", snapshot.currencySymbol, remainingSum))
+                        }
+                        summaryParts.add(TaskTranslations.formatCount(context, activeCount, "left", lang))
+                    }
+                    "packing" -> {
+                        summaryParts.add("$doneCount/${bTasks.size} ${TaskTranslations.t(context, "packed", lang)}")
+                    }
+                    "habits" -> {
+                        summaryParts.add("$doneCount/${bTasks.size} ${TaskTranslations.t(context, "today_lower", lang)}")
+                        if (snapshot.bestHabitStreak > 0) {
+                            summaryParts.add("🔥 ${snapshot.bestHabitStreak}${TaskTranslations.t(context, "day_short", lang)}")
+                        }
+                    }
+                    else -> {
+                        val bDueToday = bTasks.count { !it.completed && it.dateKey == snapshot.todayKey }
+                        val bOverdue = bTasks.count { !it.completed && it.dateKey.isNotEmpty() && it.dateKey < snapshot.todayKey }
+                        if (bDueToday > 0 || bOverdue == 0) {
+                            summaryParts.add(TaskTranslations.formatCount(context, bDueToday, "due_today", lang))
+                        }
+                        if (bOverdue > 0) {
+                            summaryParts.add(TaskTranslations.formatCount(context, bOverdue, "overdue", lang))
+                        } else if (activeCount > bDueToday) {
+                            summaryParts.add(TaskTranslations.formatItemsCount(context, activeCount, lang))
+                        }
+                    }
+                }
+            } else {
+                summaryParts.add(TaskTranslations.formatCount(context, snapshot.dueTodayCount, "due_today", lang))
+                if (snapshot.overdueCount > 0) {
+                    summaryParts.add(TaskTranslations.formatCount(context, snapshot.overdueCount, "overdue", lang))
+                } else if (snapshot.completedTodayCount > 0) {
+                    summaryParts.add(TaskTranslations.formatCount(context, snapshot.completedTodayCount, "done", lang))
+                }
+                if (snapshot.bestHabitStreak > 0) {
+                    summaryParts.add("🔥 ${snapshot.bestHabitStreak}${TaskTranslations.t(context, "day_short", lang)}")
+                }
             }
             views.setTextViewText(R.id.widget_schedule_subtitle, summaryParts.joinToString(" • "))
             views.setTextColor(R.id.widget_schedule_subtitle, palette.textSecondary)
 
-            val filterDisplay = when (filter) {
-                "TODAY" -> TaskTranslations.t(context, "filter_today", lang)
-                "LISTS" -> TaskTranslations.t(context, "filter_lists", lang)
-                "HABITS" -> TaskTranslations.t(context, "filter_habits", lang)
+            val filterDisplay = when {
+                selectedBoard != null -> {
+                    val shortName = if (selectedBoard.name.length > 10) {
+                        selectedBoard.name.take(9) + "…"
+                    } else {
+                        selectedBoard.name
+                    }
+                    "$shortName ▾"
+                }
+                filter == "TODAY" -> TaskTranslations.t(context, "filter_today", lang)
+                filter == "LISTS" -> TaskTranslations.t(context, "filter_lists", lang)
+                filter == "HABITS" -> TaskTranslations.t(context, "filter_habits", lang)
                 else -> TaskTranslations.t(context, "filter_all", lang)
             }
             views.setTextViewText(R.id.widget_schedule_filter_text, filterDisplay)
@@ -105,13 +181,16 @@ class TaskScheduleWidgetProvider : AppWidgetProvider() {
             views.setTextColor(R.id.widget_schedule_empty_title, palette.textPrimary)
             views.setTextColor(R.id.widget_schedule_empty_subtitle, palette.textMuted)
 
-            // 1. Header card, labels & empty state tap -> Open Board view in app
+            // 1. Header card, labels & empty state tap -> Open Board view in app (directly on selected board if pinned)
             val openBoardIntent = Intent(context, TaskWidgetActionReceiver::class.java).apply {
                 action = TaskWidgetActionReceiver.ACTION_WIDGET_LAUNCH_APP
                 putExtra(TaskWidgetActionReceiver.EXTRA_LAUNCH_TYPE, "open_board")
                 putExtra(TaskWidgetActionReceiver.EXTRA_DATE_KEY, snapshot.todayKey)
+                if (selectedBoard != null) {
+                    putExtra(TaskWidgetActionReceiver.EXTRA_BOARD_ID, selectedBoard.id)
+                }
             }
-            val openBoardPending = PendingIntent.getBroadcast(context, 7101, openBoardIntent, immutableFlags())
+            val openBoardPending = PendingIntent.getBroadcast(context, 71000 + appWidgetId, openBoardIntent, immutableFlags())
             views.setOnClickPendingIntent(R.id.widget_schedule_header_bg, openBoardPending)
             views.setOnClickPendingIntent(R.id.widget_schedule_header_left, openBoardPending)
             views.setOnClickPendingIntent(R.id.widget_schedule_day_label, openBoardPending)
@@ -119,23 +198,29 @@ class TaskScheduleWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.widget_schedule_subtitle, openBoardPending)
             views.setOnClickPendingIntent(R.id.widget_schedule_empty, openBoardPending)
 
-            // 2. Filter pill tap -> Cycle filter (All -> Today -> Lists -> Habits)
-            val cycleFilterIntent = Intent(context, TaskWidgetActionReceiver::class.java).apply {
-                action = TaskWidgetActionReceiver.ACTION_WIDGET_CYCLE_FILTER
+            // 2. Filter pill tap -> Launch floating WidgetBoardPickerActivity to choose Smart Views or any specific Board/List!
+            val pickerIntent = Intent(context, WidgetBoardPickerActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
             }
             views.setOnClickPendingIntent(
                 R.id.widget_schedule_filter_btn,
-                PendingIntent.getBroadcast(context, 7102, cycleFilterIntent, immutableFlags())
+                PendingIntent.getActivity(context, 72000 + appWidgetId, pickerIntent, immutableFlags())
             )
 
-            // 3. Quick Add + FAB tap -> Launch floating WidgetQuickAddActivity right over the Home Screen (without opening main app!)
+            // 3. Quick Add + FAB tap -> Launch floating WidgetQuickAddActivity pre-targeted to selected board/list!
             val addTaskIntent = Intent(context, WidgetQuickAddActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 putExtra(TaskWidgetActionReceiver.EXTRA_DATE_KEY, snapshot.todayKey)
+                if (selectedBoard != null) {
+                    putExtra(TaskWidgetActionReceiver.EXTRA_BOARD_ID, selectedBoard.id)
+                    putExtra(TaskWidgetActionReceiver.EXTRA_BOARD_NAME, selectedBoard.name)
+                    putExtra(TaskWidgetActionReceiver.EXTRA_BOARD_TYPE, selectedBoard.type)
+                }
             }
             views.setOnClickPendingIntent(
                 R.id.widget_schedule_add_btn,
-                PendingIntent.getActivity(context, 7103 + appWidgetId, addTaskIntent, immutableFlags())
+                PendingIntent.getActivity(context, 73000 + appWidgetId, addTaskIntent, immutableFlags())
             )
 
             // 4. Bind Scrollable ListView Adapter & PendingIntent Template
@@ -151,7 +236,7 @@ class TaskScheduleWidgetProvider : AppWidgetProvider() {
             }
             val listPendingTemplate = PendingIntent.getBroadcast(
                 context,
-                7104 + appWidgetId,
+                74000 + appWidgetId,
                 listTemplateIntent,
                 mutableTemplateFlags()
             )

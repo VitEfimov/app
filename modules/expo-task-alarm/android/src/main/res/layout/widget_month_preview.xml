@@ -241,14 +241,19 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Drawer Task 1 -->
+        <!-- Drawer Task 1 (High priority tint + stripe + circle + board badge) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginBottom="4dp"
+            android:background="@drawable/widget_shape_rounded_12"
+            android:backgroundTint="#32232B"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingTop="2dp"
-            android:paddingBottom="2dp">
+            android:paddingLeft="6dp"
+            android:paddingTop="4dp"
+            android:paddingRight="8dp"
+            android:paddingBottom="4dp">
 
             <ImageView
                 android:layout_width="4dp"
@@ -280,27 +285,46 @@
 
             <TextView
                 android:layout_width="wrap_content"
+                android:layout_height="16dp"
+                android:layout_marginLeft="6dp"
+                android:background="@drawable/widget_shape_pill"
+                android:backgroundTint="#1E3A2F"
+                android:gravity="center"
+                android:paddingLeft="6dp"
+                android:paddingRight="6dp"
+                android:text="Main"
+                android:textColor="#6EE7B7"
+                android:textSize="9sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginLeft="6dp"
                 android:text="11:30 AM"
                 android:textColor="#9A9AAE"
                 android:textSize="10sp" />
         </LinearLayout>
 
-        <!-- Drawer Task 2 -->
+        <!-- Drawer Task 2 (Neutral non-priority card + board badge) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:background="@drawable/widget_shape_rounded_12"
+            android:backgroundTint="#1E1E28"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingTop="2dp"
-            android:paddingBottom="2dp">
+            android:paddingLeft="6dp"
+            android:paddingTop="4dp"
+            android:paddingRight="8dp"
+            android:paddingBottom="4dp">
 
             <ImageView
                 android:layout_width="4dp"
                 android:layout_height="18dp"
                 android:layout_marginRight="6dp"
                 android:src="@drawable/widget_shape_accent_bar"
-                android:tint="#10B981"
+                android:tint="#78788C"
                 android:contentDescription="@null" />
 
             <TextView
@@ -309,7 +333,7 @@
                 android:layout_marginRight="5dp"
                 android:gravity="center"
                 android:text="◯"
-                android:textColor="#10B981"
+                android:textColor="#A0A0B2"
                 android:textSize="12sp"
                 android:textStyle="bold" />
 
@@ -325,11 +349,25 @@
 
             <TextView
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="$9.00"
-                android:textColor="#10B981"
-                android:textSize="10sp"
+                android:layout_height="16dp"
+                android:layout_marginLeft="6dp"
+                android:background="@drawable/widget_shape_pill"
+                android:backgroundTint="#3B2335"
+                android:gravity="center"
+                android:paddingLeft="6dp"
+                android:paddingRight="6dp"
+                android:text="Payments"
+                android:textColor="#F472B6"
+                android:textSize="9sp"
                 android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="6dp"
+                android:text="$9.00"
+                android:textColor="#9A9AAE"
+                android:textSize="10sp" />
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>

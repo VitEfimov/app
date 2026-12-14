@@ -8,7 +8,9 @@ class TaskWidgetActionReceiver : BroadcastReceiver() {
 
     companion object {
         const val ACTION_WIDGET_TOGGLE_TASK = "expo.modules.taskalarm.ACTION_WIDGET_TOGGLE_TASK"
+        const val ACTION_WIDGET_DELETE_TASK = "expo.modules.taskalarm.ACTION_WIDGET_DELETE_TASK"
         const val ACTION_WIDGET_CYCLE_FILTER = "expo.modules.taskalarm.ACTION_WIDGET_CYCLE_FILTER"
+        const val ACTION_WIDGET_SET_FILTER = "expo.modules.taskalarm.ACTION_WIDGET_SET_FILTER"
         const val ACTION_WIDGET_MONTH_PREV = "expo.modules.taskalarm.ACTION_WIDGET_MONTH_PREV"
         const val ACTION_WIDGET_MONTH_NEXT = "expo.modules.taskalarm.ACTION_WIDGET_MONTH_NEXT"
         const val ACTION_WIDGET_MONTH_TODAY = "expo.modules.taskalarm.ACTION_WIDGET_MONTH_TODAY"
@@ -19,7 +21,10 @@ class TaskWidgetActionReceiver : BroadcastReceiver() {
         const val EXTRA_LAUNCH_TYPE = "extra_launch_type"
         const val EXTRA_TASK_ID = "extra_task_id"
         const val EXTRA_BOARD_ID = "extra_board_id"
+        const val EXTRA_BOARD_NAME = "extra_board_name"
+        const val EXTRA_BOARD_TYPE = "extra_board_type"
         const val EXTRA_DATE_KEY = "extra_date_key"
+        const val EXTRA_FILTER_VALUE = "extra_filter_value"
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -31,8 +36,23 @@ class TaskWidgetActionReceiver : BroadcastReceiver() {
                 TaskWidgetDataStore.toggleTaskFromWidget(context, taskId)
             }
 
+            ACTION_WIDGET_DELETE_TASK -> {
+                val taskId = intent.getStringExtra(EXTRA_TASK_ID) ?: return
+                TaskWidgetDataStore.deleteTaskFromWidget(context, taskId)
+            }
+
             ACTION_WIDGET_CYCLE_FILTER -> {
                 TaskWidgetDataStore.cycleScheduleFilter(context)
+                TaskWidgetDataStore.refreshAllWidgets(context)
+            }
+
+            ACTION_WIDGET_SET_FILTER -> {
+                val filterVal = intent.getStringExtra(EXTRA_FILTER_VALUE) ?: return
+                val widgetId = intent.getIntExtra(
+                    android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID,
+                    android.appwidget.AppWidgetManager.INVALID_APPWIDGET_ID
+                )
+                TaskWidgetDataStore.setScheduleFilter(context, widgetId, filterVal)
                 TaskWidgetDataStore.refreshAllWidgets(context)
             }
 

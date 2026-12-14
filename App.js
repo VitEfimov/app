@@ -24,7 +24,7 @@ import { registerBackgroundFetchAsync } from './src/utils/backgroundTasks';
 import i18n from './src/i18n';
 import AutomaticCleanupModal from './src/components/AutomaticCleanupModal';
 import { useShareIntent } from 'expo-share-intent';
-import { addTask, updateTask, addMultipleTasks } from './src/features/taskSlice';
+import { addTask, updateTask, deleteTask, addMultipleTasks } from './src/features/taskSlice';
 import * as Notifications from 'expo-notifications';
 import { scheduleTaskReminder, scheduleExactTaskReminder, cancelNotification, getChannelId, attachNotificationDiagnostics, deduplicatePresentedNotificationsAsync, configureNotificationCategoriesAsync, configureAndroidNotificationChannels, rescheduleAllActiveTasks, updateRecurringAutomations, tNotif } from './src/utils/notifications';
 import { syncWidgetsWithStore, consumePendingWidgetActionsAsync, consumePendingWidgetLaunchAction, addWidgetActionListener } from './src/utils/widgetSync';
@@ -365,7 +365,7 @@ function InitApp() {
     const handleWidgetLaunch = async (launchPayload) => {
       if (!launchPayload || !launchPayload.actionType) return;
       try {
-        await consumePendingWidgetActionsAsync(store, dispatch, updateTask, cancelNotification, addTask);
+        await consumePendingWidgetActionsAsync(store, dispatch, updateTask, cancelNotification, addTask, deleteTask);
       } catch (e) {}
       const { actionType, taskId, boardId, dateKey } = launchPayload;
       if (actionType === 'open_task' && taskId) {
@@ -395,8 +395,8 @@ function InitApp() {
       }
     };
 
-    // Initial sync & consume any home-screen widget check-offs, widget-created tasks, or launch taps
-    consumePendingWidgetActionsAsync(store, dispatch, updateTask, cancelNotification, addTask).finally(() => {
+    // Initial sync & consume any home-screen widget check-offs, widget-created tasks, deletions, or launch taps
+    consumePendingWidgetActionsAsync(store, dispatch, updateTask, cancelNotification, addTask, deleteTask).finally(() => {
       syncWidgetsWithStore(store.getState(), true);
     });
     const initialLaunch = consumePendingWidgetLaunchAction();
@@ -414,8 +414,8 @@ function InitApp() {
 
     const widgetEventSub = addWidgetActionListener((event) => {
       if (!event) return;
-      if (event.type === 'TOGGLE_TASK' || event.type === 'CREATE_TASK') {
-        consumePendingWidgetActionsAsync(store, dispatch, updateTask, cancelNotification, addTask).catch(() => {});
+      if (event.type === 'TOGGLE_TASK' || event.type === 'CREATE_TASK' || event.type === 'DELETE_TASK') {
+        consumePendingWidgetActionsAsync(store, dispatch, updateTask, cancelNotification, addTask, deleteTask).catch(() => {});
       } else if (event.type === 'LAUNCH_ACTION') {
         const launch = consumePendingWidgetLaunchAction() || event;
         handleWidgetLaunch(launch);

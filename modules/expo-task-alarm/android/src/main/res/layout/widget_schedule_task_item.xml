@@ -38,7 +38,8 @@
             android:layout_width="30dp"
             android:layout_height="30dp"
             android:layout_marginRight="6dp"
-            android:padding="4dp">
+            android:padding="4dp"
+            android:contentDescription="Toggle task completion">
 
             <ImageView
                 android:id="@+id/widget_task_check_ring"
@@ -89,6 +90,7 @@
                 android:textStyle="bold" />
 
             <LinearLayout
+                android:id="@+id/widget_task_sub_row"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="3dp"
@@ -162,6 +164,26 @@
                 android:text="11:30 AM"
                 android:textColor="#FFFFFF"
                 android:textSize="10sp"
+                android:textStyle="bold" />
+        </FrameLayout>
+
+        <!-- Direct Home-Screen Delete Button (shown for Quick Lists & interactive list boards) -->
+        <FrameLayout
+            android:id="@+id/widget_task_delete_btn"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
+            android:layout_marginLeft="4dp"
+            android:visibility="gone"
+            android:contentDescription="Delete item">
+
+            <TextView
+                android:id="@+id/widget_task_delete_icon"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:text="✕"
+                android:textColor="#9A9AAE"
+                android:textSize="13sp"
                 android:textStyle="bold" />
         </FrameLayout>
     </LinearLayout>

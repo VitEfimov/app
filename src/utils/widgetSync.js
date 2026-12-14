@@ -594,6 +594,9 @@ export function buildWidgetSnapshotFromState(state = {}, options = {}) {
       const rating = Number(t.itemRating) || 0;
       badgeText = rating > 0 ? `★ ${rating}/5` : (t.itemCategory || '');
       metaText = [t.itemCategory || tw('Media'), t.itemProgress || null, boardName].filter(Boolean).join(' • ');
+    } else if (isQuickList) {
+      badgeText = '';
+      metaText = boardName;
     } else {
       // Standard / Calendar task
       if (timeLabel) {
@@ -604,7 +607,7 @@ export function buildWidgetSnapshotFromState(state = {}, options = {}) {
         badgeText = subtaskSummary;
       }
       const metaParts = [];
-      if (dateKey < todayKey && !completed) metaParts.push(tw('Overdue'));
+      if (dateKey && dateKey < todayKey && !completed) metaParts.push(tw('Overdue'));
       if (timeLabel) metaParts.push(timeLabel);
       if (isAlarm) metaParts.push(`⏰ ${tw('Alarm')}`);
       if (isRecurring) metaParts.push('↻');
@@ -624,6 +627,7 @@ export function buildWidgetSnapshotFromState(state = {}, options = {}) {
       boardId: rawBoardId,
       boardName,
       boardType,
+      isQuickListItem: isQuickList,
       isAlarm,
       isRecurring,
       subtaskSummary,
@@ -651,6 +655,20 @@ export function buildWidgetSnapshotFromState(state = {}, options = {}) {
       .slice(0, MAX_WIDGET_SNAPSHOT_TASKS);
   }
 
+  const widgetBoards = boards
+    .filter((b) => b && (b.id || b._id))
+    .map((b) => {
+      const bId = String(b.id || b._id);
+      const rawName = String(b.name || (bId === 'main' ? 'Main' : bId)).trim();
+      const localizedName = rawName === 'Main' ? tw('Main') : rawName;
+      return {
+        id: bId,
+        name: localizedName,
+        type: String(b.type || 'standard').toLowerCase(),
+        accentHex: boardColorMap.get(bId) || accentHex,
+      };
+    });
+
   return {
     todayKey,
     language,
@@ -663,6 +681,7 @@ export function buildWidgetSnapshotFromState(state = {}, options = {}) {
     dueTodayCount,
     completedTodayCount,
     overdueCount,
+    boards: widgetBoards,
     tasks: finalTasks,
   };
 }
@@ -692,7 +711,8 @@ export async function consumePendingWidgetActionsAsync(
   dispatch,
   updateTaskAction,
   cancelNotificationFn,
-  addTaskAction = null
+  addTaskAction = null,
+  deleteTaskAction = null
 ) {
   if (Platform.OS !== 'android') return 0;
   let processed = 0;
@@ -719,6 +739,22 @@ export async function consumePendingWidgetActionsAsync(
           } catch (e) {}
         }
         processed++;
+      } else if (item.type === 'DELETE_TASK' && item.taskId) {
+        const targetId = String(item.taskId);
+        const existingTask = tasks.find(
+          (t) => t && (String(t.id) === targetId || String(t._id) === targetId)
+        );
+        if (typeof cancelNotificationFn === 'function') {
+          try {
+            await cancelNotificationFn(existingTask?.notificationId, targetId);
+          } catch (e) {}
+        }
+        const resolveDeleteTask =
+          typeof deleteTaskAction === 'function'
+            ? deleteTaskAction
+            : require('../features/taskSlice').deleteTask;
+        dispatch(resolveDeleteTask({ taskId: targetId }));
+        processed++;
       } else if (item.type === 'CREATE_TASK' && item.title) {
         const newId = String(item.taskId || `wtask_${Date.now()}`);
         const alreadyExists = tasks.some(
@@ -729,17 +765,25 @@ export async function consumePendingWidgetActionsAsync(
             typeof addTaskAction === 'function'
               ? addTaskAction
               : require('../features/taskSlice').addTask;
-          const dateKey = item.dateKey || dayjs().format('YYYY-MM-DD');
+          const bType = String(item.boardType || 'standard').toLowerCase();
+          const isQuickList = bType === 'simple_list' || bType === 'quick_list' || Boolean(item.isQuickListItem);
+          const nowIso = new Date().toISOString();
+          const dateKey = isQuickList ? null : (item.dateKey || dayjs().format('YYYY-MM-DD'));
           const newTask = {
             id: newId,
             taskname: String(item.title).trim(),
+            creationDate: nowIso,
+            createdAt: nowIso,
             completionDate: dateKey,
             dateString: dateKey,
-            time: item.time || null,
-            priority: item.priority || 'none',
+            time: isQuickList ? null : (item.time || null),
+            priority: isQuickList ? 'none' : (item.priority || 'none'),
             boardId: item.boardId || 'main',
             completed: false,
             isLocalDraft: true,
+            isQuickListItem: isQuickList,
+            reminder: isQuickList ? 'None' : undefined,
+            isAlarm: false,
             itemQuantity: Number(item.itemQuantity) || 1,
             itemPrice: Number(item.itemPrice) || 0,
             description: { text: '', img: '', attachments: [], url: '' },

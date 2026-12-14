@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
@@ -72,9 +73,20 @@ class WidgetQuickAddActivity : Activity() {
         val mainLabel = TaskTranslations.t(this, "board_main", lang)
         selectedBoardName = mainLabel
 
-        // Discover available boards from current snapshot + standard defaults
+        // Discover available boards from current snapshot (preserving user's exact board order, including empty lists!)
         val boardOptions = LinkedHashMap<String, Triple<String, String, String>>()
-        boardOptions["main"] = Triple("main", mainLabel, "standard")
+        for (b in snapshot.boards) {
+            if (b.id.isNotBlank() && !boardOptions.containsKey(b.id)) {
+                boardOptions[b.id] = Triple(
+                    b.id,
+                    b.name.ifBlank { TaskTranslations.t(this, "tasks_default", lang) },
+                    b.type.ifBlank { "standard" }
+                )
+            }
+        }
+        if (!boardOptions.containsKey("main")) {
+            boardOptions["main"] = Triple("main", mainLabel, "standard")
+        }
         for (t in snapshot.tasks) {
             if (t.boardId.isNotBlank() && !boardOptions.containsKey(t.boardId)) {
                 boardOptions[t.boardId] = Triple(
@@ -89,6 +101,24 @@ class WidgetQuickAddActivity : Activity() {
         }
         if (!boardOptions.values.any { it.third == "habits" }) {
             boardOptions["habits_default"] = Triple("main", TaskTranslations.t(this, "board_habits", lang), "habits")
+        }
+
+        // Pre-select board if launched from a Board Widget pinned to a specific list/board
+        val incomingBoardId = intent?.getStringExtra(TaskWidgetActionReceiver.EXTRA_BOARD_ID)
+        val incomingBoardName = intent?.getStringExtra(TaskWidgetActionReceiver.EXTRA_BOARD_NAME)
+        val incomingBoardType = intent?.getStringExtra(TaskWidgetActionReceiver.EXTRA_BOARD_TYPE)
+        if (!incomingBoardId.isNullOrBlank()) {
+            val matched = boardOptions[incomingBoardId]
+            if (matched != null) {
+                selectedBoardId = matched.first
+                selectedBoardName = matched.second
+                selectedBoardType = matched.third
+            } else {
+                selectedBoardId = incomingBoardId
+                selectedBoardName = incomingBoardName?.takeIf { it.isNotBlank() } ?: mainLabel
+                selectedBoardType = incomingBoardType?.takeIf { it.isNotBlank() } ?: "standard"
+                boardOptions[selectedBoardId] = Triple(selectedBoardId, selectedBoardName, selectedBoardType)
+            }
         }
 
         val rootCard = LinearLayout(this).apply {
@@ -301,10 +331,36 @@ class WidgetQuickAddActivity : Activity() {
         }
         val boardChipViews = ArrayList<Pair<String, TextView>>()
 
+        var addAnotherBtnRef: TextView? = null
+        var saveBtnRef: TextView? = null
+
+        fun refreshBoardModeUi() {
+            val isQuickList = TaskWidgetDataStore.isQuickListType(selectedBoardType)
+            val isListLike = TaskWidgetDataStore.isInteractiveListType(selectedBoardType)
+            dateTimeRow.visibility = if (isQuickList) View.GONE else View.VISIBLE
+            priorityRow.visibility = if (isQuickList) View.GONE else View.VISIBLE
+            headerTitle.text = if (isListLike) {
+                selectedBoardName
+            } else {
+                TaskTranslations.t(this@WidgetQuickAddActivity, "quick_add_header", lang)
+            }
+            inputBox.hint = if (isQuickList) {
+                TaskTranslations.t(this@WidgetQuickAddActivity, "quick_list_hint", lang)
+            } else {
+                TaskTranslations.t(this@WidgetQuickAddActivity, "quick_add_hint", lang)
+            }
+            addAnotherBtnRef?.visibility = if (isListLike) View.VISIBLE else View.GONE
+            saveBtnRef?.text = if (isQuickList) {
+                TaskTranslations.t(this@WidgetQuickAddActivity, "add_item_btn", lang)
+            } else {
+                TaskTranslations.t(this@WidgetQuickAddActivity, "add_task_btn", lang)
+            }
+        }
+
         fun refreshBoardChips() {
             for ((bKey, tv) in boardChipViews) {
                 val info = boardOptions[bKey] ?: continue
-                val isSel = (selectedBoardName == info.second && selectedBoardType == info.third)
+                val isSel = (selectedBoardId == info.first && selectedBoardName == info.second && selectedBoardType == info.third)
                 tv.background = roundedBg(
                     fillColor = if (isSel) TaskWidgetDataStore.blendAlpha(palette.accentColor, 0.24f) else palette.cardBg,
                     radiusDp = 999,
@@ -313,6 +369,7 @@ class WidgetQuickAddActivity : Activity() {
                 )
                 tv.setTextColor(if (isSel) palette.textPrimary else palette.textSecondary)
             }
+            refreshBoardModeUi()
         }
 
         for ((idx, entry) in boardOptions.entries.withIndex()) {
@@ -364,7 +421,7 @@ class WidgetQuickAddActivity : Activity() {
             setOnClickListener { finish() }
         }
 
-        fun commitQuickAdd() {
+        fun commitQuickAdd(keepOpenForNext: Boolean = false) {
             val rawTitle = inputBox.text?.toString()?.trim() ?: ""
             if (rawTitle.isEmpty()) {
                 inputBox.error = TaskTranslations.t(this@WidgetQuickAddActivity, "enter_task_name_error", lang)
@@ -381,8 +438,37 @@ class WidgetQuickAddActivity : Activity() {
                 boardName = selectedBoardName,
                 boardType = selectedBoardType
             )
-            finish()
+            if (keepOpenForNext) {
+                inputBox.setText("")
+                inputBox.error = null
+                inputBox.requestFocus()
+            } else {
+                finish()
+            }
         }
+
+        val addAnotherBtn = TextView(this).apply {
+            text = TaskTranslations.t(this@WidgetQuickAddActivity, "add_another_btn", lang)
+            contentDescription = TaskTranslations.t(this@WidgetQuickAddActivity, "add_another_btn", lang)
+            setTextColor(palette.accentColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            setPadding(dp(14), dp(9), dp(14), dp(9))
+            background = roundedBg(
+                fillColor = TaskWidgetDataStore.blendAlpha(palette.accentColor, 0.16f),
+                radiusDp = 999,
+                strokeColor = palette.accentColor,
+                strokeWidthDp = 1
+            )
+            val lp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            lp.leftMargin = dp(6)
+            layoutParams = lp
+            setOnClickListener { commitQuickAdd(keepOpenForNext = true) }
+        }
+        addAnotherBtnRef = addAnotherBtn
 
         val saveBtn = TextView(this).apply {
             text = TaskTranslations.t(this@WidgetQuickAddActivity, "add_task_btn", lang)
@@ -397,12 +483,14 @@ class WidgetQuickAddActivity : Activity() {
             )
             lp.leftMargin = dp(8)
             layoutParams = lp
-            setOnClickListener { commitQuickAdd() }
+            setOnClickListener { commitQuickAdd(keepOpenForNext = false) }
         }
+        saveBtnRef = saveBtn
+        refreshBoardModeUi()
 
         inputBox.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_DONE) {
-                commitQuickAdd()
+                commitQuickAdd(keepOpenForNext = false)
                 true
             } else {
                 false
@@ -410,6 +498,7 @@ class WidgetQuickAddActivity : Activity() {
         }
 
         actionsRow.addView(cancelBtn)
+        actionsRow.addView(addAnotherBtn)
         actionsRow.addView(saveBtn)
         rootCard.addView(actionsRow)
 
