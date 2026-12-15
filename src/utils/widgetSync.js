@@ -10,8 +10,15 @@ import {
   addWidgetActionListener,
   setSavedAppLanguage,
 } from '../../modules/expo-task-alarm';
-import { CURRENCIES, resolveCurrencyCode, extractTaskAmountFromTitle } from './currencyHelper';
-import { computeHabitStats } from './habitHelper';
+import {
+  CURRENCIES,
+  resolveCurrencyCode,
+  extractTaskAmountFromTitle,
+  extractTaskAmountAndCurrency,
+  extractGroceryQuantity,
+  isPriceBoardType,
+} from './currencyHelper';
+import { computeHabitStats, normalizeHabitSchedule } from './habitHelper';
 import { getBoardColor } from './boardColors';
 
 export const WIDGET_MONDAY_FIRST_LANGUAGES = [
@@ -520,12 +527,13 @@ export function buildWidgetSnapshotFromState(state = {}, options = {}) {
     const baseTitle = String(t.taskname || t.title || t.name || tw('Untitled Task')).trim();
     const qty = Math.max(1, Number(t.itemQuantity) || 1);
     const isPriceBoard = boardType === 'grocery' || boardType === 'shopping' || boardType === 'expenses';
-    const unitPrice =
-      t.itemPrice !== undefined && t.itemPrice !== null && t.itemPrice !== ''
-        ? Number(t.itemPrice) || 0
-        : isPriceBoard
-        ? extractTaskAmountFromTitle(baseTitle, { boardType }) || 0
-        : 0;
+    const hasExplicitPositivePrice =
+      t.itemPrice !== undefined && t.itemPrice !== null && t.itemPrice !== '' && Number(t.itemPrice) > 0;
+    const unitPrice = hasExplicitPositivePrice
+      ? Number(t.itemPrice)
+      : isPriceBoard
+      ? extractTaskAmountFromTitle(baseTitle, { allowBareTrailing: true, boardType }) || 0
+      : 0;
     const priceTotal =
       boardType === 'grocery' || boardType === 'shopping' ? unitPrice * qty : unitPrice;
 
@@ -706,6 +714,98 @@ export function syncWidgetsWithStore(state, force = false, options = {}) {
   }
 }
 
+export function buildTaskFromWidgetCreateAction(
+  item,
+  { boards = [], todayKey = dayjs().format('YYYY-MM-DD'), nowIso = new Date().toISOString() } = {}
+) {
+  const newId = String(item?.taskId || `wtask_${Date.now()}`);
+  const cleanTitle = String(item?.title || '').trim();
+  const targetBoardId = String(item?.boardId || 'main');
+  const boardObj = Array.isArray(boards)
+    ? boards.find((b) => b && (String(b.id) === targetBoardId || String(b._id) === targetBoardId))
+    : null;
+  const boardType = String(
+    boardObj?.type || item?.boardType || (item?.isQuickListItem ? 'simple_list' : 'standard')
+  ).toLowerCase();
+
+  const isQuickList =
+    boardType === 'simple_list' || boardType === 'quick_list' || Boolean(item?.isQuickListItem);
+  const isGrocery = boardType === 'grocery' || boardType === 'shopping';
+  const isPriceBoard = isPriceBoardType(boardType);
+
+  let itemPrice = Number(item?.itemPrice) > 0 ? Number(item.itemPrice) : undefined;
+  let itemCurrency = item?.itemCurrency || undefined;
+
+  if (!isQuickList && (itemPrice === undefined || !itemCurrency)) {
+    const parsedFromTitle = extractTaskAmountAndCurrency(cleanTitle, {
+      allowBareTrailing: isPriceBoard,
+      boardType,
+    });
+    if (itemPrice === undefined && parsedFromTitle.amount > 0) {
+      itemPrice = parsedFromTitle.amount;
+    }
+    if (!itemCurrency && parsedFromTitle.currency) {
+      itemCurrency = parsedFromTitle.currency;
+    }
+  }
+
+  let itemQuantity = undefined;
+  if (isGrocery) {
+    const parsedQty = extractGroceryQuantity(cleanTitle);
+    const rawQty = Number(item?.itemQuantity);
+    itemQuantity =
+      parsedQty !== null
+        ? parsedQty
+        : Number.isFinite(rawQty) && rawQty >= 1
+        ? rawQty
+        : 1;
+  }
+
+  let itemCategory = undefined;
+  if (boardType === 'packing') itemCategory = 'Carry-On';
+  else if (boardType === 'habits') itemCategory = 'Anytime';
+  else if (boardType === 'media') itemCategory = 'Books';
+
+  const rawDate =
+    item?.dateKey && /^\d{4}-\d{2}-\d{2}$/.test(String(item.dateKey).trim())
+      ? String(item.dateKey).trim()
+      : todayKey;
+
+  return {
+    id: newId,
+    taskname: cleanTitle,
+    creationDate: nowIso,
+    createdAt: nowIso,
+    lastUpdatedDate: null,
+    completionDate: isQuickList ? null : dayjs(`${rawDate}T12:00:00`).toISOString(),
+    dateString: isQuickList ? null : rawDate,
+    time: isQuickList ? null : item?.time || null,
+    priority: isQuickList ? 'none' : item?.priority || 'none',
+    boardId: targetBoardId,
+    completed: false,
+    isLocalDraft: true,
+    isQuickListItem: isQuickList,
+    reminder: isQuickList ? 'None' : undefined,
+    isAlarm: false,
+    ...(itemPrice !== undefined ? { itemPrice } : {}),
+    ...(itemCurrency !== undefined ? { itemCurrency } : {}),
+    ...(itemQuantity !== undefined ? { itemQuantity } : {}),
+    ...(itemCategory !== undefined ? { itemCategory } : {}),
+    ...(boardType === 'habits'
+      ? {
+          habitStreak: 0,
+          habitBestStreak: 0,
+          habitCompletedDates: [],
+          habitSchedule: normalizeHabitSchedule({ preset: 'daily' }),
+          habitCreatedAt: todayKey,
+          habitLastRolloverDate: todayKey,
+        }
+      : {}),
+    description: { text: '', img: '', attachments: [], url: '' },
+    subtasks: [],
+  };
+}
+
 export async function consumePendingWidgetActionsAsync(
   store,
   dispatch,
@@ -722,6 +822,7 @@ export async function consumePendingWidgetActionsAsync(
 
     const state = store.getState();
     const tasks = state?.taskReducer?.tasks || [];
+    const boards = state?.userReducer?.boards || [];
 
     for (const item of pending) {
       if (!item) continue;
@@ -765,31 +866,7 @@ export async function consumePendingWidgetActionsAsync(
             typeof addTaskAction === 'function'
               ? addTaskAction
               : require('../features/taskSlice').addTask;
-          const bType = String(item.boardType || 'standard').toLowerCase();
-          const isQuickList = bType === 'simple_list' || bType === 'quick_list' || Boolean(item.isQuickListItem);
-          const nowIso = new Date().toISOString();
-          const dateKey = isQuickList ? null : (item.dateKey || dayjs().format('YYYY-MM-DD'));
-          const newTask = {
-            id: newId,
-            taskname: String(item.title).trim(),
-            creationDate: nowIso,
-            createdAt: nowIso,
-            completionDate: dateKey,
-            dateString: dateKey,
-            time: isQuickList ? null : (item.time || null),
-            priority: isQuickList ? 'none' : (item.priority || 'none'),
-            boardId: item.boardId || 'main',
-            completed: false,
-            isLocalDraft: true,
-            isQuickListItem: isQuickList,
-            reminder: isQuickList ? 'None' : undefined,
-            isAlarm: false,
-            itemQuantity: Number(item.itemQuantity) || 1,
-            itemPrice: Number(item.itemPrice) || 0,
-            description: { text: '', img: '', attachments: [], url: '' },
-            subtasks: [],
-            doNotOverrideDate: true,
-          };
+          const newTask = buildTaskFromWidgetCreateAction(item, { boards });
           dispatch(resolveAddTask({ task: newTask }));
           processed++;
         }

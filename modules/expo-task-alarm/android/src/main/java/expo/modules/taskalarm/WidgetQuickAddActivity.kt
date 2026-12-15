@@ -96,11 +96,14 @@ class WidgetQuickAddActivity : Activity() {
                 )
             }
         }
-        if (!boardOptions.values.any { it.third == "grocery" }) {
-            boardOptions["grocery_default"] = Triple("main", TaskTranslations.t(this, "board_groceries", lang), "grocery")
-        }
-        if (!boardOptions.values.any { it.third == "habits" }) {
-            boardOptions["habits_default"] = Triple("main", TaskTranslations.t(this, "board_habits", lang), "habits")
+        // Only add synthetic fallbacks when the user has not synced any real boards yet
+        if (snapshot.boards.isEmpty()) {
+            if (!boardOptions.values.any { it.third == "grocery" }) {
+                boardOptions["grocery_default"] = Triple("main", TaskTranslations.t(this, "board_groceries", lang), "grocery")
+            }
+            if (!boardOptions.values.any { it.third == "habits" }) {
+                boardOptions["habits_default"] = Triple("main", TaskTranslations.t(this, "board_habits", lang), "habits")
+            }
         }
 
         // Pre-select board if launched from a Board Widget pinned to a specific list/board

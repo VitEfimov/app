@@ -2005,4 +2005,119 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
     );
     assert.match(itemXml, /android:id="@\+id\/widget_task_delete_btn"/, 'widget_schedule_task_item.xml must include inline delete button');
   });
+
+  test('WIDGET-CREATE-GROCERY-PRICE-AND-RESCHEDULE-01: Widget-created grocery items parse bare trailing prices ("milk 15"), reschedule next day via Auto-Manage, and avoid stale cached dates', async () => {
+    const widgetSyncMod = loadModule(path.resolve('src/utils/widgetSync.js'), {
+      '../../modules/expo-task-alarm': {
+        syncWidgetData: () => true,
+        getPendingWidgetActions: () => [],
+        clearPendingWidgetActions: () => {},
+        getPendingWidgetLaunchAction: () => null,
+        getActiveWidgetCounts: () => ({ schedule: 1, month: 1, compact: 1, total: 3 }),
+        requestPinWidget: async () => true,
+        addWidgetActionListener: () => ({ remove: () => {} }),
+        setSavedAppLanguage: () => {},
+      },
+    });
+    const { applyAutoManageRulesToTasks } = await import('../src/utils/autoManageEngine.js');
+
+    const boards = [
+      { id: 'main', name: 'Main', type: 'standard' },
+      { id: 'groc_1', name: 'Groceries', type: 'grocery' },
+      { id: 'ql_1', name: 'Quick List', type: 'simple_list' },
+      { id: 'hab_1', name: 'Habits', type: 'habits' },
+    ];
+
+    // 1. "milk 15" on Grocery board parses price=15 even if native itemPrice was 0, and does NOT set doNotOverrideDate
+    const milkTask = widgetSyncMod.buildTaskFromWidgetCreateAction(
+      {
+        taskId: 'wtask_milk_1',
+        title: 'milk 15',
+        dateKey: '2026-12-14',
+        boardId: 'groc_1',
+        boardType: 'grocery',
+        itemPrice: 0,
+        itemQuantity: 1,
+      },
+      { boards, todayKey: '2026-12-14' }
+    );
+    assert.strictEqual(milkTask.itemPrice, 15, '"milk 15" on grocery board must extract itemPrice = 15');
+    assert.strictEqual(milkTask.itemQuantity, 1);
+    assert.strictEqual(milkTask.dateString, '2026-12-14');
+    assert.ok(milkTask.completionDate && milkTask.completionDate.includes('T'), 'completionDate must be a local-noon ISO timestamp to prevent UTC day rollback');
+    assert.strictEqual(milkTask.doNotOverrideDate, undefined, 'Widget-created tasks must NOT set doNotOverrideDate: true so Auto-Manage can reschedule them');
+
+    // 2. "2x Apples 3.50" extracts both quantity=2 and unit price=3.5
+    const applesTask = widgetSyncMod.buildTaskFromWidgetCreateAction(
+      {
+        taskId: 'wtask_apples_2',
+        title: '2x Apples 3.50',
+        dateKey: '2026-12-14',
+        boardId: 'groc_1',
+        boardType: 'grocery',
+      },
+      { boards, todayKey: '2026-12-14' }
+    );
+    assert.strictEqual(applesTask.itemPrice, 3.5);
+    assert.strictEqual(applesTask.itemQuantity, 2);
+
+    // 3. "Milk 2%" does not bogus-set itemPrice: 0
+    const milk2Pct = widgetSyncMod.buildTaskFromWidgetCreateAction(
+      { taskId: 'wtask_milk_3', title: 'Milk 2%', dateKey: '2026-12-14', boardId: 'groc_1', boardType: 'grocery' },
+      { boards, todayKey: '2026-12-14' }
+    );
+    assert.strictEqual(milk2Pct.itemPrice, undefined, 'Item without price must leave itemPrice undefined, not 0');
+
+    // 4. Next day (Dec 15): Auto-Manage reschedules "milk 15" to Dec 15!
+    const rollover = applyAutoManageRulesToTasks({
+      tasks: [milkTask],
+      boards,
+      themeState: { autoTransferMode: 'today', autoRescheduleTime: '23:59' },
+      now: new Date(2026, 11, 15, 9, 0, 0),
+    });
+    assert.strictEqual(rollover.hasChanges, true, 'Widget-created grocery task must auto-reschedule to next day');
+    assert.strictEqual(rollover.tasks[0].dateString, '2026-12-15');
+
+    // 5. Quick List & Habit board widget creation initializes proper board metadata
+    const qlTask = widgetSyncMod.buildTaskFromWidgetCreateAction(
+      { taskId: 'wtask_ql_1', title: 'Call Alex', boardId: 'ql_1', boardType: 'simple_list' },
+      { boards, todayKey: '2026-12-14' }
+    );
+    assert.strictEqual(qlTask.isQuickListItem, true);
+    assert.strictEqual(qlTask.dateString, null);
+    assert.strictEqual(qlTask.completionDate, null);
+
+    const habitTask = widgetSyncMod.buildTaskFromWidgetCreateAction(
+      { taskId: 'wtask_hab_1', title: 'Drink water', dateKey: '2026-12-14', boardId: 'hab_1', boardType: 'habits' },
+      { boards, todayKey: '2026-12-14' }
+    );
+    assert.strictEqual(habitTask.habitStreak, 0);
+    assert.ok(Array.isArray(habitTask.habitCompletedDates) && habitTask.habitCompletedDates.length === 0);
+    assert.strictEqual(habitTask.itemCategory, 'Anytime');
+
+    // 6. Native Android price parser & live today date checks + legacy self-heal in taskSlice
+    const storeKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/TaskWidgetDataStore.kt'),
+      'utf8'
+    );
+    assert.match(storeKt, /fun extractWidgetTaskPrice\(title: String, boardType: String\?\): Double/, 'Native widget store must parse bare trailing prices like "milk 15"');
+    assert.match(storeKt, /fun extractWidgetGroceryQuantity\(title: String\): Int/, 'Native widget store must parse grocery quantities like "2x milk"');
+
+    const scheduleKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/TaskScheduleWidgetProvider.kt'),
+      'utf8'
+    );
+    const addBlockMatch = scheduleKt.match(/val addTaskIntent = Intent[\s\S]{0,600}?views\.setOnClickPendingIntent/);
+    assert.ok(addBlockMatch && !addBlockMatch[0].includes('EXTRA_DATE_KEY'), 'Schedule widget + button must not freeze stale cached EXTRA_DATE_KEY');
+
+    const compactKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/TaskCompactWidgetProvider.kt'),
+      'utf8'
+    );
+    const compactAddMatch = compactKt.match(/val addIntent = Intent[\s\S]{0,300}?views\.setOnClickPendingIntent/);
+    assert.ok(compactAddMatch && !compactAddMatch[0].includes('EXTRA_DATE_KEY'), 'Compact widget + button must not freeze stale cached EXTRA_DATE_KEY');
+
+    const taskSliceSrc = fs.readFileSync(path.resolve('src/features/taskSlice.js'), 'utf8');
+    assert.match(taskSliceSrc, /startsWith\('wtask_'\)[\s\S]{0,220}delete updated\.doNotOverrideDate/, 'hydrateTaskState must self-heal legacy wtask_ doNotOverrideDate flag');
+  });
 });

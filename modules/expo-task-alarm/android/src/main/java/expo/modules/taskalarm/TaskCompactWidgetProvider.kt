@@ -59,9 +59,9 @@ class TaskCompactWidgetProvider : AppWidgetProvider() {
             views.setContentDescription(R.id.widget_compact_check_btn, TaskTranslations.t(context, "complete", lang))
             views.setContentDescription(R.id.widget_compact_add_btn, TaskTranslations.t(context, "add_task_btn", lang))
 
-            // Find the single most urgent / next upcoming uncompleted task
+            // Find the single most urgent / next upcoming uncompleted scheduled task (excluding undated Quick Lists)
             val nextTask = snapshot.tasks
-                .filter { !it.completed }
+                .filter { !it.completed && !TaskWidgetDataStore.isQuickListType(it.boardType) }
                 .sortedWith(
                     compareBy<WidgetTaskItem> {
                         when {
@@ -173,10 +173,9 @@ class TaskCompactWidgetProvider : AppWidgetProvider() {
                 PendingIntent.getBroadcast(context, 7503, openCalIntent, immutableFlags())
             )
 
-            // Right + Button -> Launch floating WidgetQuickAddActivity right over the Home Screen (without opening main app!)
+            // Right + Button -> Launch floating WidgetQuickAddActivity using live today's date (never stale cached todayKey)
             val addIntent = Intent(context, WidgetQuickAddActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra(TaskWidgetActionReceiver.EXTRA_DATE_KEY, todayKey)
             }
             views.setOnClickPendingIntent(
                 R.id.widget_compact_add_btn,

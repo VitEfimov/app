@@ -117,6 +117,97 @@ object TaskWidgetDataStore {
         return isQuickListType(clean) || clean == "grocery" || clean == "shopping" || clean == "packing" || clean == "media"
     }
 
+    fun isPriceBoardType(boardType: String?): Boolean {
+        val clean = boardType?.trim()?.lowercase(Locale.US) ?: ""
+        return clean == "grocery" || clean == "shopping" || clean == "expenses"
+    }
+
+    /**
+     * Parses a localized numeric price from a task title, matching src/utils/currencyHelper.js:
+     * - Prefix currency symbols ($15, €12.50, ₽120, £9, ¥1200, ₹250, ₩5000, etc.)
+     * - Suffix currency symbols/codes (15$, 120₽, 120 руб, 15 USD, 1200円)
+     * - Prefix ISO currency codes (USD 15, EUR 12.50, RUB 120)
+     * - Hash-prefixed decimals (#15.99)
+     * - On price boards (grocery, shopping, expenses): #15 or safe bare trailing number ("milk 15", "2x Apples 3.50")
+     *   while ignoring multipliers ("Eggs x 2"), IDs ("Item #12"), attached numbers ("Vitamin B12"), and units ("500g", "2%").
+     */
+    fun extractWidgetTaskPrice(title: String, boardType: String?): Double {
+        val trimmed = title.trim()
+        if (trimmed.isEmpty()) return 0.0
+        val isPriceBoard = isPriceBoardType(boardType)
+
+        fun parseNum(raw: String): Double {
+            val normalized = raw.replace(",", ".").trim()
+            return normalized.toDoubleOrNull()?.takeIf { it > 0.0 } ?: 0.0
+        }
+
+        // 1. Prefix currency symbol
+        Regex("""(?:^|[\s(])[$€£¥₽₹₩₴₺₪฿₫₱]\s*(\d+(?:[.,]\d{1,2})?)(?=$|[\s),;!?])""")
+            .find(trimmed)?.let { m ->
+                val v = parseNum(m.groupValues[1])
+                if (v > 0.0) return v
+            }
+
+        // 2. Suffix currency symbol / word / ISO code
+        Regex("""(?:^|[\s(])(\d+(?:[.,]\d{1,2})?)\s*(?:[$€£¥₽₹₩₴₺₪฿₫₱]|руб\.?|р\.|грн\.?|円|元|块|원|USD|EUR|GBP|RUB|JPY|CNY|KRW|INR|CAD|AUD|CHF|UAH|PLN|TRY|BRL|MXN)(?=$|[\s),;!?])""", RegexOption.IGNORE_CASE)
+            .find(trimmed)?.let { m ->
+                val v = parseNum(m.groupValues[1])
+                if (v > 0.0) return v
+            }
+
+        // 3. Prefix ISO code
+        Regex("""(?:^|[\s(])(?:USD|EUR|GBP|RUB|JPY|CNY|KRW|INR|CAD|AUD|CHF|UAH|PLN|TRY|BRL|MXN)\s+(\d+(?:[.,]\d{1,2})?)(?=$|[\s),;!?])""", RegexOption.IGNORE_CASE)
+            .find(trimmed)?.let { m ->
+                val v = parseNum(m.groupValues[1])
+                if (v > 0.0) return v
+            }
+
+        // 4. Hash decimal (#15.99)
+        Regex("""(?:^|[\s(])#\s*(\d+[.,]\d{1,2})(?=$|[\s),;!?])""")
+            .find(trimmed)?.let { m ->
+                val v = parseNum(m.groupValues[1])
+                if (v > 0.0) return v
+            }
+
+        // 5. Price-board heuristics (#15 or safe bare trailing number like "milk 15")
+        if (isPriceBoard) {
+            Regex("""(?:^|[\s(])#\s*(\d+(?:[.,]\d{1,2})?)(?=$|[\s),;!?])""")
+                .find(trimmed)?.let { m ->
+                    val v = parseNum(m.groupValues[1])
+                    if (v > 0.0) return v
+                }
+
+            val trailingMatch = Regex("""^(.*\S)\s+(\d+(?:[.,]\d{1,2})?)\s*$""").find(trimmed)
+            if (trailingMatch != null) {
+                val preceding = trailingMatch.groupValues[1].trim()
+                val rawNum = trailingMatch.groupValues[2]
+                val lastToken = preceding.split(Regex("""\s+""")).lastOrNull() ?: ""
+                val lastChar = preceding.lastOrNull() ?: ' '
+                val ignorePrefixWords = Regex("""^(?:x|х|×|\*|no\.?|nr\.?|№|#|ep\.?|ch\.?|vol\.?|part|pt\.?|ver\.?|v\.?|level|lvl|step|room|apt|suite|page|pg\.?|p\.?)$""", RegexOption.IGNORE_CASE)
+                if (lastChar !in charArrayOf('×', '*', '#', '№', '/', '-', '+') && !ignorePrefixWords.matches(lastToken)) {
+                    val v = parseNum(rawNum)
+                    if (v > 0.0) return v
+                }
+            }
+        }
+
+        return 0.0
+    }
+
+    fun extractWidgetGroceryQuantity(title: String): Int {
+        val m1 = Regex("""(?:^|\s)(\d+)\s*(?:x|х|×|pcs|pk|packs?|items?|шт\.?|уп\.?|個|个|개|kg|lbs?)(?=$|\s|[.,!?)])""", RegexOption.IGNORE_CASE).find(title)
+        if (m1 != null) {
+            val q = m1.groupValues[1].toIntOrNull()
+            if (q != null && q in 1..9999) return q
+        }
+        val m2 = Regex("""(?:^|\s)(?:x|х|×|\*)\s*(\d+)(?=$|\s|[.,!?)])""", RegexOption.IGNORE_CASE).find(title)
+        if (m2 != null) {
+            val q = m2.groupValues[1].toIntOrNull()
+            if (q != null && q in 1..9999) return q
+        }
+        return 1
+    }
+
     @Volatile
     var widgetActionBridgeListener: ((Map<String, Any?>) -> Unit)? = null
 
@@ -1099,25 +1190,22 @@ object TaskWidgetDataStore {
 
         val tasksArr = root.optJSONArray("tasks") ?: JSONArray()
         val newId = "wtask_${System.currentTimeMillis()}"
-        val isQuickList = isQuickListType(boardType)
-        val effectiveDateKey = if (isQuickList) "" else dateKey
+        val resolvedBoard = snap.boards.firstOrNull { it.id == boardId }
+        val effectiveBoardType = (resolvedBoard?.type?.takeIf { it.isNotBlank() } ?: boardType).lowercase(Locale.US)
+        val effectiveBoardName = resolvedBoard?.name?.takeIf { it.isNotBlank() }
+            ?: boardName.ifBlank { TaskTranslations.t(context, "board_main", snap.language) }
+        val isQuickList = isQuickListType(effectiveBoardType)
+        val isGrocery = effectiveBoardType == "grocery" || effectiveBoardType == "shopping"
+        val effectiveDateKey = if (isQuickList) "" else dateKey.ifBlank { getTodayDateKey() }
         val effectivePriority = if (isQuickList) "none" else priority
         val effectiveTime24 = if (isQuickList) "" else time24
         val effectiveTimeLabel = if (isQuickList) "" else timeLabel
-        val boardAccentHex = snap.boards.firstOrNull { it.id == boardId }?.accentHex ?: snap.accentHex
+        val boardAccentHex = resolvedBoard?.accentHex ?: snap.accentHex
 
-        // Smart parse quantity (e.g. "Milk x2" or "Milk ×2") and price (e.g. "$4.50")
-        var qty = 1
-        val qtyMatch = Regex("""(?:×|\bx)\s*(\d+)\b""", RegexOption.IGNORE_CASE).find(cleanTitle)
-        if (qtyMatch != null && !isQuickList) {
-            qty = (qtyMatch.groupValues[1].toIntOrNull() ?: 1).coerceAtLeast(1)
-        }
-        var unitPrice = 0.0
-        val priceMatch = Regex("""[$€£¥₽]\s*(\d+(?:\.\d{1,2})?)""").find(cleanTitle)
-        if (priceMatch != null && !isQuickList) {
-            unitPrice = priceMatch.groupValues[1].toDoubleOrNull() ?: 0.0
-        }
-        val priceTotal = if (boardType == "grocery" || boardType == "shopping") unitPrice * qty else unitPrice
+        // Smart parse quantity (e.g. "2x Milk 15" or "Milk ×2 $4.50") and price (e.g. "milk 15", "$4.50", "120₽")
+        val qty = if (isGrocery) extractWidgetGroceryQuantity(cleanTitle) else 1
+        val unitPrice = if (!isQuickList) extractWidgetTaskPrice(cleanTitle, effectiveBoardType) else 0.0
+        val priceTotal = if (isGrocery) unitPrice * qty else unitPrice
 
         val sortTimeMinutes = if (effectiveTime24.contains(":")) {
             val parts = effectiveTime24.split(":")
@@ -1128,30 +1216,40 @@ object TaskWidgetDataStore {
             9999
         }
 
+        val displayTitle = if (isGrocery && qty > 1 && !Regex("""×\d+|\bx\d+\b""", RegexOption.IGNORE_CASE).containsMatchIn(cleanTitle)) {
+            "$cleanTitle ×$qty"
+        } else {
+            cleanTitle
+        }
+
         val badgeText = when {
             isQuickList -> ""
             priceTotal > 0.0 -> String.format(Locale.US, "%s%.2f", snap.currencySymbol, priceTotal)
+            isGrocery && qty > 1 -> "×$qty"
             effectiveTimeLabel.isNotBlank() -> effectiveTimeLabel
             effectivePriority == "high" -> TaskTranslations.t(context, "priority_high_upper", snap.language)
             else -> ""
         }
 
         val metaParts = ArrayList<String>()
+        if (isGrocery && qty > 1 && unitPrice > 0.0) {
+            metaParts.add(String.format(Locale.US, "%s%.2f", snap.currencySymbol, unitPrice))
+        }
         if (effectiveTimeLabel.isNotBlank()) metaParts.add(effectiveTimeLabel)
-        metaParts.add(boardName.ifBlank { TaskTranslations.t(context, "board_main", snap.language) })
+        metaParts.add(effectiveBoardName)
         val metaText = metaParts.joinToString(" • ")
 
         val newTaskJson = JSONObject().apply {
             put("id", newId)
-            put("title", cleanTitle)
+            put("title", displayTitle)
             put("dateKey", effectiveDateKey)
             put("timeLabel", effectiveTimeLabel)
             put("sortTimeMinutes", sortTimeMinutes)
             put("completed", false)
             put("priority", effectivePriority)
             put("boardId", boardId)
-            put("boardName", boardName)
-            put("boardType", boardType)
+            put("boardName", effectiveBoardName)
+            put("boardType", effectiveBoardType)
             put("isQuickListItem", isQuickList)
             put("isAlarm", false)
             put("isRecurring", false)
@@ -1175,8 +1273,8 @@ object TaskWidgetDataStore {
             put("time", effectiveTime24.ifBlank { null })
             put("priority", effectivePriority)
             put("boardId", boardId)
-            put("boardName", boardName)
-            put("boardType", boardType)
+            put("boardName", effectiveBoardName)
+            put("boardType", effectiveBoardType)
             put("isQuickListItem", isQuickList)
             put("itemQuantity", qty)
             put("itemPrice", unitPrice)

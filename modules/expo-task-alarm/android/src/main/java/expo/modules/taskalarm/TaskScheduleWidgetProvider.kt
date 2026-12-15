@@ -209,9 +209,9 @@ class TaskScheduleWidgetProvider : AppWidgetProvider() {
             )
 
             // 3. Quick Add + FAB tap -> Launch floating WidgetQuickAddActivity pre-targeted to selected board/list!
+            // Intentionally omit EXTRA_DATE_KEY so WidgetQuickAddActivity always uses live today's date even after midnight.
             val addTaskIntent = Intent(context, WidgetQuickAddActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra(TaskWidgetActionReceiver.EXTRA_DATE_KEY, snapshot.todayKey)
                 if (selectedBoard != null) {
                     putExtra(TaskWidgetActionReceiver.EXTRA_BOARD_ID, selectedBoard.id)
                     putExtra(TaskWidgetActionReceiver.EXTRA_BOARD_NAME, selectedBoard.name)

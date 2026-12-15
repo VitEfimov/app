@@ -232,6 +232,16 @@ const taskSlice = createSlice({
                 } else {
                     updated.dateString = null;
                 }
+                // Self-heal legacy widget-created tasks (wtask_*) that previously saved doNotOverrideDate: true
+                // (blocking Auto-Manage rollover) or bogus itemPrice: 0 (blocking title price extraction)
+                if (String(updated.id || updated._id || '').startsWith('wtask_')) {
+                    if (updated.doNotOverrideDate === true) {
+                        delete updated.doNotOverrideDate;
+                    }
+                    if (updated.itemPrice === 0) {
+                        delete updated.itemPrice;
+                    }
+                }
                 return updated;
             });
             // Preserve any in-memory widget-created or local draft tasks so late hydration never overwrites them
