@@ -282,13 +282,54 @@ export function hasNativeVoiceNoteCapture(): boolean {
   return Boolean(ExpoTaskAlarm && typeof ExpoTaskAlarm.startVoiceNoteCapture === 'function');
 }
 
-export async function startVoiceNoteCapture(languageTag?: string): Promise<boolean> {
+export async function startVoiceNoteCapture(languageTag?: string, sampleRate?: number): Promise<boolean> {
   if (!ExpoTaskAlarm || typeof ExpoTaskAlarm.startVoiceNoteCapture !== 'function') return false;
   try {
-    return await ExpoTaskAlarm.startVoiceNoteCapture(languageTag || null);
+    return await ExpoTaskAlarm.startVoiceNoteCapture(languageTag || null, sampleRate || null);
   } catch (e) {
     console.warn('startVoiceNoteCapture failed:', e);
     return false;
+  }
+}
+
+export async function getOnDeviceAiStatusAsync(): Promise<{ status: string; reason?: string }> {
+  if (!ExpoTaskAlarm || typeof ExpoTaskAlarm.getOnDeviceAiStatus !== 'function') {
+    return { status: 'unavailable', reason: 'Native module not linked' };
+  }
+  try {
+    const res = await ExpoTaskAlarm.getOnDeviceAiStatus();
+    return res && typeof res === 'object' ? res : { status: 'unavailable' };
+  } catch (e: any) {
+    return { status: 'unavailable', reason: e?.message || 'Status check failed' };
+  }
+}
+
+export async function downloadOnDeviceAiModelAsync(): Promise<{ ok: boolean; status: string; reason?: string }> {
+  if (!ExpoTaskAlarm || typeof ExpoTaskAlarm.downloadOnDeviceAiModel !== 'function') {
+    return { ok: false, status: 'unavailable', reason: 'Native module not linked' };
+  }
+  try {
+    const res = await ExpoTaskAlarm.downloadOnDeviceAiModel();
+    return res && typeof res === 'object' ? res : { ok: false, status: 'unavailable' };
+  } catch (e: any) {
+    return { ok: false, status: 'unavailable', reason: e?.message || 'Download failed' };
+  }
+}
+
+export async function generateOnDeviceAiTextAsync(
+  prompt: string,
+  timeoutMs = 5000
+): Promise<{ ok: boolean; text: string; elapsedMs: number; status: string; reason?: string }> {
+  if (!ExpoTaskAlarm || typeof ExpoTaskAlarm.generateOnDeviceAiText !== 'function') {
+    return { ok: false, text: '', elapsedMs: 0, status: 'unavailable', reason: 'Native module not linked' };
+  }
+  try {
+    const res = await ExpoTaskAlarm.generateOnDeviceAiText(prompt, timeoutMs);
+    return res && typeof res === 'object'
+      ? res
+      : { ok: false, text: '', elapsedMs: 0, status: 'unavailable' };
+  } catch (e: any) {
+    return { ok: false, text: '', elapsedMs: 0, status: 'unavailable', reason: e?.message || 'Generation failed' };
   }
 }
 

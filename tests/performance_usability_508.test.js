@@ -2120,4 +2120,257 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
     const taskSliceSrc = fs.readFileSync(path.resolve('src/features/taskSlice.js'), 'utf8');
     assert.match(taskSliceSrc, /startsWith\('wtask_'\)[\s\S]{0,220}delete updated\.doNotOverrideDate/, 'hydrateTaskState must self-heal legacy wtask_ doNotOverrideDate flag');
   });
+
+  test('VOICE-COMMAND-PARSER-EN-RU-01: Rule-based EN/RU voice command parser, VoiceCreateModal lab, BoardScreen mic button, and Android dual-language detection telemetry', () => {
+    const voiceMod = loadModule(path.resolve('src/utils/voiceCommandParser.js'));
+    const boards = [
+      { id: 'main', name: 'Main', type: 'standard' },
+      { id: 'pay_1', name: 'Payments', type: 'expenses' },
+      { id: 'groc_1', name: 'Groceries', type: 'grocery' },
+      { id: 'ql_1', name: 'Quick List', type: 'simple_list' },
+    ];
+    // Tuesday, Dec 15, 2026 at 10:00 AM
+    const fixedNow = new Date(2026, 11, 15, 10, 0, 0);
+
+    // 1. Structured EN command
+    const enTask = voiceMod.parseVoiceCommand(
+      'Task: Buy birthday gift, date: 12/25/26, time: 12:50 am, priority: high, alarm',
+      { boards, activeBoardId: 'main', now: fixedNow }
+    );
+    assert.strictEqual(enTask.mode, 'single_task');
+    assert.strictEqual(enTask.tasks.length, 1);
+    assert.strictEqual(enTask.tasks[0].title, 'Buy birthday gift');
+    assert.strictEqual(enTask.tasks[0].dateKey, '2026-12-25');
+    assert.strictEqual(enTask.tasks[0].time, '00:50');
+    assert.strictEqual(enTask.tasks[0].priority, 'high');
+    assert.strictEqual(enTask.tasks[0].isAlarm, true);
+
+    // 2. Structured RU command
+    const ruTask = voiceMod.parseVoiceCommand(
+      'Задача: позвонить врачу, дата завтра, время 14:30, приоритет высокий, будильник',
+      { boards, activeBoardId: 'main', now: fixedNow }
+    );
+    assert.strictEqual(ruTask.mode, 'single_task');
+    assert.strictEqual(ruTask.detectedLang, 'ru');
+    assert.strictEqual(ruTask.tasks[0].title, 'Позвонить врачу');
+    assert.strictEqual(ruTask.tasks[0].dateKey, '2026-12-16');
+    assert.strictEqual(ruTask.tasks[0].time, '14:30');
+    assert.strictEqual(ruTask.tasks[0].priority, 'high');
+    assert.strictEqual(ruTask.tasks[0].isAlarm, true);
+
+    // 3. Natural EN & RU weekday shorthand
+    const enNatural = voiceMod.parseVoiceCommand(
+      'Pay internet bill next Friday at 9 AM',
+      { boards, activeBoardId: 'main', now: fixedNow }
+    );
+    assert.strictEqual(enNatural.tasks[0].title, 'Pay internet bill');
+    assert.strictEqual(enNatural.tasks[0].dateKey, '2026-12-18');
+    assert.strictEqual(enNatural.tasks[0].time, '09:00');
+
+    const ruNatural = voiceMod.parseVoiceCommand(
+      'Оплатить интернет в следующую пятницу в 9 утра',
+      { boards, activeBoardId: 'main', now: fixedNow }
+    );
+    assert.strictEqual(ruNatural.tasks[0].title, 'Оплатить интернет');
+    assert.strictEqual(ruNatural.tasks[0].dateKey, '2026-12-18');
+    assert.strictEqual(ruNatural.tasks[0].time, '09:00');
+
+    // 4. Multi-item EN Grocery list with spoken quantity & "by 4 dollars"
+    const enGroc = voiceMod.parseVoiceCommand(
+      'Create grocery list: milk, honey, water 2 packs by 4 dollars',
+      { boards, activeBoardId: 'main', now: fixedNow }
+    );
+    assert.strictEqual(enGroc.mode, 'batch_list');
+    assert.strictEqual(enGroc.targetBoardId, 'groc_1');
+    assert.strictEqual(enGroc.tasks.length, 3);
+    assert.strictEqual(enGroc.tasks[0].title, 'Milk');
+    assert.strictEqual(enGroc.tasks[1].title, 'Honey');
+    assert.strictEqual(enGroc.tasks[2].title, 'Water');
+    assert.strictEqual(enGroc.tasks[2].itemQuantity, 2);
+    assert.strictEqual(enGroc.tasks[2].itemPrice, 4);
+    assert.strictEqual(enGroc.tasks[2].itemCurrency, 'USD');
+
+    // 5. Multi-item RU Grocery list with bare trailing price & "2 пачки по 4 доллара"
+    const ruGroc = voiceMod.parseVoiceCommand(
+      'Список покупок: молоко 15, мёд, вода 2 пачки по 4 доллара',
+      { boards, activeBoardId: 'main', now: fixedNow }
+    );
+    assert.strictEqual(ruGroc.mode, 'batch_list');
+    assert.strictEqual(ruGroc.targetBoardId, 'groc_1');
+    assert.strictEqual(ruGroc.tasks.length, 3);
+    assert.strictEqual(ruGroc.tasks[0].title, 'Молоко');
+    assert.strictEqual(ruGroc.tasks[0].itemPrice, 15);
+    assert.strictEqual(ruGroc.tasks[1].title, 'Мёд');
+    assert.strictEqual(ruGroc.tasks[2].title, 'Вода');
+    assert.strictEqual(ruGroc.tasks[2].itemQuantity, 2);
+    assert.strictEqual(ruGroc.tasks[2].itemPrice, 4);
+    assert.strictEqual(ruGroc.tasks[2].itemCurrency, 'USD');
+
+    // 6. Batch Quick List (undated)
+    const qlBatch = voiceMod.parseVoiceCommand(
+      'Quick list: check oil, order filter, wash car',
+      { boards, activeBoardId: 'main', now: fixedNow }
+    );
+    assert.strictEqual(qlBatch.mode, 'batch_list');
+    assert.strictEqual(qlBatch.targetBoardId, 'ql_1');
+    assert.strictEqual(qlBatch.tasks.length, 3);
+    assert.strictEqual(qlBatch.tasks[0].isQuickListItem, true);
+    assert.strictEqual(qlBatch.tasks[0].dateKey, null);
+
+    // 7. Context-aware active Grocery board without trigger phrase + spoken words ("two packs")
+    const ctxGroc = voiceMod.parseVoiceCommand(
+      'milk 15 and two packs water for four bucks',
+      { boards, activeBoardId: 'groc_1', now: fixedNow }
+    );
+    assert.strictEqual(ctxGroc.mode, 'batch_list');
+    assert.strictEqual(ctxGroc.tasks.length, 2);
+    assert.strictEqual(ctxGroc.tasks[0].itemPrice, 15);
+    assert.strictEqual(ctxGroc.tasks[1].itemQuantity, 2);
+    assert.strictEqual(ctxGroc.tasks[1].itemPrice, 4);
+
+    // 8. Native Android dual-language detection telemetry & BoardScreen / VoiceCreateModal wiring
+    const voiceKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/VoiceNoteManager.kt'),
+      'utf8'
+    );
+    assert.match(voiceKt, /EXTRA_ENABLE_LANGUAGE_DETECTION/, 'VoiceNoteManager must enable Android 14+ language detection');
+    assert.match(voiceKt, /DETECTED_LANGUAGE/, 'VoiceNoteManager must emit detectedLanguage telemetry');
+
+    const boardSrc = fs.readFileSync(path.resolve('src/screens/BoardScreen.js'), 'utf8');
+    assert.match(boardSrc, /testID="voice_create_btn"/, 'BoardScreen header must include voice_create_btn mic button');
+    assert.match(boardSrc, /<VoiceCreateModal/, 'BoardScreen must mount VoiceCreateModal');
+
+    const modalSrc = fs.readFileSync(path.resolve('src/components/VoiceCreateModal.js'), 'utf8');
+    assert.match(modalSrc, /accessibilityViewIsModal=\{true\}/, 'VoiceCreateModal must enforce Section 508 modal focus containment');
+    assert.match(modalSrc, /testID=\{`voice_speech_engine_\$\{opt\.id\}`\}/, 'VoiceCreateModal must include engine switcher lab pills');
+  });
+
+  test('VOICE-WHISPER-AND-GEMINI-NANO-01: Part 3 Whisper on-device engine & Part 4 Gemini Nano AICore parser with automatic Rules fallback', async () => {
+    // 1. Part 3 Whisper Engine: model catalog, 0-MB release() guarantee, and 16kHz native capture
+    let releasedCount = 0;
+    const whisperMod = loadModule(path.resolve('src/utils/whisperEngine.js'), {
+      'expo-file-system': {
+        documentDirectory: 'file:///app_docs/',
+        getInfoAsync: async () => ({ exists: true, size: 62 * 1024 * 1024 }),
+        makeDirectoryAsync: async () => {},
+        deleteAsync: async () => {},
+        moveAsync: async () => {},
+      },
+      'whisper.rn': {
+        initWhisper: async () => ({
+          transcribe: () => ({
+            stop: async () => {},
+            promise: Promise.resolve({
+              result: ' [BLANK_AUDIO] Список покупок: молоко 15 и вода 2 пачки по 4 доллара ',
+              language: 'ru',
+            }),
+          }),
+          release: async () => {
+            releasedCount++;
+          },
+        }),
+      },
+    });
+
+    assert.strictEqual(whisperMod.WHISPER_MODELS.base.fileName, 'ggml-base-q5_1.bin');
+    assert.strictEqual(whisperMod.WHISPER_MODELS.tiny.fileName, 'ggml-tiny-q5_1.bin');
+    const wRes = await whisperMod.transcribeAudioWithWhisperAsync('file:///tmp/clip16k.wav', {
+      modelKey: 'base',
+      language: 'auto',
+    });
+    assert.strictEqual(wRes.ok, true);
+    assert.strictEqual(wRes.text, 'Список покупок: молоко 15 и вода 2 пачки по 4 доллара');
+    assert.strictEqual(wRes.detectedLanguage, 'ru');
+    assert.strictEqual(releasedCount, 1, 'Whisper context MUST be released immediately in finally so idle RAM stays 0 MB');
+
+    const voiceKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/VoiceNoteManager.kt'),
+      'utf8'
+    );
+    assert.match(voiceKt, /requestedSampleRate: Int\? = null/, 'VoiceNoteManager.startCapture must accept 16 kHz sampleRate for Whisper');
+    assert.match(voiceKt, /writeWavFromPcm\(pcm, wav, activeSampleRate, 1, 16\)/, 'WAV header must use activeSampleRate (16000 Hz for Whisper)');
+
+    // 2. Part 4 On-Device Gemini Nano Parser: prompt builder, fenced JSON extraction, messy multi-intent normalization & fallback
+    const boards = [
+      { id: 'main', name: 'Main', type: 'standard' },
+      { id: 'pay_1', name: 'Payments', type: 'expenses' },
+      { id: 'groc_1', name: 'Groceries', type: 'grocery' },
+      { id: 'ql_1', name: 'Quick List', type: 'simple_list' },
+    ];
+    const fixedNow = new Date(2026, 11, 15, 10, 0, 0);
+
+    const mockNanoAvailable = loadModule(path.resolve('src/utils/onDeviceAiParser.js'), {
+      '../../modules/expo-task-alarm': {
+        getOnDeviceAiStatusAsync: async () => ({ status: 'available', reason: '' }),
+        downloadOnDeviceAiModelAsync: async () => ({ ok: true, status: 'available' }),
+        generateOnDeviceAiTextAsync: async () => ({
+          ok: true,
+          elapsedMs: 840,
+          status: 'available',
+          text: '```json\n{"mode":"batch_list","targetBoardId":"groc_1","tasks":[{"title":"Pay rent","boardId":"pay_1","dateKey":"2026-12-17","time":"18:00","priority":"high","isAlarm":false},{"title":"Bread","boardId":"groc_1","itemQuantity":1,"itemPrice":null},{"title":"Water","boardId":"groc_1","itemQuantity":2,"itemPrice":4,"itemCurrency":"USD"}]}\n```',
+        }),
+      },
+    });
+
+    const promptStr = mockNanoAvailable.buildGeminiNanoTaskPrompt('Pay rent Thursday', {
+      boards,
+      activeBoardId: 'main',
+      now: fixedNow,
+    });
+    assert.match(promptStr, /Today: 2026-12-15/);
+    assert.match(promptStr, /groc_1\(Groceries,grocery\)/);
+
+    const aiParsed = await mockNanoAvailable.parseVoiceWithOnDeviceAiAsync(
+      'Uh remind me Thursday evening to pay rent super urgent and also grab bread and 2 packs of water for 4 bucks',
+      { boards, activeBoardId: 'main', now: fixedNow }
+    );
+    assert.strictEqual(aiParsed.engine, 'gemini_nano');
+    assert.strictEqual(aiParsed.parseMs, 840);
+    assert.strictEqual(aiParsed.tasks.length, 3);
+    assert.strictEqual(aiParsed.tasks[0].title, 'Pay rent');
+    assert.strictEqual(aiParsed.tasks[0].boardId, 'pay_1');
+    assert.strictEqual(aiParsed.tasks[0].priority, 'high');
+    assert.strictEqual(aiParsed.tasks[2].title, 'Water');
+    assert.strictEqual(aiParsed.tasks[2].itemQuantity, 2);
+    assert.strictEqual(aiParsed.tasks[2].itemPrice, 4);
+
+    // Fallback when Gemini Nano is unavailable on older device
+    const mockNanoUnavailable = loadModule(path.resolve('src/utils/onDeviceAiParser.js'), {
+      '../../modules/expo-task-alarm': {
+        getOnDeviceAiStatusAsync: async () => ({ status: 'unavailable', reason: 'No AICore' }),
+        downloadOnDeviceAiModelAsync: async () => ({ ok: false, status: 'unavailable' }),
+        generateOnDeviceAiTextAsync: async () => ({ ok: false, text: '', elapsedMs: 12, status: 'unavailable', reason: 'No AICore' }),
+      },
+    });
+    const fallbackRes = await mockNanoUnavailable.parseVoiceWithOnDeviceAiAsync(
+      'Create grocery list: milk 15, water 2 packs by 4 dollars',
+      { boards, activeBoardId: 'main', now: fixedNow }
+    );
+    assert.strictEqual(fallbackRes.engine, 'rules_fallback');
+    assert.strictEqual(fallbackRes.tasks.length, 2);
+    assert.strictEqual(fallbackRes.tasks[0].itemPrice, 15);
+    assert.strictEqual(fallbackRes.tasks[1].itemQuantity, 2);
+    assert.strictEqual(fallbackRes.tasks[1].itemPrice, 4);
+
+    // 3. Native Kotlin, Gradle, Manifest, ProGuard & Modal wiring checks
+    const aiKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/OnDeviceAiParser.kt'),
+      'utf8'
+    );
+    assert.match(aiKt, /Build\.VERSION\.SDK_INT < Build\.VERSION_CODES\.O/, 'OnDeviceAiParser must safely guard API < 26');
+    assert.match(aiKt, /Generation\.getClient\(\)/, 'OnDeviceAiParser must call ML Kit GenAI Generation.getClient()');
+
+    const modGradle = fs.readFileSync(path.resolve('modules/expo-task-alarm/android/build.gradle'), 'utf8');
+    assert.match(modGradle, /com\.google\.mlkit:genai-prompt:1\.0\.0/, 'Module Gradle must include ML Kit GenAI Prompt API');
+
+    const appManifest = fs.readFileSync(path.resolve('android/app/src/main/AndroidManifest.xml'), 'utf8');
+    assert.match(appManifest, /tools:overrideLibrary="com\.google\.mlkit\.genai\.prompt/, 'App manifest must override minSdk 26 for genai-prompt on minSdk 24 builds');
+
+    const proguard = fs.readFileSync(path.resolve('android/app/proguard-rules.pro'), 'utf8');
+    assert.match(proguard, /-keep class com\.rnwhisper\.\*\*/, 'ProGuard must keep whisper.rn JNI classes');
+
+    const modalSrc = fs.readFileSync(path.resolve('src/components/VoiceCreateModal.js'), 'utf8');
+    assert.match(modalSrc, /whisper_download_model_btn/, 'VoiceCreateModal must include Whisper model download control');
+    assert.match(modalSrc, /gemini_nano_download_btn/, 'VoiceCreateModal must include Gemini Nano AICore download control');
+  });
 });

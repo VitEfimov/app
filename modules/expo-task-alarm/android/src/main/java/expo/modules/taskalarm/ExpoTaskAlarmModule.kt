@@ -754,9 +754,21 @@ class ExpoTaskAlarmModule : Module() {
       return@AsyncFunction (flags and WindowManager.LayoutParams.FLAG_SECURE) != 0
     }
 
-    AsyncFunction("startVoiceNoteCapture") { languageTag: String? ->
+    AsyncFunction("startVoiceNoteCapture") { languageTag: String?, sampleRate: Int? ->
       val context = appContext.reactContext ?: return@AsyncFunction false
-      return@AsyncFunction getOrCreateVoiceNoteManager(context).startCapture(languageTag)
+      return@AsyncFunction getOrCreateVoiceNoteManager(context).startCapture(languageTag, sampleRate)
+    }
+
+    AsyncFunction("getOnDeviceAiStatus") {
+      return@AsyncFunction OnDeviceAiParser.getStatus()
+    }
+
+    AsyncFunction("downloadOnDeviceAiModel") {
+      return@AsyncFunction OnDeviceAiParser.downloadModel()
+    }
+
+    AsyncFunction("generateOnDeviceAiText") { prompt: String, timeoutMs: Double? ->
+      return@AsyncFunction OnDeviceAiParser.generateText(prompt, timeoutMs?.toLong() ?: 5000L)
     }
 
     AsyncFunction("pauseVoiceNoteCapture") {

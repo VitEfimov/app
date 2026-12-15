@@ -57,6 +57,7 @@ class VoiceNoteManager(
   private var recordingThread: Thread? = null
   private var rawPcmFile: File? = null
   private var outputWavFile: File? = null
+  private var activeSampleRate: Int = SAMPLE_RATE
   private var startTimeMs: Long = 0L
   private var accumulatedDurationMs: Long = 0L
   private var lastResumeTimeMs: Long = 0L
@@ -65,6 +66,7 @@ class VoiceNoteManager(
   private var speechRecognizer: SpeechRecognizer? = null
   private var currentLanguageTag: String? = null
   private var currentSecondaryLanguageTag: String? = null
+  private var speechSegmentStartMs: Long = 0L
   private val finalizedSentences = ArrayList<String>()
   private var currentPartialTranscript: String = ""
 
@@ -73,10 +75,17 @@ class VoiceNoteManager(
    * with hardware AutomaticGainControl + NoiseSuppressor + software 2.8x soft-knee pre-amp.
    * Does NOT run SpeechRecognizer concurrently so the microphone is 100% dedicated to crystal-clear audio.
    */
-  fun startCapture(languageTag: String?): Boolean {
+  fun startCapture(languageTag: String?, requestedSampleRate: Int? = null): Boolean {
     stopAndCleanupInternal(deleteFiles = true)
 
-    val minBufSize = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT)
+    val effectiveSampleRate = if (requestedSampleRate != null && requestedSampleRate in 8000..48000) {
+      requestedSampleRate
+    } else {
+      SAMPLE_RATE
+    }
+    activeSampleRate = effectiveSampleRate
+
+    val minBufSize = AudioRecord.getMinBufferSize(effectiveSampleRate, CHANNEL_CONFIG, AUDIO_FORMAT)
     if (minBufSize <= 0) {
       Log.e(TAG, "Invalid min buffer size: $minBufSize")
       return false
@@ -87,14 +96,14 @@ class VoiceNoteManager(
     val record = try {
       AudioRecord(
         MediaRecorder.AudioSource.MIC,
-        SAMPLE_RATE,
+        effectiveSampleRate,
         CHANNEL_CONFIG,
         AUDIO_FORMAT,
         bufferSize
       ).takeIf { it.state == AudioRecord.STATE_INITIALIZED }
         ?: AudioRecord(
           MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-          SAMPLE_RATE,
+          effectiveSampleRate,
           CHANNEL_CONFIG,
           AUDIO_FORMAT,
           bufferSize
@@ -221,7 +230,7 @@ class VoiceNoteManager(
     }
 
     try {
-      writeWavFromPcm(pcm, wav, SAMPLE_RATE, 1, 16)
+      writeWavFromPcm(pcm, wav, activeSampleRate, 1, 16)
       pcm.delete()
     } catch (e: Exception) {
       Log.e(TAG, "Failed to encode WAV from PCM", e)
@@ -357,16 +366,20 @@ class VoiceNoteManager(
 
         val lang = if (!languageTag.isNullOrBlank()) languageTag else Locale.getDefault().toLanguageTag()
         val secondaryLang = secondaryLanguageTag?.trim()?.takeIf { it.isNotEmpty() && !it.equals(lang, ignoreCase = true) }
+        speechSegmentStartMs = System.currentTimeMillis()
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
           putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
           putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
           putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
           putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
           putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang)
-          // Android 14+ (API 34+) automatic dual-language switching when a secondary dictation language is configured
+          // Android 14+ (API 34+) automatic dual-language switching & language detection telemetry
           if (secondaryLang != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val allowed = arrayListOf(lang, secondaryLang)
             putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, RecognizerIntent.LANGUAGE_SWITCH_BALANCED)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES, arrayListOf(lang, secondaryLang))
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES, allowed)
+            putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, true)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES, allowed)
           }
           // Extended silence windows so dictation catches quiet pauses without cutting off early
           putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3500L)
@@ -412,6 +425,12 @@ class VoiceNoteManager(
                 finalizedSentences.add(topText)
               }
             }
+            val detectedLang = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+              results?.getString(SpeechRecognizer.DETECTED_LANGUAGE) ?: ""
+            } else {
+              ""
+            }
+            val elapsedMs = if (speechSegmentStartMs > 0L) (System.currentTimeMillis() - speechSegmentStartMs).coerceAtLeast(0L) else 0L
             currentPartialTranscript = ""
             val combined = buildCombinedTranscript()
             emitEvent(
@@ -420,7 +439,9 @@ class VoiceNoteManager(
                 "text" to combined,
                 "finalizedText" to combined,
                 "partialText" to "",
-                "isFinal" to true
+                "isFinal" to true,
+                "detectedLanguage" to detectedLang,
+                "elapsedMs" to elapsedMs
               )
             )
 
@@ -437,6 +458,12 @@ class VoiceNoteManager(
             val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
             val partial = matches?.firstOrNull()?.trim() ?: ""
             if (partial.isNotEmpty()) {
+              val detectedLang = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                partialResults?.getString(SpeechRecognizer.DETECTED_LANGUAGE) ?: ""
+              } else {
+                ""
+              }
+              val elapsedMs = if (speechSegmentStartMs > 0L) (System.currentTimeMillis() - speechSegmentStartMs).coerceAtLeast(0L) else 0L
               currentPartialTranscript = partial
               val combined = buildCombinedTranscript()
               emitEvent(
@@ -445,7 +472,9 @@ class VoiceNoteManager(
                   "text" to combined,
                   "finalizedText" to synchronized(finalizedSentences) { finalizedSentences.joinToString(" ") },
                   "partialText" to partial,
-                  "isFinal" to false
+                  "isFinal" to false,
+                  "detectedLanguage" to detectedLang,
+                  "elapsedMs" to elapsedMs
                 )
               )
             }

@@ -3,6 +3,13 @@ const { withAndroidManifest } = require('@expo/config-plugins');
 module.exports = function withTaskAlarm(config) {
   return withAndroidManifest(config, (config) => {
     const manifest = config.modResults;
+    if (!manifest.manifest.$) manifest.manifest.$ = {};
+    manifest.manifest.$['xmlns:tools'] = 'http://schemas.android.com/tools';
+    if (!manifest.manifest['uses-sdk']) manifest.manifest['uses-sdk'] = [];
+    const overrideLibs = 'com.google.mlkit.genai.prompt, com.google.mlkit.genai.common, com.google.mlkit.genai.internal';
+    if (!manifest.manifest['uses-sdk'].some((u) => u.$ && u.$['tools:overrideLibrary']?.includes('com.google.mlkit.genai.prompt'))) {
+      manifest.manifest['uses-sdk'].push({ $: { 'tools:overrideLibrary': overrideLibs } });
+    }
     const app = manifest.manifest.application[0];
 
     // Check if receiver already exists

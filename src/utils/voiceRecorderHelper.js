@@ -441,6 +441,8 @@ export function createStandaloneDictationSession({ language = 'en-US', secondary
               finalizedText: evt.finalizedText || '',
               partialText: evt.partialText || '',
               isFinal: Boolean(evt.isFinal),
+              detectedLanguage: evt.detectedLanguage || '',
+              elapsedMs: Number(evt.elapsedMs) || 0,
             });
           } else if (evt.type === 'metering' && onMetering) {
             onMetering(evt.level || 0.2);

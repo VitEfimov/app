@@ -19,6 +19,7 @@ import InlineAddTask from '../components/InlineAddTask';
 import QuickListBoard from '../components/QuickListBoard';
 import AutoManageSettings from '../components/AutoManageSettings';
 import PaymentBoardSettingsModal from '../components/PaymentBoardSettingsModal';
+import VoiceCreateModal from '../components/VoiceCreateModal';
 import Modal from 'react-native-modal';
 import getFilters, { isTaskToday, isTaskMissed, getTaskDateStr, isTaskUpcoming, isTaskOnBoard, getDateThresholds, classifyTaskDate, compareTasks, PRIORITY_SCORES } from '../utils/filters';
 import dayjs from 'dayjs';
@@ -426,6 +427,8 @@ export default function BoardScreen({ route, navigation }) {
   const [premiumFeatureName, setPremiumFeatureName] = useState('');
   
   const [isCreateBoardVisible, setCreateBoardVisible] = useState(false);
+  const [isVoiceCreateVisible, setVoiceCreateVisible] = useState(false);
+  const secondaryDictationLanguage = useSelector(state => state.themeReducer?.secondaryDictationLanguage || 'ru');
   const [promptConfig, setPromptConfig] = useState({ isVisible: false, type: null, targetBoard: null });
   const [confirmConfig, setConfirmConfig] = useState({ isVisible: false, title: '', message: '', onConfirm: null, confirmText: 'Confirm', isDestructive: false });
   const [sectionOptionsConfig, setSectionOptionsConfig] = useState({ isVisible: false, section: null });
@@ -1612,6 +1615,7 @@ export default function BoardScreen({ route, navigation }) {
     isSnoozeVisible || 
     isPremiumModalVisible || 
     isCreateBoardVisible || 
+    isVoiceCreateVisible || 
     promptConfig.isVisible || 
     confirmConfig.isVisible || 
     sectionOptionsConfig.isVisible || 
@@ -2096,6 +2100,64 @@ export default function BoardScreen({ route, navigation }) {
     }
   }, [dispatch, showToast, t]);
 
+  const handleVoiceCreateConfirm = useCallback((draftItems, parsedMeta) => {
+    if (!Array.isArray(draftItems) || draftItems.length === 0) return;
+    const nowIso = new Date().toISOString();
+    const baseTs = Date.now();
+    const builtTasks = draftItems.map((draft, idx) => {
+      const isQuickList = Boolean(draft.isQuickListItem);
+      const dateStr = isQuickList ? null : (draft.dateKey || dayjs().format('YYYY-MM-DD'));
+      const completionDate = isQuickList ? null : dayjs(`${dateStr}T12:00:00`).toISOString();
+      const hasRepeat = Boolean(draft.repeatPreset && draft.repeatPreset !== 'none');
+      return {
+        id: `voice_${baseTs}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+        boardId: draft.boardId || activeBoardId || 'main',
+        taskname: String(draft.title || '').trim() || 'Untitled Task',
+        creationDate: nowIso,
+        createdAt: nowIso,
+        lastUpdatedDate: null,
+        completionDate,
+        dateString: dateStr,
+        time: isQuickList ? null : (draft.time || null),
+        priority: isQuickList ? 'none' : (draft.priority || 'none'),
+        completed: false,
+        isAlarm: Boolean(!isQuickList && draft.isAlarm),
+        keepNotificationAllDay: Boolean(!isQuickList && draft.keepNotificationAllDay),
+        reminder: isQuickList ? 'None' : (draft.reminder || undefined),
+        isQuickListItem: isQuickList,
+        ...(draft.itemPrice !== undefined ? { itemPrice: draft.itemPrice } : {}),
+        ...(draft.itemCurrency !== undefined ? { itemCurrency: draft.itemCurrency } : {}),
+        ...(draft.itemQuantity !== undefined ? { itemQuantity: draft.itemQuantity } : {}),
+        ...(hasRepeat ? {
+          repeat: draft.repeatPreset === 'every_year' ? 'yearly' : draft.repeatPreset,
+          repeatFrequency: draft.repeatPreset,
+          repeatConfig: { preset: draft.repeatPreset },
+          isRecurring: true,
+        } : {}),
+        description: { text: '', img: '', attachments: [], url: '' },
+        subtasks: [],
+      };
+    });
+
+    if (builtTasks.length === 1) {
+      dispatch(addTask({ task: builtTasks[0] }));
+    } else {
+      dispatch(addMultipleTasks({ tasks: builtTasks }));
+    }
+
+    const destBoardId = parsedMeta?.targetBoardId || builtTasks[0]?.boardId;
+    if (destBoardId && String(destBoardId) !== String(activeBoardId)) {
+      dispatch(setActiveBoardId(destBoardId));
+    }
+
+    if (showToast) {
+      const msg = builtTasks.length === 1
+        ? `Added "${builtTasks[0].taskname}"`
+        : `Added ${builtTasks.length} items to ${parsedMeta?.targetBoardName || 'list'}`;
+      showToast(msg, 'success');
+    }
+  }, [activeBoardId, dispatch, showToast]);
+
   const boardBody = (
     <>
         <View 
@@ -2115,6 +2177,22 @@ export default function BoardScreen({ route, navigation }) {
           </View>
 
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <TouchableOpacity 
+              testID="voice_create_btn"
+              accessible={true} 
+              accessibilityRole="button" 
+              accessibilityLabel="Create task or list by voice"
+              style={{ width: 36, height: 36, borderRadius: 18, borderWidth: 1, borderColor: colors.borderColor, backgroundColor: colors.bgCard, justifyContent: 'center', alignItems: 'center' }}
+              onPress={() => setVoiceCreateVisible(true)}
+            >
+              <Svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke={colors.primary || colors.textPrimary} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <Rect x="9" y="2" width="6" height="12" rx="3" />
+                <Path d="M5 10v2a7 7 0 0 0 14 0v-2" />
+                <Line x1="12" y1="19" x2="12" y2="22" />
+                <Line x1="8" y1="22" x2="16" y2="22" />
+              </Svg>
+            </TouchableOpacity>
+
             <TouchableOpacity 
               accessible={true} 
               accessibilityRole="button" 
@@ -3028,6 +3106,17 @@ export default function BoardScreen({ route, navigation }) {
         onClose={() => setCreateBoardVisible(false)}
         onSubmit={handleCreateBoardSubmit}
         colors={colors}
+      />
+
+      <VoiceCreateModal
+        isVisible={isVoiceCreateVisible}
+        onClose={() => setVoiceCreateVisible(false)}
+        onConfirmTasks={handleVoiceCreateConfirm}
+        boards={boards}
+        activeBoardId={activeBoardId}
+        currencyCode={activeCurrencyCode}
+        primaryLanguage={i18n?.language || 'en'}
+        secondaryLanguage={secondaryDictationLanguage}
       />
 
       <SnoozeModal 
