@@ -77,6 +77,17 @@
             android:textSize="14sp"
             android:textStyle="bold" />
 
+        <ImageView
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_marginRight="4dp"
+            android:background="@drawable/widget_shape_circle"
+            android:backgroundTint="#2E2E3C"
+            android:padding="6dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_widget_mic"
+            android:contentDescription="@null" />
+
         <TextView
             android:layout_width="28dp"
             android:layout_height="28dp"

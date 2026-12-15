@@ -25,6 +25,7 @@ class TaskWidgetActionReceiver : BroadcastReceiver() {
         const val EXTRA_BOARD_TYPE = "extra_board_type"
         const val EXTRA_DATE_KEY = "extra_date_key"
         const val EXTRA_FILTER_VALUE = "extra_filter_value"
+        const val EXTRA_START_VOICE = "extra_start_voice"
     }
 
     override fun onReceive(context: Context, intent: Intent) {

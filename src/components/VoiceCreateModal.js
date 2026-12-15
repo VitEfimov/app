@@ -13,6 +13,7 @@ import Modal from 'react-native-modal';
 import Svg, { Path, Rect, Line } from 'react-native-svg';
 import * as FileSystem from 'expo-file-system';
 import dayjs from 'dayjs';
+import { useTranslation } from 'react-i18next';
 import { useTheme } from '../styles/ThemeContext';
 import {
   createStandaloneDictationSession,
@@ -27,6 +28,9 @@ import {
 import { parseVoiceCommand } from '../utils/voiceCommandParser';
 import {
   WHISPER_MODELS,
+  SUPPORTED_VOICE_LANGUAGES,
+  normalizeBaseLang,
+  resolveBcp47ForLang,
   getWhisperModelStatusAsync,
   downloadWhisperModelAsync,
   deleteWhisperModelAsync,
@@ -55,28 +59,58 @@ const IconStop = ({ color = '#FFFFFF', size = 20 }) => (
   </Svg>
 );
 
-const VOICE_EXAMPLES = [
-  {
-    label: 'EN Task',
-    text: 'Task: Buy birthday gift, date 12/25/26, time 12:50 am, priority high, alarm',
-  },
-  {
-    label: 'EN Grocery',
-    text: 'Create grocery list: milk, honey, water 2 packs by 4 dollars',
-  },
-  {
-    label: 'RU Задача',
-    text: 'Задача: позвонить врачу, дата завтра, время 14:30, приоритет высокий, будильник',
-  },
-  {
-    label: 'RU Покупки',
-    text: 'Список покупок: молоко 15, мёд, вода 2 пачки по 4 доллара',
-  },
-  {
-    label: 'Messy (AI)',
-    text: 'Uh remind me Thursday evening to pay rent super urgent and also grab bread and 2 packs of water for 4 bucks',
-  },
-];
+const LOCALIZED_VOICE_EXAMPLES = {
+  en: [
+    { label: 'Task + Alarm', text: 'Remind me tomorrow at 9:30 AM to call dentist, high priority, alarm' },
+    { label: 'Grocery List', text: 'Create grocery list: milk 15, honey, water 2 packs for 4 dollars' },
+    { label: 'Multi-Task AI', text: 'Thursday evening pay rent urgent and also grab bread and 2 packs of water for 4 bucks' },
+  ],
+  ru: [
+    { label: 'Задача', text: 'Задача: позвонить врачу завтра в 14:30, приоритет высокий, будильник' },
+    { label: 'Покупки', text: 'Список покупок: молоко 15, мёд, вода 2 пачки по 4 доллара' },
+    { label: 'Несколько дел', text: 'В четверг вечером оплатить интернет срочно и купить хлеб и 2 пачки воды по 4 доллара' },
+  ],
+  es: [
+    { label: 'Tarea', text: 'Tarea: llamar al dentista mañana a las 10:00, prioridad alta, alarma' },
+    { label: 'Compras', text: 'Lista de compras: leche 5, miel, agua 2 paquetes por 4 dólares' },
+    { label: 'Varias', text: 'El jueves por la tarde pagar el alquiler urgente y comprar pan y leche' },
+  ],
+  de: [
+    { label: 'Aufgabe', text: 'Aufgabe: Zahnarzt anrufen morgen um 10:00, hohe Priorität, Wecker' },
+    { label: 'Einkauf', text: 'Einkaufsliste: Milch 3, Honig, Wasser 2 Packungen für 4 Euro' },
+    { label: 'Mehrere', text: 'Donnerstagabend Miete zahlen dringend und Brot und Milch kaufen' },
+  ],
+  fr: [
+    { label: 'Tâche', text: 'Tâche: appeler le dentiste demain à 10h00, priorité haute, alarme' },
+    { label: 'Courses', text: 'Liste de courses: lait 3, miel, eau 2 packs pour 4 euros' },
+    { label: 'Multiple', text: 'Jeudi soir payer le loyer urgent et acheter du pain et du lait' },
+  ],
+  it: [
+    { label: 'Attività', text: 'Attività: chiamare il dentista domani alle 10:00, priorità alta, sveglia' },
+    { label: 'Spesa', text: 'Lista della spesa: latte 3, miele, acqua 2 confezioni per 4 euro' },
+    { label: 'Multiple', text: 'Giovedì sera pagare affitto urgente e comprare pane e latte' },
+  ],
+  zh: [
+    { label: '任务', text: '任务：明天上午10点给牙医打电话，高优先级，闹钟' },
+    { label: '购物清单', text: '购物清单：牛奶15，蜂蜜，水2包每包4元' },
+    { label: '多任务', text: '周四晚上交房租紧急，顺便买面包和2包水' },
+  ],
+  ja: [
+    { label: 'タスク', text: 'タスク：明日午前10時に歯医者へ電話、優先度高、アラーム' },
+    { label: '買い物', text: '買い物リスト：牛乳200、はちみつ、水2パック400円' },
+    { label: '複数', text: '木曜の夜に家賃を支払う緊急、あとパンと牛乳を買う' },
+  ],
+  ko: [
+    { label: '할 일', text: '할 일: 내일 오전 10시 치과 예약 전화, 긴급, 알람' },
+    { label: '장보기', text: '장보기 목록: 우유 3000, 꿀, 물 2팩 4000원' },
+    { label: '여러 개', text: '목요일 저녁에 월세 내기 긴급 그리고 빵이랑 우유 사기' },
+  ],
+  hi: [
+    { label: 'कार्य', text: 'कार्य: कल सुबह 10 बजे डॉक्टर को कॉल करें, उच्च प्राथमिकता, अलार्म' },
+    { label: 'किराना', text: 'किराना सूची: दूध 60, शहद, पानी 2 पैक 40 रुपये' },
+    { label: 'कई कार्य', text: 'गुरुवार शाम को किराया भरना ज़रूरी और ब्रेड व दूध खरीदना' },
+  ],
+};
 
 const PRIORITY_COLORS = {
   high: '#EF4444',
@@ -93,16 +127,16 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
   activeBoardId = 'main',
   currencyCode = 'USD',
   primaryLanguage = 'en',
-  secondaryLanguage = 'ru',
+  secondaryLanguage = '',
 }) {
   const { colors, isDark } = useTheme();
-  const [speechEngine, setSpeechEngine] = useState('os_auto'); // 'os_auto' | 'os_single' | 'whisper'
-  const [parserEngine, setParserEngine] = useState('rules'); // 'rules' | 'gemini_nano'
-  const [manualLang, setManualLang] = useState(
-    String(primaryLanguage || 'en').toLowerCase().startsWith('ru') ? 'ru-RU' : 'en-US'
-  );
+  const { t } = useTranslation();
+
+  const normalizedPrimary = normalizeBaseLang(primaryLanguage);
+  const normalizedSecondary = secondaryLanguage ? normalizeBaseLang(secondaryLanguage) : '';
+
   const [whisperModelKey, setWhisperModelKey] = useState('base'); // 'base' | 'tiny'
-  const [whisperLangMode, setWhisperLangMode] = useState('auto'); // 'auto' | 'en' | 'ru'
+  const [voiceLangCode, setVoiceLangCode] = useState('auto'); // 'auto' | 'en' | 'ru' | ... | 'hi'
   const [whisperStatus, setWhisperStatus] = useState({ downloaded: false, nativeAvailable: false, sizeBytes: 0 });
   const [whisperDownloadPct, setWhisperDownloadPct] = useState(null);
   const [isWhisperTranscribing, setIsWhisperTranscribing] = useState(false);
@@ -116,7 +150,7 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
   const [isListening, setIsListening] = useState(false);
   const [meterLevel, setMeterLevel] = useState(0.15);
   const [sttElapsedMs, setSttElapsedMs] = useState(0);
-  const [osDetectedLang, setOsDetectedLang] = useState('');
+  const [detectedLangLabel, setDetectedLangLabel] = useState('');
   const [statusMessage, setStatusMessage] = useState('');
   const [showExamples, setShowExamples] = useState(false);
   const [removedTempIds, setRemovedTempIds] = useState({});
@@ -126,6 +160,8 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
   const isWhisperRecordingRef = useRef(false);
   const baseTextBeforeMicRef = useRef('');
   const aiDebounceRef = useRef(null);
+
+  const useWhisperActive = Boolean(whisperStatus.nativeAvailable && whisperStatus.downloaded);
 
   const refreshWhisperStatus = useCallback(async (mKey = whisperModelKey) => {
     const st = await getWhisperModelStatusAsync(mKey);
@@ -173,7 +209,7 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
       setRemovedTempIds({});
       setStatusMessage('');
       setSttElapsedMs(0);
-      setOsDetectedLang('');
+      setDetectedLangLabel('');
       setIsWhisperTranscribing(false);
       setIsAiParsing(false);
     }
@@ -186,7 +222,7 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
     };
   }, [stopDictation]);
 
-  const rulesParsedResult = useMemo(() => {
+  const fallbackParsedResult = useMemo(() => {
     return parseVoiceCommand(transcript, {
       boards,
       activeBoardId,
@@ -206,36 +242,32 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
         boards,
         activeBoardId,
         currencyCode,
+        language: normalizedPrimary,
         timeoutMs: 6500,
       });
       setAiParsedResult(res);
-      if (res.engine === 'rules_fallback' && res.fallbackReason) {
-        setStatusMessage(`Gemini Nano fallback → Rules (${res.fallbackReason})`);
-      } else {
-        setStatusMessage('');
-      }
     } finally {
       setIsAiParsing(false);
     }
-  }, [boards, activeBoardId, currencyCode]);
+  }, [boards, activeBoardId, currencyCode, normalizedPrimary]);
 
-  // Auto-run Gemini Nano after dictation finishes or user pauses typing in Gemini Nano mode
+  // Automatically parse with On-Device Gemini Nano when available (silent fallback to Smart Parser otherwise)
   useEffect(() => {
     if (aiDebounceRef.current) clearTimeout(aiDebounceRef.current);
-    if (parserEngine !== 'gemini_nano') {
+    if (!transcript.trim() || isListening || isWhisperTranscribing) return;
+    if (geminiStatus.status !== 'available') {
       setAiParsedResult(null);
       return;
     }
-    if (!transcript.trim() || isListening || isWhisperTranscribing) return;
     aiDebounceRef.current = setTimeout(() => {
       runGeminiNanoParse(transcript);
-    }, 550);
+    }, 450);
     return () => {
       if (aiDebounceRef.current) clearTimeout(aiDebounceRef.current);
     };
-  }, [parserEngine, transcript, isListening, isWhisperTranscribing, runGeminiNanoParse]);
+  }, [geminiStatus.status, transcript, isListening, isWhisperTranscribing, runGeminiNanoParse]);
 
-  const parsedResult = parserEngine === 'gemini_nano' && aiParsedResult ? aiParsedResult : rulesParsedResult;
+  const parsedResult = aiParsedResult || fallbackParsedResult;
 
   const activeDraftTasks = useMemo(() => {
     return (parsedResult?.tasks || []).filter((item) => !removedTempIds[item.tempId]);
@@ -258,7 +290,6 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
     setWhisperDownloadPct(null);
     if (res.ok) {
       await refreshWhisperStatus(whisperModelKey);
-      setStatusMessage(`Whisper ${whisperModelKey} model ready for offline EN/RU dictation!`);
     } else {
       setStatusMessage(res.error || 'Failed to download Whisper model.');
     }
@@ -267,25 +298,27 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
   const handleDeleteWhisper = useCallback(async () => {
     await deleteWhisperModelAsync(whisperModelKey);
     await refreshWhisperStatus(whisperModelKey);
-    setStatusMessage('Whisper model deleted.');
   }, [whisperModelKey, refreshWhisperStatus]);
 
   const handleDownloadGeminiNano = useCallback(async () => {
     setIsGeminiDownloading(true);
-    setStatusMessage('Requesting Gemini Nano download via Android AICore...');
     const res = await downloadOnDeviceAiModelAsync();
     setIsGeminiDownloading(false);
     await refreshGeminiStatus();
-    if (res.ok) {
-      setStatusMessage('Gemini Nano is ready on device!');
-    } else {
-      setStatusMessage(res.reason || 'Gemini Nano download unavailable on this device.');
+    if (!res.ok && res.reason) {
+      setStatusMessage(res.reason);
     }
   }, [refreshGeminiStatus]);
 
+  const handleCycleLanguage = useCallback(() => {
+    const idx = SUPPORTED_VOICE_LANGUAGES.findIndex((l) => l.code === voiceLangCode);
+    const next = SUPPORTED_VOICE_LANGUAGES[(idx + 1) % SUPPORTED_VOICE_LANGUAGES.length];
+    setVoiceLangCode(next.code);
+  }, [voiceLangCode]);
+
   const handleToggleMic = useCallback(async () => {
-    // 1. Stopping active Whisper 16 kHz WAV capture -> transcribe locally
-    if (isListening && speechEngine === 'whisper' && isWhisperRecordingRef.current) {
+    // 1. Stop active Whisper 16 kHz WAV capture -> transcribe offline across all 10 languages
+    if (isListening && isWhisperRecordingRef.current) {
       isWhisperRecordingRef.current = false;
       if (whisperMeterSubRef.current) {
         whisperMeterSubRef.current.remove();
@@ -294,31 +327,27 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
       setIsListening(false);
       setMeterLevel(0.15);
       setIsWhisperTranscribing(true);
-      setStatusMessage('Transcribing offline with Whisper...');
+      setStatusMessage('');
       let capturedUri = null;
       try {
         const wavInfo = await stopVoiceNoteCapture();
         capturedUri = wavInfo?.uri || null;
         if (!capturedUri) {
-          setStatusMessage('No audio recorded. Tap mic and speak clearly.');
           return;
         }
         const res = await transcribeAudioWithWhisperAsync(capturedUri, {
           modelKey: whisperModelKey,
-          language: whisperLangMode,
+          language: voiceLangCode,
+          primaryLanguage: normalizedPrimary,
+          secondaryLanguage: normalizedSecondary,
         });
         if (res.ok && res.text) {
           const base = baseTextBeforeMicRef.current;
           setTranscript(base ? `${base} ${res.text}` : res.text);
           setSttElapsedMs(res.elapsedMs || 0);
-          setOsDetectedLang(res.detectedLanguage || whisperLangMode);
-          setStatusMessage('');
-        } else {
-          setStatusMessage(
-            res.error === 'WHISPER_NATIVE_NOT_LINKED'
-              ? 'Rebuild Android app once to link whisper.rn native bindings.'
-              : (res.error || 'Whisper could not transcribe audio.')
-          );
+          setDetectedLangLabel(res.detectedLanguage || voiceLangCode);
+        } else if (res.error) {
+          setStatusMessage(res.error);
         }
       } finally {
         setIsWhisperTranscribing(false);
@@ -340,17 +369,8 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
     setRemovedTempIds({});
     baseTextBeforeMicRef.current = transcript.trim();
 
-    // 2. Starting Whisper 16 kHz WAV capture
-    if (speechEngine === 'whisper') {
-      const st = await refreshWhisperStatus(whisperModelKey);
-      if (!st.nativeAvailable) {
-        setStatusMessage('Rebuild Android app once to link whisper.rn native bindings.');
-        return;
-      }
-      if (!st.downloaded) {
-        setStatusMessage(`Download the Whisper ${whisperModelKey} model below first (${WHISPER_MODELS[whisperModelKey]?.sizeLabel}).`);
-        return;
-      }
+    // 2. Primary STT: On-Device Whisper (when model is downloaded)
+    if (useWhisperActive) {
       const granted = await requestMicrophonePermissionAsync();
       if (!granted) {
         setStatusMessage('Microphone permission denied.');
@@ -370,21 +390,24 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
           whisperMeterSubRef.current.remove();
           whisperMeterSubRef.current = null;
         }
-        setStatusMessage('Could not start 16 kHz audio capture for Whisper.');
+        setStatusMessage('Could not start microphone recording.');
       }
       return;
     }
 
-    // 3. Starting OS SpeechRecognizer (OS Auto EN+RU or OS Manual)
-    const primaryLocale = manualLang;
-    const secondaryLocale =
-      speechEngine === 'os_auto'
-        ? (primaryLocale.startsWith('ru') ? 'en-US' : 'ru-RU')
+    // 3. Seamless Fallback STT: OS SpeechRecognizer supporting all 10 app languages
+    const primaryBcp =
+      voiceLangCode === 'auto'
+        ? resolveBcp47ForLang(normalizedPrimary)
+        : resolveBcp47ForLang(voiceLangCode);
+    const secondaryBcp =
+      voiceLangCode === 'auto' && normalizedSecondary && normalizedSecondary !== normalizedPrimary
+        ? resolveBcp47ForLang(normalizedSecondary)
         : '';
 
     const session = createStandaloneDictationSession({
-      language: primaryLocale,
-      secondaryLanguage: secondaryLocale,
+      language: primaryBcp,
+      secondaryLanguage: secondaryBcp,
       onTranscript: (evt) => {
         if (!evt) return;
         const spoken = String(evt.text || '').trim();
@@ -392,7 +415,7 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
           const base = baseTextBeforeMicRef.current;
           setTranscript(base ? `${base} ${spoken}` : spoken);
         }
-        if (evt.detectedLanguage) setOsDetectedLang(evt.detectedLanguage);
+        if (evt.detectedLanguage) setDetectedLangLabel(evt.detectedLanguage);
         if (evt.elapsedMs) setSttElapsedMs(evt.elapsedMs);
       },
       onMetering: (level) => {
@@ -412,20 +435,20 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
     } catch (err) {
       sessionRef.current = null;
       if (err && err.message === 'MICROPHONE_PERMISSION_DENIED') {
-        setStatusMessage('Microphone permission denied. Please allow microphone access in Settings.');
+        setStatusMessage('Microphone permission denied.');
       } else {
         setStatusMessage('Could not start speech recognition.');
       }
     }
   }, [
     isListening,
-    speechEngine,
+    useWhisperActive,
     stopDictation,
     transcript,
-    manualLang,
     whisperModelKey,
-    whisperLangMode,
-    refreshWhisperStatus,
+    voiceLangCode,
+    normalizedPrimary,
+    normalizedSecondary,
   ]);
 
   const handleSelectExample = useCallback((exampleText) => {
@@ -450,6 +473,9 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
     }
   }, [stopDictation, activeDraftTasks, onConfirmTasks, parsedResult, onClose]);
 
+  const examples = LOCALIZED_VOICE_EXAMPLES[normalizedPrimary] || LOCALIZED_VOICE_EXAMPLES.en;
+  const activeLangObj = SUPPORTED_VOICE_LANGUAGES.find((l) => l.code === voiceLangCode) || SUPPORTED_VOICE_LANGUAGES[0];
+
   const targetBoardObj = useMemo(() => {
     return boards.find((b) => b && String(b.id || b._id) === String(parsedResult?.targetBoardId));
   }, [boards, parsedResult]);
@@ -459,12 +485,10 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
   const subtleBg = colors.surfaceContainerHigh || (isDark ? '#252532' : '#F3F2EE');
   const borderCol = colors.cardBorder || colors.borderColor || (isDark ? '#343446' : '#E2E0DA');
 
-  const engineDiagLabel =
+  const activeParserLabel =
     parsedResult.engine === 'gemini_nano'
-      ? 'Gemini Nano'
-      : parsedResult.engine === 'rules_fallback'
-      ? 'Rules (Fallback)'
-      : 'Rules';
+      ? (t('Gemini Nano Ready') || 'Gemini Nano Ready')
+      : (t('Smart Parser') || 'Smart Parser');
 
   return (
     <Modal
@@ -491,11 +515,13 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
         {/* Header */}
         <View style={styles.headerRow}>
           <View style={{ flex: 1 }}>
-            <Text style={[styles.title, { color: colors.textPrimary }]}>Voice Create (EN / RU Lab)</Text>
+            <Text style={[styles.title, { color: colors.textPrimary }]}>
+              {t('Voice Create') || 'Voice Create'}
+            </Text>
             <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
               {parsedResult.mode === 'batch_list'
-                ? `List Mode • ${parsedResult.targetBoardName}`
-                : `Task Mode • ${parsedResult.targetBoardName}`}
+                ? `${t('List Mode') || 'List Mode'} • ${parsedResult.targetBoardName}`
+                : `${t('Task Mode') || 'Task Mode'} • ${parsedResult.targetBoardName}`}
             </Text>
           </View>
           <TouchableOpacity
@@ -513,212 +539,124 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
           </TouchableOpacity>
         </View>
 
-        {/* Engine Switcher Lab (Speech × Parser) */}
-        <View style={[styles.labBox, { backgroundColor: subtleBg, borderColor: borderCol }]}>
-          <View style={styles.labRow}>
-            <Text style={[styles.labLabel, { color: colors.textSecondary }]}>Speech:</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pillRow}>
-              {[
-                { id: 'os_auto', label: 'OS Auto (EN+RU)' },
-                { id: 'os_single', label: 'OS Manual' },
-                { id: 'whisper', label: 'Whisper Local' },
-              ].map((opt) => {
-                const active = speechEngine === opt.id;
-                return (
-                  <TouchableOpacity
-                    key={opt.id}
-                    testID={`voice_speech_engine_${opt.id}`}
-                    accessible={true}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Select speech engine ${opt.label}`}
-                    onPress={() => {
-                      stopDictation({ cancelWhisper: true });
-                      setSpeechEngine(opt.id);
-                      setStatusMessage('');
-                      if (opt.id === 'whisper') refreshWhisperStatus(whisperModelKey);
-                    }}
-                    style={[
-                      styles.enginePill,
-                      {
-                        backgroundColor: active ? colors.primary : surfaceBg,
-                        borderColor: active ? colors.primary : borderCol,
-                      },
-                    ]}
-                  >
-                    <Text style={[styles.enginePillText, { color: active ? '#FFFFFF' : colors.textPrimary }]}>
-                      {opt.label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          </View>
+        {/* Compact Production AI + Whisper Status Bar */}
+        <View style={[styles.statusBox, { backgroundColor: subtleBg, borderColor: borderCol }]}>
+          <View style={styles.statusRow}>
+            {/* STT Status (Whisper Offline primary, OS Voice fallback) */}
+            <View style={styles.badgeGroup}>
+              <View
+                testID="voice_stt_status_badge"
+                style={[
+                  styles.statusBadge,
+                  {
+                    backgroundColor: useWhisperActive ? '#10B98120' : surfaceBg,
+                    borderColor: useWhisperActive ? '#10B981' : borderCol,
+                  },
+                ]}
+              >
+                <Text style={[styles.statusBadgeText, { color: useWhisperActive ? '#10B981' : colors.textPrimary }]}>
+                  {useWhisperActive
+                    ? `● ${t('Whisper Offline') || 'Whisper Offline'}`
+                    : `● ${t('OS Voice') || 'OS Voice'}`}
+                </Text>
+              </View>
 
-          <View style={[styles.labRow, { marginTop: 6 }]}>
-            <Text style={[styles.labLabel, { color: colors.textSecondary }]}>Parser:</Text>
-            <View style={styles.pillRow}>
-              {[
-                { id: 'rules', label: 'Rules EN/RU' },
-                { id: 'gemini_nano', label: 'Gemini Nano' },
-              ].map((opt) => {
-                const active = parserEngine === opt.id;
-                return (
-                  <TouchableOpacity
-                    key={opt.id}
-                    testID={`voice_parser_engine_${opt.id}`}
-                    accessible={true}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Select parser engine ${opt.label}`}
-                    onPress={() => {
-                      setParserEngine(opt.id);
-                      setStatusMessage('');
-                      if (opt.id === 'gemini_nano') refreshGeminiStatus();
-                    }}
-                    style={[
-                      styles.enginePill,
-                      {
-                        backgroundColor: active ? colors.primary : surfaceBg,
-                        borderColor: active ? colors.primary : borderCol,
-                      },
-                    ]}
-                  >
-                    <Text style={[styles.enginePillText, { color: active ? '#FFFFFF' : colors.textPrimary }]}>
-                      {opt.label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
+              {/* AI Parser Status (Gemini Nano primary, Smart Parser fallback) */}
+              <View
+                testID="voice_ai_status_badge"
+                style={[
+                  styles.statusBadge,
+                  {
+                    backgroundColor: geminiStatus.status === 'available' ? `${colors.primary}20` : surfaceBg,
+                    borderColor: geminiStatus.status === 'available' ? colors.primary : borderCol,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.statusBadgeText,
+                    { color: geminiStatus.status === 'available' ? colors.primary : colors.textSecondary },
+                  ]}
+                >
+                  {geminiStatus.status === 'available'
+                    ? `✦ ${t('Gemini Nano Ready') || 'Gemini Nano Ready'}`
+                    : `✦ ${t('Smart Parser') || 'Smart Parser'}`}
+                </Text>
+              </View>
             </View>
-          </View>
 
-          {/* Part 3: On-Device Whisper Model Controls */}
-          {speechEngine === 'whisper' && (
-            <View style={[styles.subPanel, { borderTopColor: borderCol }]}>
-              <View style={styles.subPanelRow}>
-                <View style={styles.pillRow}>
-                  {['base', 'tiny'].map((mk) => {
-                    const sel = whisperModelKey === mk;
-                    return (
-                      <TouchableOpacity
-                        key={mk}
-                        testID={`whisper_model_select_${mk}`}
-                        accessible={true}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Select Whisper ${mk} model`}
-                        onPress={() => {
-                          setWhisperModelKey(mk);
-                          refreshWhisperStatus(mk);
-                        }}
-                        style={[
-                          styles.miniPill,
-                          {
-                            backgroundColor: sel ? `${colors.primary}25` : surfaceBg,
-                            borderColor: sel ? colors.primary : borderCol,
-                          },
-                        ]}
-                      >
-                        <Text style={[styles.miniPillText, { color: sel ? colors.primary : colors.textSecondary }]}>
-                          {mk === 'base' ? 'Base ~60MB' : 'Tiny ~32MB'}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
+            {/* On-demand Whisper / Gemini Nano download or delete controls */}
+            <View style={styles.actionChipGroup}>
+              {whisperDownloadPct !== null ? (
+                <Text style={[styles.miniPillText, { color: colors.primary }]}>
+                  {`${t('Downloading') || 'Downloading'} ${whisperDownloadPct}%`}
+                </Text>
+              ) : whisperStatus.downloaded ? (
+                <TouchableOpacity
+                  testID="whisper_delete_model_btn"
+                  accessible={true}
+                  accessibilityRole="button"
+                  accessibilityLabel="Delete downloaded Whisper model"
+                  onPress={handleDeleteWhisper}
+                  style={[styles.miniPill, { backgroundColor: '#EF444418', borderColor: '#EF4444' }]}
+                >
+                  <Text style={[styles.miniPillText, { color: '#EF4444' }]}>
+                    {`Whisper • ${t('Delete') || 'Delete'}`}
+                  </Text>
+                </TouchableOpacity>
+              ) : whisperStatus.nativeAvailable ? (
+                <View style={styles.actionChipGroup}>
                   <TouchableOpacity
-                    testID="whisper_lang_cycle_btn"
+                    testID="whisper_model_toggle_btn"
                     accessible={true}
                     accessibilityRole="button"
-                    accessibilityLabel="Cycle Whisper language mode"
+                    accessibilityLabel="Switch Whisper model size"
                     onPress={() => {
-                      setWhisperLangMode((prev) => (prev === 'auto' ? 'en' : prev === 'en' ? 'ru' : 'auto'));
+                      const next = whisperModelKey === 'base' ? 'tiny' : 'base';
+                      setWhisperModelKey(next);
+                      refreshWhisperStatus(next);
                     }}
                     style={[styles.miniPill, { backgroundColor: surfaceBg, borderColor: borderCol }]}
                   >
-                    <Text style={[styles.miniPillText, { color: colors.textPrimary }]}>
-                      Lang: {whisperLangMode.toUpperCase()}
+                    <Text style={[styles.miniPillText, { color: colors.textSecondary }]}>
+                      {WHISPER_MODELS[whisperModelKey]?.sizeLabel}
                     </Text>
                   </TouchableOpacity>
-                </View>
-
-                {whisperDownloadPct !== null ? (
-                  <Text style={[styles.miniPillText, { color: colors.primary }]}>
-                    Downloading {whisperDownloadPct}%
-                  </Text>
-                ) : whisperStatus.downloaded ? (
-                  <TouchableOpacity
-                    testID="whisper_delete_model_btn"
-                    accessible={true}
-                    accessibilityRole="button"
-                    accessibilityLabel="Delete downloaded Whisper model"
-                    onPress={handleDeleteWhisper}
-                    style={[styles.miniPill, { backgroundColor: '#EF444420', borderColor: '#EF4444' }]}
-                  >
-                    <Text style={[styles.miniPillText, { color: '#EF4444' }]}>Ready • Delete</Text>
-                  </TouchableOpacity>
-                ) : (
                   <TouchableOpacity
                     testID="whisper_download_model_btn"
                     accessible={true}
                     accessibilityRole="button"
-                    accessibilityLabel="Download Whisper model"
+                    accessibilityLabel="Download Whisper offline model"
                     onPress={handleDownloadWhisper}
                     style={[styles.miniPill, { backgroundColor: colors.primary, borderColor: colors.primary }]}
                   >
-                    <Text style={[styles.miniPillText, { color: '#FFFFFF' }]}>Download</Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-            </View>
-          )}
-
-          {/* Part 4: On-Device Gemini Nano (AICore) Controls */}
-          {parserEngine === 'gemini_nano' && (
-            <View style={[styles.subPanel, { borderTopColor: borderCol }]}>
-              <View style={styles.subPanelRow}>
-                <Text style={[styles.miniPillText, { color: geminiStatus.status === 'available' ? '#10B981' : colors.textSecondary, flex: 1 }]}>
-                  {geminiStatus.status === 'available'
-                    ? '● Gemini Nano Ready ($0 on-device)'
-                    : geminiStatus.status === 'downloadable'
-                    ? '● Gemini Nano available for AICore download'
-                    : geminiStatus.status === 'downloading'
-                    ? '● Gemini Nano downloading via Android AICore...'
-                    : '● Device lacks AICore — auto-fallback to Rules EN/RU'}
-                </Text>
-                {geminiStatus.status === 'downloadable' && (
-                  <TouchableOpacity
-                    testID="gemini_nano_download_btn"
-                    accessible={true}
-                    accessibilityRole="button"
-                    accessibilityLabel="Download Gemini Nano on-device model"
-                    disabled={isGeminiDownloading}
-                    onPress={handleDownloadGeminiNano}
-                    style={[styles.miniPill, { backgroundColor: colors.primary, borderColor: colors.primary }]}
-                  >
                     <Text style={[styles.miniPillText, { color: '#FFFFFF' }]}>
-                      {isGeminiDownloading ? 'Downloading...' : 'Download'}
+                      {t('Download Whisper') || 'Download Whisper'}
                     </Text>
                   </TouchableOpacity>
-                )}
-                {geminiStatus.status === 'available' && Boolean(transcript.trim()) && (
-                  <TouchableOpacity
-                    testID="gemini_nano_reparse_btn"
-                    accessible={true}
-                    accessibilityRole="button"
-                    accessibilityLabel="Re-parse transcript with Gemini Nano"
-                    disabled={isAiParsing}
-                    onPress={() => runGeminiNanoParse(transcript)}
-                    style={[styles.miniPill, { backgroundColor: `${colors.primary}22`, borderColor: colors.primary }]}
-                  >
-                    <Text style={[styles.miniPillText, { color: colors.primary }]}>
-                      {isAiParsing ? 'Parsing...' : 'Re-Parse'}
-                    </Text>
-                  </TouchableOpacity>
-                )}
-              </View>
+                </View>
+              ) : null}
+
+              {geminiStatus.status === 'downloadable' && (
+                <TouchableOpacity
+                  testID="gemini_nano_download_btn"
+                  accessible={true}
+                  accessibilityRole="button"
+                  accessibilityLabel="Download Gemini Nano on-device model"
+                  disabled={isGeminiDownloading}
+                  onPress={handleDownloadGeminiNano}
+                  style={[styles.miniPill, { backgroundColor: colors.primary, borderColor: colors.primary }]}
+                >
+                  <Text style={[styles.miniPillText, { color: '#FFFFFF' }]}>
+                    {isGeminiDownloading ? `${t('Downloading') || 'Downloading'}...` : 'Gemini Nano'}
+                  </Text>
+                </TouchableOpacity>
+              )}
             </View>
-          )}
+          </View>
         </View>
 
-        {/* Mic + Language Controls + Editable Transcript */}
+        {/* Mic + 10-Language Selector + Editable Transcript */}
         <View style={styles.micSection}>
           <TouchableOpacity
             testID="voice_create_mic_btn"
@@ -746,33 +684,27 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
 
           <View style={{ flex: 1, marginLeft: 12 }}>
             <View style={styles.langRow}>
-              <Text style={[styles.micHint, { color: isListening ? '#EF4444' : colors.textSecondary }]}>
+              <Text style={[styles.micHint, { color: isListening ? '#EF4444' : colors.textSecondary }]} numberOfLines={1}>
                 {isWhisperTranscribing
-                  ? 'Whisper transcribing offline...'
+                  ? (t('Transcribing offline with Whisper...') || 'Transcribing offline with Whisper...')
                   : isListening
-                  ? (speechEngine === 'whisper'
-                    ? 'Recording 16kHz (Tap Stop to transcribe)...'
-                    : speechEngine === 'os_auto'
-                    ? 'Listening (Auto EN + RU)...'
-                    : `Listening (${manualLang})...`)
-                  : 'Tap mic or type/edit phrase'}
+                  ? (useWhisperActive
+                    ? (t('Recording... Tap Stop to transcribe') || 'Recording... Tap Stop to transcribe')
+                    : (t('Listening...') || 'Listening...'))
+                  : (t('Tap mic or speak naturally') || 'Tap mic or speak naturally')}
               </Text>
-              {speechEngine !== 'whisper' && (
-                <TouchableOpacity
-                  testID="voice_create_lang_toggle"
-                  accessible={true}
-                  accessibilityRole="button"
-                  accessibilityLabel="Switch primary dictation language between English and Russian"
-                  onPress={() => {
-                    setManualLang((prev) => (prev.startsWith('ru') ? 'en-US' : 'ru-RU'));
-                  }}
-                  style={[styles.langPill, { backgroundColor: subtleBg, borderColor: borderCol }]}
-                >
-                  <Text style={[styles.langPillText, { color: colors.textPrimary }]}>
-                    {manualLang.startsWith('ru') ? 'RU ⇄ EN' : 'EN ⇄ RU'}
-                  </Text>
-                </TouchableOpacity>
-              )}
+              <TouchableOpacity
+                testID="voice_create_lang_toggle"
+                accessible={true}
+                accessibilityRole="button"
+                accessibilityLabel="Select voice recognition language across all 10 languages"
+                onPress={handleCycleLanguage}
+                style={[styles.langPill, { backgroundColor: subtleBg, borderColor: borderCol }]}
+              >
+                <Text style={[styles.langPillText, { color: colors.textPrimary }]}>
+                  🌐 {activeLangObj.short}
+                </Text>
+              </TouchableOpacity>
             </View>
 
             <TextInput
@@ -783,7 +715,7 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
                 setTranscript(txt);
                 setRemovedTempIds({});
               }}
-              placeholder="e.g. Task: buy milk, date 12/25/26, time 12:50 am, priority high"
+              placeholder={examples[0]?.text || 'Tap mic or speak naturally'}
               placeholderTextColor={colors.textSecondary}
               multiline={true}
               style={[
@@ -802,17 +734,19 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
           <Text style={[styles.statusNote, { color: '#F59E0B' }]}>{statusMessage}</Text>
         )}
 
-        {/* Collapsible EN/RU Examples */}
+        {/* Collapsible Localized Examples */}
         <View style={styles.examplesHeader}>
           <TouchableOpacity
             testID="voice_toggle_examples_btn"
             accessible={true}
             accessibilityRole="button"
-            accessibilityLabel="Toggle English and Russian voice examples"
+            accessibilityLabel="Toggle voice examples"
             onPress={() => setShowExamples((v) => !v)}
           >
             <Text style={[styles.examplesToggleText, { color: colors.primary }]}>
-              {showExamples ? 'Hide EN / RU examples ▴' : 'Try EN / RU pattern examples ▾'}
+              {showExamples
+                ? `${t('Hide voice examples') || 'Hide voice examples'} ▴`
+                : `${t('Try voice examples') || 'Try voice examples'} ▾`}
             </Text>
           </TouchableOpacity>
 
@@ -828,14 +762,16 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
                 setRemovedTempIds({});
               }}
             >
-              <Text style={[styles.examplesToggleText, { color: colors.textSecondary }]}>Clear</Text>
+              <Text style={[styles.examplesToggleText, { color: colors.textSecondary }]}>
+                {t('Clear') || 'Clear'}
+              </Text>
             </TouchableOpacity>
           )}
         </View>
 
         {showExamples && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.examplesRow}>
-            {VOICE_EXAMPLES.map((ex, idx) => (
+            {examples.map((ex, idx) => (
               <TouchableOpacity
                 key={idx}
                 testID={`voice_example_chip_${idx}`}
@@ -860,13 +796,14 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
             <View style={[styles.emptyPreview, { backgroundColor: subtleBg, borderColor: borderCol }]}>
               <ActivityIndicator color={colors.primary} size="small" />
               <Text style={[styles.emptyPreviewText, { color: colors.textSecondary, marginTop: 8 }]}>
-                Parsing with On-Device Gemini Nano...
+                {t('Parsing with Gemini Nano...') || 'Parsing with Gemini Nano...'}
               </Text>
             </View>
           ) : activeDraftTasks.length === 0 ? (
             <View style={[styles.emptyPreview, { backgroundColor: subtleBg, borderColor: borderCol }]}>
               <Text style={[styles.emptyPreviewText, { color: colors.textSecondary }]}>
-                Speak a task or grocery list in English or Russian to see the live parsed preview here.
+                {t('Speak a task or list in any language to see the live preview here.') ||
+                  'Speak a task or list in any language to see the live preview here.'}
               </Text>
             </View>
           ) : parsedResult.mode === 'batch_list' ? (
@@ -915,7 +852,7 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
                         {unitPrice > 0 && (
                           <Text style={[styles.batchItemSub, { color: '#10B981' }]}>
                             {qty > 1
-                              ? `${formatCurrency(unitPrice, itemCur)} ea • ${formatCurrency(lineTotal, itemCur)}`
+                              ? `${formatCurrency(unitPrice, itemCur)} • ${formatCurrency(lineTotal, itemCur)}`
                               : formatCurrency(unitPrice, itemCur)}
                           </Text>
                         )}
@@ -976,12 +913,12 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
                   )}
                   {item.isAlarm && (
                     <View style={[styles.metaChip, { backgroundColor: '#EF444422', borderColor: '#EF4444' }]}>
-                      <Text style={[styles.metaChipText, { color: '#EF4444' }]}>⏰ Alarm</Text>
+                      <Text style={[styles.metaChipText, { color: '#EF4444' }]}>⏰ {t('Alarm') || 'Alarm'}</Text>
                     </View>
                   )}
                   {item.keepNotificationAllDay && (
                     <View style={[styles.metaChip, { backgroundColor: surfaceBg, borderColor: borderCol }]}>
-                      <Text style={[styles.metaChipText, { color: colors.textPrimary }]}>📌 All Day</Text>
+                      <Text style={[styles.metaChipText, { color: colors.textPrimary }]}>📌 {t('All-day') || 'All-day'}</Text>
                     </View>
                   )}
                   {item.reminder && item.reminder !== 'None' && (
@@ -1007,10 +944,10 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
           )}
         </ScrollView>
 
-        {/* Diagnostics + Confirm Action */}
+        {/* Footer Info + Confirm Action */}
         <View style={styles.footerRow}>
           <Text style={[styles.diagText, { color: colors.textSecondary }]} numberOfLines={1}>
-            {`${engineDiagLabel} • ${parsedResult.parseMs}ms • ${(osDetectedLang || parsedResult.detectedLang).toUpperCase()}${sttElapsedMs > 0 ? ` • STT ${(sttElapsedMs / 1000).toFixed(1)}s` : ''}`}
+            {`${activeParserLabel} • ${(detectedLangLabel || parsedResult.detectedLang).toUpperCase()}${sttElapsedMs > 0 ? ` • ${(sttElapsedMs / 1000).toFixed(1)}s` : ''}`}
           </Text>
           <TouchableOpacity
             testID="voice_create_confirm_btn"
@@ -1029,8 +966,8 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
           >
             <Text style={styles.confirmBtnText}>
               {activeDraftTasks.length > 1
-                ? `Create ${activeDraftTasks.length} items`
-                : 'Create Task'}
+                ? `${t('Create items') || 'Create items'} (${activeDraftTasks.length})`
+                : (t('Create Task') || 'Create Task')}
             </Text>
           </TouchableOpacity>
         </View>
@@ -1080,52 +1017,44 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  labBox: {
+  statusBox: {
     borderRadius: 14,
     borderWidth: 1,
     paddingHorizontal: 10,
     paddingVertical: 8,
     marginBottom: 10,
   },
-  labRow: {
+  statusRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 6,
   },
-  labLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    width: 52,
+  badgeGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
   },
-  pillRow: {
+  actionChipGroup: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
   },
-  enginePill: {
-    paddingHorizontal: 10,
+  statusBadge: {
+    paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: 999,
     borderWidth: 1,
   },
-  enginePillText: {
+  statusBadgeText: {
     fontSize: 11,
     fontWeight: '700',
   },
-  subPanel: {
-    marginTop: 8,
-    paddingTop: 8,
-    borderTopWidth: 1,
-  },
-  subPanelRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 6,
-    flexWrap: 'wrap',
-  },
   miniPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
     borderRadius: 999,
     borderWidth: 1,
   },
@@ -1198,7 +1127,7 @@ const styles = StyleSheet.create({
     paddingBottom: 8,
   },
   exampleChip: {
-    width: 190,
+    width: 196,
     borderWidth: 1,
     borderRadius: 12,
     padding: 8,
@@ -1212,7 +1141,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
   },
   previewScroll: {
-    maxHeight: 200,
+    maxHeight: 210,
     marginBottom: 10,
   },
   emptyPreview: {

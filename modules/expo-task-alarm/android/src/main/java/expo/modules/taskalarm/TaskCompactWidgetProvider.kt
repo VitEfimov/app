@@ -46,6 +46,8 @@ class TaskCompactWidgetProvider : AppWidgetProvider() {
 
             views.setInt(R.id.widget_compact_bg, "setColorFilter", palette.surfaceBg)
             views.setInt(R.id.widget_compact_date_bg, "setColorFilter", palette.accentColor)
+            views.setInt(R.id.widget_compact_voice_bg, "setColorFilter", palette.pillBg)
+            views.setInt(R.id.widget_compact_voice_icon, "setColorFilter", palette.textPrimary)
             views.setInt(R.id.widget_compact_add_bg, "setColorFilter", palette.accentColor)
 
             val lang = snapshot.language
@@ -57,6 +59,7 @@ class TaskCompactWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_compact_day_num, dayNumStr)
             views.setContentDescription(R.id.widget_compact_date_tile, "$dowStr $dayNumStr")
             views.setContentDescription(R.id.widget_compact_check_btn, TaskTranslations.t(context, "complete", lang))
+            views.setContentDescription(R.id.widget_compact_voice_btn, TaskTranslations.t(context, "voice_add_btn", lang))
             views.setContentDescription(R.id.widget_compact_add_btn, TaskTranslations.t(context, "add_task_btn", lang))
 
             // Find the single most urgent / next upcoming uncompleted scheduled task (excluding undated Quick Lists)
@@ -171,6 +174,16 @@ class TaskCompactWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(
                 R.id.widget_compact_date_tile,
                 PendingIntent.getBroadcast(context, 7503, openCalIntent, immutableFlags())
+            )
+
+            // Voice Mic Button -> Launch WidgetQuickAddActivity with immediate voice dictation
+            val voiceAddIntent = Intent(context, WidgetQuickAddActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(TaskWidgetActionReceiver.EXTRA_START_VOICE, true)
+            }
+            views.setOnClickPendingIntent(
+                R.id.widget_compact_voice_btn,
+                PendingIntent.getActivity(context, 7505 + appWidgetId, voiceAddIntent, immutableFlags())
             )
 
             // Right + Button -> Launch floating WidgetQuickAddActivity using live today's date (never stale cached todayKey)

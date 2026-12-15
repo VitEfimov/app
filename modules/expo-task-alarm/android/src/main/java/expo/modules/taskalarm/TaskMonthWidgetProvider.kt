@@ -67,6 +67,8 @@ class TaskMonthWidgetProvider : AppWidgetProvider() {
             views.setInt(R.id.widget_month_prev_bg, "setColorFilter", palette.pillBg)
             views.setInt(R.id.widget_month_today_bg, "setColorFilter", palette.pillBg)
             views.setInt(R.id.widget_month_next_bg, "setColorFilter", palette.pillBg)
+            views.setInt(R.id.widget_month_voice_bg, "setColorFilter", palette.pillBg)
+            views.setInt(R.id.widget_month_voice_icon, "setColorFilter", palette.textPrimary)
             views.setInt(R.id.widget_month_add_bg, "setColorFilter", palette.accentColor)
             views.setInt(R.id.widget_month_drawer_bg, "setColorFilter", palette.headerBg)
 
@@ -76,6 +78,8 @@ class TaskMonthWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_month_today_text, TaskTranslations.t(context, "today_btn", lang))
             views.setTextColor(R.id.widget_month_today_text, palette.textPrimary)
             views.setTextColor(R.id.widget_month_next_text, palette.textPrimary)
+            views.setContentDescription(R.id.widget_month_voice_btn, TaskTranslations.t(context, "voice_add_btn", lang))
+            views.setContentDescription(R.id.widget_month_add_btn, TaskTranslations.t(context, "add_task_btn", lang))
 
             // Compute exact canvas aspect ratio from live widget dimensions & fixed drawer budget
             // so the month grid fills 100% of available width/height (zero side margins) and NEVER jumps in size
@@ -144,6 +148,17 @@ class TaskMonthWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(
                 R.id.widget_month_next_btn,
                 PendingIntent.getBroadcast(context, 7203, nextIntent, immutableFlags())
+            )
+
+            // Voice Mic Button -> Launch floating WidgetQuickAddActivity with immediate voice dictation for selectedDateKey
+            val voiceAddIntent = Intent(context, WidgetQuickAddActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(TaskWidgetActionReceiver.EXTRA_START_VOICE, true)
+                putExtra(TaskWidgetActionReceiver.EXTRA_DATE_KEY, selectedDateKey)
+            }
+            views.setOnClickPendingIntent(
+                R.id.widget_month_voice_btn,
+                PendingIntent.getActivity(context, 7206 + appWidgetId, voiceAddIntent, immutableFlags())
             )
 
             // + Button -> Launch floating WidgetQuickAddActivity right over the Home Screen (without opening main app!)

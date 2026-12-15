@@ -69,6 +69,8 @@ class TaskScheduleWidgetProvider : AppWidgetProvider() {
             views.setInt(R.id.widget_schedule_bg, "setColorFilter", palette.surfaceBg)
             views.setInt(R.id.widget_schedule_header_bg, "setColorFilter", palette.headerBg)
             views.setInt(R.id.widget_schedule_filter_bg, "setColorFilter", palette.pillBg)
+            views.setInt(R.id.widget_schedule_voice_bg, "setColorFilter", palette.pillBg)
+            views.setInt(R.id.widget_schedule_voice_icon, "setColorFilter", palette.textPrimary)
             views.setInt(R.id.widget_schedule_add_bg, "setColorFilter", effectiveAccent)
             views.setInt(
                 R.id.widget_schedule_empty_badge_bg,
@@ -174,6 +176,7 @@ class TaskScheduleWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_schedule_filter_text, filterDisplay)
             views.setTextColor(R.id.widget_schedule_filter_text, palette.textPrimary)
             views.setContentDescription(R.id.widget_schedule_filter_btn, filterDisplay)
+            views.setContentDescription(R.id.widget_schedule_voice_btn, TaskTranslations.t(context, "voice_add_btn", lang))
             views.setContentDescription(R.id.widget_schedule_add_btn, TaskTranslations.t(context, "add_task_btn", lang))
 
             views.setTextViewText(R.id.widget_schedule_empty_title, TaskTranslations.t(context, "all_caught_up", lang))
@@ -208,7 +211,22 @@ class TaskScheduleWidgetProvider : AppWidgetProvider() {
                 PendingIntent.getActivity(context, 72000 + appWidgetId, pickerIntent, immutableFlags())
             )
 
-            // 3. Quick Add + FAB tap -> Launch floating WidgetQuickAddActivity pre-targeted to selected board/list!
+            // 3a. Voice Mic Button -> Launch WidgetQuickAddActivity with auto-listening voice dictation!
+            val voiceAddIntent = Intent(context, WidgetQuickAddActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(TaskWidgetActionReceiver.EXTRA_START_VOICE, true)
+                if (selectedBoard != null) {
+                    putExtra(TaskWidgetActionReceiver.EXTRA_BOARD_ID, selectedBoard.id)
+                    putExtra(TaskWidgetActionReceiver.EXTRA_BOARD_NAME, selectedBoard.name)
+                    putExtra(TaskWidgetActionReceiver.EXTRA_BOARD_TYPE, selectedBoard.type)
+                }
+            }
+            views.setOnClickPendingIntent(
+                R.id.widget_schedule_voice_btn,
+                PendingIntent.getActivity(context, 75000 + appWidgetId, voiceAddIntent, immutableFlags())
+            )
+
+            // 3b. Quick Add + FAB tap -> Launch floating WidgetQuickAddActivity pre-targeted to selected board/list!
             // Intentionally omit EXTRA_DATE_KEY so WidgetQuickAddActivity always uses live today's date even after midnight.
             val addTaskIntent = Intent(context, WidgetQuickAddActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP

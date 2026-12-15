@@ -2242,7 +2242,9 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
 
     const modalSrc = fs.readFileSync(path.resolve('src/components/VoiceCreateModal.js'), 'utf8');
     assert.match(modalSrc, /accessibilityViewIsModal=\{true\}/, 'VoiceCreateModal must enforce Section 508 modal focus containment');
-    assert.match(modalSrc, /testID=\{`voice_speech_engine_\$\{opt\.id\}`\}/, 'VoiceCreateModal must include engine switcher lab pills');
+    assert.match(modalSrc, /testID="voice_stt_status_badge"/, 'VoiceCreateModal must show production Whisper/OS status badge');
+    assert.match(modalSrc, /testID="voice_ai_status_badge"/, 'VoiceCreateModal must show production Gemini Nano/Smart Parser status badge');
+    assert.ok(!/Voice Create \(EN \/ RU Lab\)/.test(modalSrc), 'Temporary EN/RU Lab title must be replaced with localized production Voice Create UI');
   });
 
   test('VOICE-WHISPER-AND-GEMINI-NANO-01: Part 3 Whisper on-device engine & Part 4 Gemini Nano AICore parser with automatic Rules fallback', async () => {
@@ -2274,6 +2276,27 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
 
     assert.strictEqual(whisperMod.WHISPER_MODELS.base.fileName, 'ggml-base-q5_1.bin');
     assert.strictEqual(whisperMod.WHISPER_MODELS.tiny.fileName, 'ggml-tiny-q5_1.bin');
+    assert.strictEqual(whisperMod.SUPPORTED_VOICE_LANGUAGES.length, 11, 'Whisper & voice UI must support Auto + all 10 app languages');
+    assert.strictEqual(whisperMod.resolveBcp47ForLang('es'), 'es-ES');
+    assert.strictEqual(whisperMod.resolveBcp47ForLang('ja'), 'ja-JP');
+    assert.strictEqual(whisperMod.resolveBcp47ForLang('hi'), 'hi-IN');
+    assert.ok(whisperMod.buildWhisperInitialPrompt('de', 'fr').includes('Einkaufsliste') && whisperMod.buildWhisperInitialPrompt('de', 'fr').includes('liste de courses'), 'Whisper prompt bias must support all 10 languages');
+
+    // Multilingual fallback checks across ES, DE, FR, ZH, JA, KO, HI
+    const voiceMod = loadModule(path.resolve('src/utils/voiceCommandParser.js'));
+    const esGroc = voiceMod.parseVoiceCommand('Lista de compras: leche 5, agua 2', { boards: [{ id: 'g1', name: 'Compras', type: 'grocery' }], activeBoardId: 'g1' });
+    assert.strictEqual(esGroc.mode, 'batch_list');
+    assert.strictEqual(esGroc.tasks.length, 2);
+    assert.strictEqual(esGroc.detectedLang, 'es');
+    const jaTask = voiceMod.parseVoiceCommand('タスク：明日 歯医者', { boards: [{ id: 'main', name: 'Main', type: 'standard' }], activeBoardId: 'main', now: new Date(2026, 11, 15, 10, 0, 0) });
+    assert.strictEqual(jaTask.detectedLang, 'ja');
+    assert.strictEqual(jaTask.tasks[0].dateKey, '2026-12-16');
+    const koTask = voiceMod.parseVoiceCommand('할 일: 내일 치과', { boards: [{ id: 'main', name: 'Main', type: 'standard' }], activeBoardId: 'main', now: new Date(2026, 11, 15, 10, 0, 0) });
+    assert.strictEqual(koTask.detectedLang, 'ko');
+    assert.strictEqual(koTask.tasks[0].dateKey, '2026-12-16');
+    const hiTask = voiceMod.parseVoiceCommand('कार्य: कल डॉक्टर को कॉल', { boards: [{ id: 'main', name: 'Main', type: 'standard' }], activeBoardId: 'main', now: new Date(2026, 11, 15, 10, 0, 0) });
+    assert.strictEqual(hiTask.detectedLang, 'hi');
+    assert.strictEqual(hiTask.tasks[0].dateKey, '2026-12-16');
     const wRes = await whisperMod.transcribeAudioWithWhisperAsync('file:///tmp/clip16k.wav', {
       modelKey: 'base',
       language: 'auto',
@@ -2362,15 +2385,144 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
 
     const modGradle = fs.readFileSync(path.resolve('modules/expo-task-alarm/android/build.gradle'), 'utf8');
     assert.match(modGradle, /com\.google\.mlkit:genai-prompt:1\.0\.0/, 'Module Gradle must include ML Kit GenAI Prompt API');
+    assert.match(modGradle, /consumerProguardFiles\s+'consumer-rules\.pro'/, 'Module Gradle must bundle consumer-rules.pro for EAS/CI builds');
 
-    const appManifest = fs.readFileSync(path.resolve('android/app/src/main/AndroidManifest.xml'), 'utf8');
-    assert.match(appManifest, /tools:overrideLibrary="com\.google\.mlkit\.genai\.prompt/, 'App manifest must override minSdk 26 for genai-prompt on minSdk 24 builds');
+    const modManifest = fs.readFileSync(path.resolve('modules/expo-task-alarm/android/src/main/AndroidManifest.xml'), 'utf8');
+    assert.match(modManifest, /tools:overrideLibrary="com\.google\.mlkit\.genai\.prompt/, 'Module manifest must override minSdk 26 for genai-prompt on minSdk 24 builds');
 
-    const proguard = fs.readFileSync(path.resolve('android/app/proguard-rules.pro'), 'utf8');
-    assert.match(proguard, /-keep class com\.rnwhisper\.\*\*/, 'ProGuard must keep whisper.rn JNI classes');
+    const pluginSrc = fs.readFileSync(path.resolve('modules/expo-task-alarm/app.plugin.js'), 'utf8');
+    assert.match(pluginSrc, /tools:overrideLibrary/, 'Expo config plugin must inject tools:overrideLibrary during expo prebuild');
+
+    const consumerProguard = fs.readFileSync(path.resolve('modules/expo-task-alarm/android/consumer-rules.pro'), 'utf8');
+    assert.match(consumerProguard, /-keep class com\.rnwhisper\.\*\*/, 'Consumer ProGuard must keep whisper.rn JNI classes');
+    assert.match(consumerProguard, /-keep class com\.google\.mlkit\.genai\.\*\*/, 'Consumer ProGuard must keep ML Kit GenAI classes');
 
     const modalSrc = fs.readFileSync(path.resolve('src/components/VoiceCreateModal.js'), 'utf8');
     assert.match(modalSrc, /whisper_download_model_btn/, 'VoiceCreateModal must include Whisper model download control');
     assert.match(modalSrc, /gemini_nano_download_btn/, 'VoiceCreateModal must include Gemini Nano AICore download control');
+  });
+
+  test('WIDGET-VOICE-AND-EXTRA-PATTERNS-01: Natural patterns ("at the noon", "at 3:45 pm", "15:45", "запись к доктору на 12:30 на завтра") and widget voice dictation', () => {
+    const voiceMod = loadModule(path.resolve('src/utils/voiceCommandParser.js'));
+    const boards = [
+      { id: 'main', name: 'Main', type: 'standard' },
+      { id: 'groc_1', name: 'Groceries', type: 'grocery' },
+    ];
+    // Tuesday, Dec 15, 2026 at 10:00 AM
+    const fixedNow = new Date(2026, 11, 15, 10, 0, 0);
+
+    // 1. Exact user RU phrase: "запись к доктору на 12:30 на завтра"
+    const docRu = voiceMod.parseVoiceCommand('запись к доктору на 12:30 на завтра', {
+      boards,
+      activeBoardId: 'main',
+      now: fixedNow,
+    });
+    assert.strictEqual(docRu.tasks[0].title, 'Запись к доктору');
+    assert.strictEqual(docRu.tasks[0].dateKey, '2026-12-16');
+    assert.strictEqual(docRu.tasks[0].time, '12:30');
+
+    // 2. "at the noon"
+    const noonEn = voiceMod.parseVoiceCommand('Call client at the noon tomorrow', {
+      boards,
+      activeBoardId: 'main',
+      now: fixedNow,
+    });
+    assert.strictEqual(noonEn.tasks[0].title, 'Call client');
+    assert.strictEqual(noonEn.tasks[0].dateKey, '2026-12-16');
+    assert.strictEqual(noonEn.tasks[0].time, '12:00');
+
+    // 3. "at 3:45 pm" & "at 15:45" & colon-less "at 3 45 pm"
+    const pm345 = voiceMod.parseVoiceCommand('Pick up kids at 3:45 pm', { boards, activeBoardId: 'main', now: fixedNow });
+    assert.strictEqual(pm345.tasks[0].title, 'Pick up kids');
+    assert.strictEqual(pm345.tasks[0].time, '15:45');
+
+    const h24 = voiceMod.parseVoiceCommand('Team sync at 15:45', { boards, activeBoardId: 'main', now: fixedNow });
+    assert.strictEqual(h24.tasks[0].title, 'Team sync');
+    assert.strictEqual(h24.tasks[0].time, '15:45');
+
+    const noColon = voiceMod.parseVoiceCommand('Call dentist at 3 45 pm', { boards, activeBoardId: 'main', now: fixedNow });
+    assert.strictEqual(noColon.tasks[0].title, 'Call dentist');
+    assert.strictEqual(noColon.tasks[0].time, '15:45');
+
+    // 4. "half past 3 pm", "quarter to 4 pm", RU "в полдень завтра", RU "в 12 часов 30 минут"
+    const halfPast = voiceMod.parseVoiceCommand('Meeting half past 3 pm', { boards, activeBoardId: 'main', now: fixedNow });
+    assert.strictEqual(halfPast.tasks[0].time, '15:30');
+
+    const qTo = voiceMod.parseVoiceCommand('Standup quarter to 4 pm', { boards, activeBoardId: 'main', now: fixedNow });
+    assert.strictEqual(qTo.tasks[0].time, '15:45');
+
+    const ruNoon = voiceMod.parseVoiceCommand('Созвон в полдень завтра', { boards, activeBoardId: 'main', now: fixedNow });
+    assert.strictEqual(ruNoon.tasks[0].title, 'Созвон');
+    assert.strictEqual(ruNoon.tasks[0].dateKey, '2026-12-16');
+    assert.strictEqual(ruNoon.tasks[0].time, '12:00');
+
+    const ruSpokenHm = voiceMod.parseVoiceCommand('Позвонить маме в 12 часов 30 минут', { boards, activeBoardId: 'main', now: fixedNow });
+    assert.strictEqual(ruSpokenHm.tasks[0].title, 'Позвонить маме');
+    assert.strictEqual(ruSpokenHm.tasks[0].time, '12:30');
+
+    // 5. Widget voice UI & native parser wiring across ALL 3 widgets (Board/Schedule, Compact, Month Calendar)
+    const micDrawable = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/res/drawable/ic_widget_mic.xml'),
+      'utf8'
+    );
+    assert.match(micDrawable, /<vector/, 'Shared crisp vector ic_widget_mic drawable must exist');
+
+    const scheduleXml = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/res/layout/widget_schedule.xml'),
+      'utf8'
+    );
+    assert.match(scheduleXml, /android:id="@\+id\/widget_schedule_voice_btn"/, 'Board widget must include 44dp voice mic button');
+
+    const compactXml = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/res/layout/widget_compact.xml'),
+      'utf8'
+    );
+    assert.match(compactXml, /android:id="@\+id\/widget_compact_voice_btn"/, 'Compact widget must include 44dp voice mic button');
+
+    const monthXml = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/res/layout/widget_month.xml'),
+      'utf8'
+    );
+    assert.match(monthXml, /android:id="@\+id\/widget_month_voice_btn"/, 'Month Calendar widget must include 44dp voice mic button');
+
+    const scheduleKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/TaskScheduleWidgetProvider.kt'),
+      'utf8'
+    );
+    assert.match(scheduleKt, /EXTRA_START_VOICE,\s*true/, 'Board widget mic button must launch WidgetQuickAddActivity with EXTRA_START_VOICE');
+
+    const compactKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/TaskCompactWidgetProvider.kt'),
+      'utf8'
+    );
+    assert.match(compactKt, /EXTRA_START_VOICE,\s*true/, 'Compact widget mic button must launch WidgetQuickAddActivity with EXTRA_START_VOICE');
+
+    const monthKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/TaskMonthWidgetProvider.kt'),
+      'utf8'
+    );
+    assert.match(monthKt, /EXTRA_START_VOICE,\s*true/, 'Month widget mic button must launch WidgetQuickAddActivity with EXTRA_START_VOICE');
+
+    const translationsKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/TaskTranslations.kt'),
+      'utf8'
+    );
+    const voiceLabelMatches = translationsKt.match(/"voice_add_btn"\s+to\s+"/g) || [];
+    assert.strictEqual(voiceLabelMatches.length, 10, 'TaskTranslations.kt must define voice_add_btn across all 10 languages');
+
+    const quickAddKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/WidgetQuickAddActivity.kt'),
+      'utf8'
+    );
+    assert.match(quickAddKt, /SpeechRecognizer\.createSpeechRecognizer/, 'WidgetQuickAddActivity must integrate native SpeechRecognizer');
+    assert.match(quickAddKt, /WidgetVoiceCommandParser\.parse\(/, 'WidgetQuickAddActivity must parse spoken commands via WidgetVoiceCommandParser');
+
+    const widgetParserKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/WidgetVoiceCommandParser.kt'),
+      'utf8'
+    );
+    assert.match(widgetParserKt, /OnDeviceAiParser\.generateText/, 'Widget voice parser must try Gemini Nano first when AICore is available');
+    assert.match(widgetParserKt, /noon\|midday/, 'Widget voice parser fallback must support "at the noon"');
+    assert.match(widgetParserKt, /на\\s\+/, 'Widget voice parser fallback must strip Russian "на 12:30" and "на завтра" cleanly');
   });
 });

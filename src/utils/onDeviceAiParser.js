@@ -8,7 +8,10 @@ import { parseVoiceCommand, detectSpokenLanguage } from './voiceCommandParser';
 
 export { getOnDeviceAiStatusAsync, downloadOnDeviceAiModelAsync };
 
-export function buildGeminiNanoTaskPrompt(transcript, { boards = [], activeBoardId = 'main', now = new Date() } = {}) {
+export function buildGeminiNanoTaskPrompt(
+  transcript,
+  { boards = [], activeBoardId = 'main', now = new Date(), language = 'en', currencyCode = 'USD' } = {}
+) {
   const nowDayjs = dayjs(now);
   const todayKey = nowDayjs.format('YYYY-MM-DD');
   const weekday = nowDayjs.format('dddd');
@@ -19,16 +22,16 @@ export function buildGeminiNanoTaskPrompt(transcript, { boards = [], activeBoard
     .join(', ');
 
   return [
-    'Extract tasks from this English or Russian voice command. Reply ONLY with valid JSON (no markdown, no explanation).',
-    `Today: ${todayKey} (${weekday}). Active board: ${activeBoardId || 'main'}.`,
+    'Extract tasks from this voice command in ANY language (English, Russian, Spanish, German, French, Italian, Chinese, Japanese, Korean, Hindi). Reply ONLY with valid JSON (no markdown, no explanation).',
+    `Today: ${todayKey} (${weekday}). App language: ${language}. Default currency: ${currencyCode}. Active board: ${activeBoardId || 'main'}.`,
     `Boards: ${boardSummary || 'main(Main,standard)'}.`,
     'JSON schema:',
     '{"mode":"single_task"|"batch_list","targetBoardId":"string","tasks":[{"title":"string","boardId":"string","dateKey":"YYYY-MM-DD"|null,"time":"HH:mm"|null,"priority":"none"|"low"|"medium"|"high","isAlarm":false,"keepNotificationAllDay":false,"reminder":null|"At time of task"|"15 min before"|"1 hour before","repeatPreset":null|"every_day"|"every_week"|"every_month"|"every_year","itemQuantity":1,"itemPrice":null,"itemCurrency":null}]}',
     'Rules:',
-    '- Keep title in the spoken language (EN or RU), stripped of date/time/priority/price words.',
-    '- For grocery/shopping/quick_list items, split each item into its own entry with numeric itemQuantity and unit itemPrice (e.g. "water 2 packs by 4 dollars" -> itemQuantity:2, itemPrice:4, itemCurrency:"USD").',
+    '- Preserve the original spoken language in each title, stripped of date/time/priority/price/board keywords.',
+    '- For grocery/shopping/packing/quick_list commands or lists of items, set mode="batch_list" and split each item into its own object with numeric itemQuantity and unit itemPrice.',
     '- For simple_list/quick_list boards, set dateKey to null.',
-    '- If multiple unrelated tasks are mentioned in one rambling sentence, include all of them in tasks.',
+    '- If multiple unrelated tasks are spoken in one sentence, include all of them in tasks with each task assigned to its best matching boardId.',
     `Command: ${JSON.stringify(String(transcript || '').trim())}`,
   ].join('\n');
 }

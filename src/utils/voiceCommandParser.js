@@ -1,5 +1,13 @@
 import dayjs from 'dayjs';
-import { EN_MONTHS, RU_MONTHS } from './taskShareParser';
+import {
+  EN_MONTHS,
+  RU_MONTHS,
+  ES_MONTHS,
+  DE_MONTHS,
+  FR_MONTHS,
+  IT_MONTHS,
+  HI_MONTHS,
+} from './taskShareParser';
 import {
   extractTaskAmountAndCurrency,
   extractGroceryQuantity,
@@ -48,14 +56,23 @@ const RU_WEEKDAYS = {
 
 export function detectSpokenLanguage(text) {
   const s = String(text || '');
+  if (/[\u0900-\u097F]/.test(s)) return 'hi';
+  if (/[\uAC00-\uD7AF]/.test(s)) return 'ko';
+  if (/[\u3040-\u30FF]/.test(s)) return 'ja';
+  if (/[\u4E00-\u9FFF]/.test(s)) return 'zh';
   const cyrCount = (s.match(/[А-Яа-яЁё]/g) || []).length;
-  const latCount = (s.match(/[A-Za-z]/g) || []).length;
+  const latCount = (s.match(/[A-Za-zÀ-ÖØ-öø-ÿ]/g) || []).length;
   if (cyrCount > 0 && latCount > 0) {
     if (cyrCount >= latCount * 1.8) return 'ru';
     if (latCount >= cyrCount * 1.8) return 'en';
     return 'mixed';
   }
-  return cyrCount > 0 ? 'ru' : 'en';
+  if (cyrCount > 0) return 'ru';
+  if (/\b(?:mañana|hoy|tarea|compras|prioridad|alarma)\b|[ñ¿¡]/i.test(s)) return 'es';
+  if (/\b(?:morgen|heute|aufgabe|einkaufsliste|priorität|wecker)\b|[äöüß]/i.test(s)) return 'de';
+  if (/\b(?:demain|aujourd'hui|tâche|courses|priorité|alarme)\b/i.test(s)) return 'fr';
+  if (/\b(?:domani|oggi|attività|spesa|priorità|sveglia)\b/i.test(s)) return 'it';
+  return 'en';
 }
 
 /**
@@ -294,7 +311,7 @@ export function splitVoiceListItems(listBody) {
   safe = safe.replace(/(\d+)\s+рубл(?:ей|я|ь)\s+и\s+(\d+)\s+копе(?:ек|йки|йка)/gi, '$1.$2 рублей');
 
   const rawChunks = safe
-    .split(/\s*(?:[,;\n]+|\b(?:and|next|also|plus)\b|(?<![А-Яа-яЁё])(?:и|далее|ещ[её]|плюс|потом)(?![А-Яа-яЁё]))\s*/i)
+    .split(/\s*(?:[,;、，；\n]+|\b(?:and|next|also|plus|y|und|et|e|poi|auch)\b|(?<![А-Яа-яЁё])(?:и|далее|ещ[её]|плюс|потом)(?![А-Яа-яЁё])|(?:和|还有|以及|そして|また|그리고|और))\s*/i)
     .map((c) => cleanResidualPunctuation(c))
     .filter((c) => c.length > 0);
 
@@ -323,28 +340,86 @@ function extractTimeSlot(text, nowDayjs) {
     return { text: working, time, dateAdjustDays };
   }
 
-  // 2. Explicit EN/RU time with keyword or AM/PM: "time: 12:50 am", "at 2:30 pm", "время 14:30", "в 9 утра", "в 5 вечера"
+  // 2. Spoken fractional hours: "half past 3 pm", "quarter past 3", "quarter to 4"
+  const halfPast = working.match(/(?:^|[\s,])(?:(?:at|around|by|for)\s+)?(?:the\s+)?half\s+past\s+(\d{1,2})\s*(a\.?m\.?|p\.?m\.?)?(?=$|[\s,.;!?])/i);
+  if (halfPast) {
+    let h = parseInt(halfPast[1], 10);
+    const mer = (halfPast[2] || '').toLowerCase().replace(/\./g, '');
+    if (h >= 0 && h <= 23) {
+      if (mer === 'pm' && h < 12) h += 12;
+      if (mer === 'am' && h === 12) h = 0;
+      time = `${String(h).padStart(2, '0')}:30`;
+      working = working.replace(halfPast[0], ' ');
+      return { text: working, time, dateAdjustDays };
+    }
+  }
+  const quarterMatch = working.match(/(?:^|[\s,])(?:(?:at|around|by|for)\s+)?(?:a\s+)?quarter\s+(past|after|to|of|before)\s+(\d{1,2})\s*(a\.?m\.?|p\.?m\.?)?(?=$|[\s,.;!?])/i);
+  if (quarterMatch) {
+    const dir = quarterMatch[1].toLowerCase();
+    let h = parseInt(quarterMatch[2], 10);
+    const mer = (quarterMatch[3] || '').toLowerCase().replace(/\./g, '');
+    if (h >= 0 && h <= 23) {
+      if (mer === 'pm' && h < 12) h += 12;
+      if (mer === 'am' && h === 12) h = 0;
+      const isBefore = dir === 'to' || dir === 'of' || dir === 'before';
+      if (isBefore) {
+        h = (h + 23) % 24;
+        time = `${String(h).padStart(2, '0')}:45`;
+      } else {
+        time = `${String(h).padStart(2, '0')}:15`;
+      }
+      working = working.replace(quarterMatch[0], ' ');
+      return { text: working, time, dateAdjustDays };
+    }
+  }
+
+  // 3. Spoken RU hours + minutes: "в 12 часов 30 минут", "на 3 часа 45 минут"
+  const ruHoursMin = working.match(/(?:^|[\s,])(?:(?:в|во|на|к|ко|около|до)\s+)?(\d{1,2})\s+час(?:а|ов)?\s+(\d{1,2})\s+минут[уы]?(?:\s*(утра|вечера|дня|ночи))?(?=$|[\s,.;!?])/i);
+  if (ruHoursMin) {
+    let h = parseInt(ruHoursMin[1], 10);
+    const min = parseInt(ruHoursMin[2], 10);
+    const mer = (ruHoursMin[3] || '').toLowerCase();
+    if (h >= 0 && h <= 23 && min >= 0 && min <= 59) {
+      if ((mer === 'вечера' || mer === 'дня') && h < 12) h += 12;
+      if (mer === 'ночи' && h === 12) h = 0;
+      time = `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+      working = working.replace(ruHoursMin[0], ' ');
+      return { text: working, time, dateAdjustDays };
+    }
+  }
+
+  // 4. Explicit EN/RU/multilingual time with prepositions or AM/PM:
+  //    Ordered most-specific first so "at 3 45 pm" isn't partially consumed as "at 3".
   const explicitPatterns = [
-    // "time: 12:50 am" / "at 12:50 pm" / "время: 14:30" / "в 14:30"
-    /(?:^|[\s,])(?:time\s*:?\s*|at\s+|время\s*:?\s*|в\s+|во\s+)(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?|утра|вечера|дня|ночи|часов|часа|час)?(?=$|[\s,.;!?])/i,
-    // Standalone with AM/PM: "12:50 am", "9 pm"
-    /(?:^|[\s,])(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)(?=$|[\s,.;!?])/i,
-    // Standalone HH:MM (24h): "14:30"
-    /(?:^|[\s,])(\d{1,2}):(\d{2})(?=$|[\s,.;!?])/,
+    // With preposition & required colon/h minutes: "at 3:45 pm", "на 12:30", "к 15:45", "by 15:45", "around 3:45 pm", "à 15h45", "a las 15:45"
+    /(?:^|[\s,])(?:time\s*:?\s*|at\s+(?:the\s+)?|around\s+|by\s+|for\s+|until\s+|before\s+|время\s*:?\s*|в\s+|во\s+|на\s+|к\s+|ко\s+|около\s+|до\s+|a\s+las\s+|um\s+|à\s+|alle\s+)(\d{1,2})[:h](\d{2})\s*(a\.?m\.?|p\.?m\.?|утра|вечера|дня|ночи|часов|часа|час|uhr)?(?=$|[\s,.;!?)])/i,
+    // Spoken space-separated minutes when STT drops colon: "at 3 45 pm", "на 12 30"
+    /(?:^|[\s,])(?:time\s*:?\s*|at\s+(?:the\s+)?|around\s+|by\s+|время\s*:?\s*|в\s+|во\s+|на\s+|к\s+|ко\s+|около\s+)(\d{1,2})\s+([0-5]\d)\s*(a\.?m\.?|p\.?m\.?|утра|вечера|дня|ночи)?(?=$|[\s,.;!?)])/i,
+    // With preposition & bare hour (no minutes): "at 9 am", "в 9 утра", "at 15", "на 12 часов"
+    /(?:^|[\s,])(?:time\s*:?\s*|at\s+(?:the\s+)?|around\s+|by\s+|for\s+|until\s+|before\s+|время\s*:?\s*|в\s+|во\s+|на\s+|к\s+|ко\s+|около\s+|до\s+|a\s+las\s+|um\s+|à\s+|alle\s+)(\d{1,2})()\s*(a\.?m\.?|p\.?m\.?|утра|вечера|дня|ночи|часов|часа|час|uhr)?(?=$|[\s,.;!?)])/i,
+    // Standalone with AM/PM: "3:45 pm", "12:50 am", "9 pm"
+    /(?:^|[\s,])(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)(?=$|[\s,.;!?)])/i,
+    // Standalone HH:MM (24h): "15:45", "12:30"
+    /(?:^|[\s,])(\d{1,2}):(\d{2})(?=$|[\s,.;!?)])/,
   ];
 
   for (const re of explicitPatterns) {
     const m = working.match(re);
     if (!m) continue;
     let h = parseInt(m[1], 10);
-    const min = m[2] !== undefined ? parseInt(m[2], 10) : 0;
+    const hasMinutes = m[2] !== undefined && m[2] !== '';
+    const min = hasMinutes ? parseInt(m[2], 10) : 0;
     const meridiem = (m[3] || '').toLowerCase().replace(/\./g, '');
     if (isNaN(h) || h < 0 || h > 23 || isNaN(min) || min < 0 || min > 59) continue;
 
-    // Avoid matching standalone bare numbers after "at" like "at 4 dollars"
+    // Avoid matching standalone bare numbers like "at 4 dollars", "на 2 дня", "на 15 мая", "for 3 packs"
     const afterIdx = (m.index || 0) + m[0].length;
-    const trailingSlice = working.slice(afterIdx, afterIdx + 16).trim().toLowerCase();
-    if (m[2] === undefined && !meridiem && /^(?:dollars?|bucks?|euros?|rubles?|packs?|pcs?|доллар|рубл|евро|пач)/.test(trailingSlice)) {
+    const trailingSlice = working.slice(afterIdx, afterIdx + 20).trim().toLowerCase();
+    if (
+      !hasMinutes &&
+      !meridiem &&
+      /^(?:dollars?|bucks?|euros?|rubles?|packs?|pcs?|days?|weeks?|months?|years?|доллар|рубл|евро|пач|дн|недел|месяц|год|янв|фев|мар|апр|ма[йя]|июн|июл|авг|сен|окт|ноя|дек|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/.test(trailingSlice)
+    ) {
       continue;
     }
 
@@ -359,16 +434,21 @@ function extractTimeSlot(text, nowDayjs) {
     return { text: working, time, dateAdjustDays };
   }
 
-  // 3. Named time of day: "at noon", "morning", "evening", "утром", "днём", "вечером", "в полдень"
+  // 5. Named time of day across languages: "at the noon", "at noon", "around noon", "midday", "at midnight", "tonight", "в полдень", "на полдень", "в полночь", "утром", "днём", "вечером", etc.
   const namedTimes = [
-    { re: /(?:^|[\s,])(?:at\s+)?noon(?=$|[\s,.;!?])/i, val: '12:00' },
-    { re: /(?:^|[\s,])(?:in\s+the\s+)?morning(?=$|[\s,.;!?])/i, val: '09:00' },
-    { re: /(?:^|[\s,])(?:in\s+the\s+)?afternoon(?=$|[\s,.;!?])/i, val: '14:00' },
-    { re: /(?:^|[\s,])(?:in\s+the\s+)?evening(?=$|[\s,.;!?])/i, val: '18:00' },
-    { re: /(?:^|[\s,])(?:в\s+)?полдень(?=$|[\s,.;!?])/i, val: '12:00' },
-    { re: /(?:^|[\s,])утром(?=$|[\s,.;!?])/i, val: '09:00' },
-    { re: /(?:^|[\s,])дн[её]м(?=$|[\s,.;!?])/i, val: '14:00' },
-    { re: /(?:^|[\s,])вечером(?=$|[\s,.;!?])/i, val: '18:00' },
+    { re: /(?:^|[\s,])(?:(?:at|around|by|for)\s+)?(?:the\s+)?(?:noon|midday)(?=$|[\s,.;!?])/i, val: '12:00' },
+    { re: /(?:^|[\s,])(?:(?:at|around|by)\s+)?(?:the\s+)?midnight(?=$|[\s,.;!?])/i, val: '00:00' },
+    { re: /(?:^|[\s,])(?:in\s+the\s+|this\s+)?morning(?=$|[\s,.;!?])/i, val: '09:00' },
+    { re: /(?:^|[\s,])(?:in\s+the\s+|this\s+)?afternoon(?=$|[\s,.;!?])/i, val: '14:00' },
+    { re: /(?:^|[\s,])(?:in\s+the\s+|this\s+)?evening(?=$|[\s,.;!?])/i, val: '18:00' },
+    { re: /(?:^|[\s,])tonight(?=$|[\s,.;!?])/i, val: '20:00' },
+    { re: /(?:^|[\s,])(?:(?:в|во|на|к|ко|около)\s+)?полд(?:ень|ня|ню)(?=$|[\s,.;!?])/i, val: '12:00' },
+    { re: /(?:^|[\s,])(?:(?:в|во|на|к|ко|около)\s+)?полноч[ьи](?=$|[\s,.;!?])/i, val: '00:00' },
+    { re: /(?:^|[\s,])(?:на\s+)?утром?(?=$|[\s,.;!?])/i, val: '09:00' },
+    { re: /(?:^|[\s,])(?:на\s+)?дн[её]м(?=$|[\s,.;!?])/i, val: '13:00' },
+    { re: /(?:^|[\s,])(?:на\s+)?вечером?(?=$|[\s,.;!?])/i, val: '18:00' },
+    { re: /(?:^|[\s,])(?:al\s+mediodía|mittags|um\s+mittag|à\s+midi|a\s+mezzogiorno)(?=$|[\s,.;!?])/i, val: '12:00' },
+    { re: /(?:中午|正午|정오|दोपहर)/, val: '12:00' },
   ];
   for (const nt of namedTimes) {
     const m = working.match(nt.re);
@@ -488,15 +568,43 @@ function extractDateSlot(text, nowDayjs) {
     }
   }
 
-  // 4. Relative days: "day after tomorrow", "tomorrow", "today", "in 3 days" / "послезавтра", "завтра", "сегодня", "через 3 дня"
+  // 4. Relative days across all 10 languages
   const relDayRules = [
-    { re: /(?:^|[\s,])(?:date\s*:?\s*)?day\s+after\s+tomorrow(?=$|[\s,.;!?])/i, addDays: 2 },
-    { re: /(?:^|[\s,])(?:date\s*:?\s*)?tomorrow(?=$|[\s,.;!?])/i, addDays: 1 },
-    { re: /(?:^|[\s,])(?:date\s*:?\s*)?today(?=$|[\s,.;!?])/i, addDays: 0 },
-    { re: /(?:^|[\s,])(?:дата\s*:?\s*|на\s+)?послезавтра(?=$|[\s,.;!?])/i, addDays: 2 },
-    { re: /(?:^|[\s,])(?:дата\s*:?\s*|на\s+)?завтра(?=$|[\s,.;!?])/i, addDays: 1 },
-    { re: /(?:^|[\s,])(?:дата\s*:?\s*|на\s+)?сегодня(?=$|[\s,.;!?])/i, addDays: 0 },
+    { re: /(?:^|[\s,])(?:(?:date\s*:?\s*|for\s+|by\s+|on\s+))?day\s+after\s+tomorrow(?=$|[\s,.;!?])/i, addDays: 2 },
+    { re: /(?:^|[\s,])(?:(?:date\s*:?\s*|for\s+|by\s+|on\s+))?tomorrow(?=$|[\s,.;!?])/i, addDays: 1 },
+    { re: /(?:^|[\s,])(?:(?:date\s*:?\s*|for\s+|by\s+|on\s+))?today(?=$|[\s,.;!?])/i, addDays: 0 },
+    { re: /(?:^|[\s,])(?:(?:дата\s*:?\s*|на\s+|к\s+|до\s+))?послезавтра(?=$|[\s,.;!?])/i, addDays: 2 },
+    { re: /(?:^|[\s,])(?:(?:дата\s*:?\s*|на\s+|к\s+|до\s+))?завтра(?=$|[\s,.;!?])/i, addDays: 1 },
+    { re: /(?:^|[\s,])(?:(?:дата\s*:?\s*|на\s+|к\s+|до\s+))?сегодня(?=$|[\s,.;!?])/i, addDays: 0 },
+    // ES / DE / FR / IT
+    { re: /(?:^|[\s,])(?:(?:para\s+|für\s+|pour\s+|per\s+))?(?:pasado\s+mañana|übermorgen|après-demain|dopodomani)(?=$|[\s,.;!?])/i, addDays: 2 },
+    { re: /(?:^|[\s,])(?:(?:para\s+|für\s+|pour\s+|per\s+))?(?:mañana|morgen|demain|domani)(?=$|[\s,.;!?])/i, addDays: 1 },
+    { re: /(?:^|[\s,])(?:(?:para\s+|für\s+|pour\s+|per\s+))?(?:hoy|heute|aujourd'hui|oggi)(?=$|[\s,.;!?])/i, addDays: 0 },
+    // ZH / JA / KO / HI
+    { re: /(?:后天|明後日|모레|परसों)/, addDays: 2 },
+    { re: /(?:明天|明日|내일|कल)/, addDays: 1 },
+    { re: /(?:今天|今日|오늘|आज)/, addDays: 0 },
   ];
+  // Also support ES/DE/FR/IT/HI named months like "25 diciembre", "25 Dezember", "25 décembre", "25 dicembre"
+  const extraLatinMonths = { ...ES_MONTHS, ...DE_MONTHS, ...FR_MONTHS, ...IT_MONTHS, ...HI_MONTHS };
+  const extraMonthKeys = Object.keys(extraLatinMonths).sort((a, b) => b.length - a.length).map((k) => k.replace('.', '\\.')).join('|');
+  const extraNamed = working.match(
+    new RegExp(`(?:^|[\\s,])(?:fecha|datum|date|data|तारीख)?\\s*:?\\s*(\\d{1,2})\\s+(?:de\\s+)?(${extraMonthKeys})(?:\\s+(\\d{2,4}))?(?=$|[\\s,.;!?])`, 'i')
+  );
+  if (extraNamed) {
+    const day = parseInt(extraNamed[1], 10);
+    const m = extraLatinMonths[extraNamed[2].toLowerCase()];
+    const year = normalizeYear(extraNamed[3], nowDayjs);
+    if (m && day >= 1 && day <= 31) {
+      let d = dayjs(`${year}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`);
+      if (!extraNamed[3] && d.isValid() && d.isBefore(nowDayjs.startOf('day'))) d = d.add(1, 'year');
+      if (d.isValid()) {
+        dateKey = d.format('YYYY-MM-DD');
+        working = working.replace(extraNamed[0], ' ');
+        return { text: working, dateKey };
+      }
+    }
+  }
   for (const rule of relDayRules) {
     const m = working.match(rule.re);
     if (m) {
@@ -597,7 +705,7 @@ export function parseVoiceCommand(rawText, options = {}) {
     };
   }
 
-  // 1. Check explicit Batch List triggers (EN & RU)
+  // 1. Check explicit Batch List triggers across all 10 languages
   const listTriggers = [
     {
       re: /^(?:create\s+|make\s+|add\s+to\s+|new\s+)?(?:grocery|shopping)\s*(?:list)?\s*[:,-]?\s*(.+)$/i,
@@ -608,11 +716,19 @@ export function parseVoiceCommand(rawText, options = {}) {
       types: ['grocery', 'shopping'],
     },
     {
+      re: /^(?:(?:crear\s+|añadir\s+a\s+)?(?:lista\s+de\s+compras|compras)|(?:neue\s+)?einkaufsliste|(?:créer\s+)?liste\s+de\s+courses|(?:crea\s+)?lista\s+della\s+spesa|购物清单|買い物リスト|장보기\s*목록|किराना\s*सूची)\s*[:：,-]?\s*(.+)$/i,
+      types: ['grocery', 'shopping'],
+    },
+    {
       re: /^(?:create\s+|make\s+|add\s+to\s+|new\s+)?(?:quick\s*list|notes?\s*list)\s*[:,-]?\s*(.+)$/i,
       types: ['simple_list', 'quick_list'],
     },
     {
       re: /^(?:создать\s+|добавить\s+в\s+)?(?:быстрый\s+список|заметки)\s*[:,-]?\s*(.+)$/i,
+      types: ['simple_list', 'quick_list'],
+    },
+    {
+      re: /^(?:lista\s+rápida|schnellliste|liste\s+rapide|lista\s+rapida|快速清单|クイックリスト|빠른\s*목록|त्वरित\s*सूची)\s*[:：,-]?\s*(.+)$/i,
       types: ['simple_list', 'quick_list'],
     },
     {
@@ -701,12 +817,13 @@ export function parseVoiceCommand(rawText, options = {}) {
   // 4. Single Task Mode — normalize spoken numbers & extract structured + natural slots
   let working = normalizeSpokenNumbers(body);
 
-  // Strip leading "task:", "create task", "remind me to", "задача:", "создать задачу", "напомни"
+  // Strip leading task prefixes across all 10 languages
   working = working
     .replace(/^(?:(?:create|add|new)\s+)?task\s*[:,-]?\s*/i, '')
     .replace(/^remind\s+me\s+(?:to\s+)?/i, '')
     .replace(/^(?:(?:создать|добавить|новая)\s+)?задач[ау]\s*[:,-]?\s*/i, '')
     .replace(/^напомни(?:ть)?\s*(?:мне\s+)?/i, '')
+    .replace(/^(?:tarea|aufgabe|tâche|attività|任务|タスク|할\s*일|कार्य)\s*[:：,-]?\s*/i, '')
     .trim();
 
   // Extract explicit board override: "board Payments", "доска Платежи"
@@ -722,7 +839,7 @@ export function parseVoiceCommand(rawText, options = {}) {
     }
   }
 
-  // Extract Priority (EN & RU)
+  // Extract Priority across all 10 languages
   let priority = 'none';
   const prioRules = [
     { re: /(?:^|[\s,])(?:priority\s*:?\s*(?:high|urgent)|(?:high|urgent|super\s+urgent)\s+priority|super\s+urgent|urgent)(?=$|[\s,.;!?])/i, val: 'high' },
@@ -731,6 +848,10 @@ export function parseVoiceCommand(rawText, options = {}) {
     { re: /(?:^|[\s,])(?:приоритет\s*:?\s*(?:высокий|срочный|важный)|высокий\s+приоритет|срочно|очень\s+важно)(?=$|[\s,.;!?])/i, val: 'high' },
     { re: /(?:^|[\s,])(?:приоритет\s*:?\s*(?:средний|обычный)|средний\s+приоритет)(?=$|[\s,.;!?])/i, val: 'medium' },
     { re: /(?:^|[\s,])(?:приоритет\s*:?\s*низкий|низкий\s+приоритет)(?=$|[\s,.;!?])/i, val: 'low' },
+    { re: /(?:^|[\s,])(?:prioridad\s+alta|urgente|hohe\s+priorität|dringend|priorité\s+haute|priorità\s+alta)(?=$|[\s,.;!?])/i, val: 'high' },
+    { re: /(?:高优先级|紧急|優先度高|긴급|높음|उच्च\s*प्राथमिकता)/, val: 'high' },
+    { re: /(?:^|[\s,])(?:prioridad\s+media|mittlere\s+priorität|priorité\s+moyenne|priorità\s+media)(?=$|[\s,.;!?])/i, val: 'medium' },
+    { re: /(?:^|[\s,])(?:prioridad\s+baja|niedrige\s+priorität|priorité\s+basse|priorità\s+bassa)(?=$|[\s,.;!?])/i, val: 'low' },
   ];
   for (const pr of prioRules) {
     const m = working.match(pr.re);

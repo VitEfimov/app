@@ -5,7 +5,7 @@ export const WHISPER_MODELS = {
   base: {
     key: 'base',
     fileName: 'ggml-base-q5_1.bin',
-    label: 'Whisper Base (EN + RU)',
+    label: 'Whisper Base (Multilingual)',
     sizeLabel: '~60 MB',
     minValidBytes: 25 * 1024 * 1024,
     url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin',
@@ -19,6 +19,54 @@ export const WHISPER_MODELS = {
     url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin',
   },
 };
+
+export const SUPPORTED_VOICE_LANGUAGES = [
+  { code: 'auto', bcp47: '', short: 'AUTO', label: 'Auto (All 10)' },
+  { code: 'en', bcp47: 'en-US', short: 'EN', label: 'English' },
+  { code: 'ru', bcp47: 'ru-RU', short: 'RU', label: 'Русский' },
+  { code: 'es', bcp47: 'es-ES', short: 'ES', label: 'Español' },
+  { code: 'de', bcp47: 'de-DE', short: 'DE', label: 'Deutsch' },
+  { code: 'fr', bcp47: 'fr-FR', short: 'FR', label: 'Français' },
+  { code: 'it', bcp47: 'it-IT', short: 'IT', label: 'Italiano' },
+  { code: 'zh', bcp47: 'zh-CN', short: 'ZH', label: '中文' },
+  { code: 'ja', bcp47: 'ja-JP', short: 'JA', label: '日本語' },
+  { code: 'ko', bcp47: 'ko-KR', short: 'KO', label: '한국어' },
+  { code: 'hi', bcp47: 'hi-IN', short: 'HI', label: 'हिन्दी' },
+];
+
+const WHISPER_PROMPT_HINTS = {
+  en: 'Task, date, time, priority, alarm, grocery list, milk, water, packs, dollars.',
+  ru: 'Задача, дата, время, приоритет, будильник, список покупок, молоко, вода, пачки, доллара.',
+  es: 'Tarea, fecha, hora, prioridad, alarma, lista de compras, leche, agua, paquetes, dólares.',
+  de: 'Aufgabe, Datum, Uhrzeit, Priorität, Wecker, Einkaufsliste, Milch, Wasser, Packungen, Euro.',
+  fr: 'Tâche, date, heure, priorité, alarme, liste de courses, lait, eau, paquets, euros.',
+  it: 'Attività, data, ora, priorità, sveglia, lista della spesa, latte, acqua, confezioni, euro.',
+  zh: '任务，日期，时间，优先级，闹钟，购物清单，牛奶，水，包，元。',
+  ja: 'タスク、日付、時間、優先度、アラーム、買い物リスト、牛乳、水、パック、円。',
+  ko: '할 일, 날짜, 시간, 우선순위, 알람, 장보기 목록, 우유, 물, 팩, 원.',
+  hi: 'कार्य, तारीख, समय, प्राथमिकता, अलार्म, किराना सूची, दूध, पानी, पैक, रुपये।',
+};
+
+export function normalizeBaseLang(langCode) {
+  const base = String(langCode || 'en').trim().toLowerCase().split(/[-_]/)[0];
+  return WHISPER_PROMPT_HINTS[base] ? base : 'en';
+}
+
+export function resolveBcp47ForLang(langCode) {
+  const base = normalizeBaseLang(langCode);
+  const found = SUPPORTED_VOICE_LANGUAGES.find((l) => l.code === base);
+  return found?.bcp47 || 'en-US';
+}
+
+export function buildWhisperInitialPrompt(primaryLanguage = 'en', secondaryLanguage = '') {
+  const p = normalizeBaseLang(primaryLanguage);
+  const s = secondaryLanguage ? normalizeBaseLang(secondaryLanguage) : '';
+  const parts = [WHISPER_PROMPT_HINTS[p]];
+  if (s && s !== p) {
+    parts.push(WHISPER_PROMPT_HINTS[s]);
+  }
+  return parts.join(' ');
+}
 
 export function getWhisperModelDir() {
   const base = FileSystem?.documentDirectory || '';
@@ -147,15 +195,18 @@ export async function deleteWhisperModelAsync(modelKey = 'base') {
 }
 
 /**
- * Lazily initializes Whisper, transcribes a 16 kHz mono WAV clip with automatic EN/RU detection,
- * and IMMEDIATELY releases the native Whisper context so idle RAM returns to 0 MB.
+ * Lazily initializes Whisper, transcribes a 16 kHz mono WAV clip across all 10 supported languages
+ * (with automatic language detection when language === 'auto'), and IMMEDIATELY releases the native
+ * Whisper context so idle RAM returns to 0 MB.
  */
 export async function transcribeAudioWithWhisperAsync(
   audioUri,
   {
     modelKey = 'base',
     language = 'auto',
-    initialPrompt = 'Task, date, time, priority, grocery list, milk, water, packs, dollars. Задача, дата, время, приоритет, список покупок, молоко, вода, пачки, доллара.',
+    primaryLanguage = 'en',
+    secondaryLanguage = '',
+    initialPrompt = null,
   } = {}
 ) {
   const startedAt = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
@@ -185,6 +236,9 @@ export async function transcribeAudioWithWhisperAsync(
     return { ok: false, text: '', elapsedMs: 0, error: 'INVALID_AUDIO_URI' };
   }
 
+  const effectivePrompt =
+    initialPrompt || buildWhisperInitialPrompt(primaryLanguage, secondaryLanguage);
+
   let ctx = null;
   try {
     ctx = await whisperMod.initWhisper({
@@ -192,7 +246,7 @@ export async function transcribeAudioWithWhisperAsync(
     });
     const { promise } = ctx.transcribe(cleanAudioPath, {
       language: language || 'auto',
-      prompt: initialPrompt,
+      prompt: effectivePrompt,
       maxThreads: 4,
       beamSize: 1,
     });

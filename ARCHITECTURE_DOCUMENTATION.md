@@ -1,18 +1,24 @@
 # Technical Architecture & System Design Documentation
 
+*Last Updated: December 15, 2026*
+
 ## 1. System Overview & Technology Stack
 
-TaskFlow Redux is a state-of-the-art, cross-platform Task and Project Management application built using React Native Web and Expo SDK 51.
+TaskFlow Redux is an offline-first, cross-platform Task and Project Management application built with React Native, Expo SDK 51, React Native Web, and native Kotlin Android modules (`expo-task-alarm`, `expo-task-utils`).
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
 │                           TaskFlow Redux App                            │
 ├─────────────────────────────────────────────────────────────────────────┤
-│    React Native 0.74.5  │  Expo SDK 51  │  React Native Web 0.19    │
+│    React Native 0.74.5  │  Expo SDK 51  │  React Native Web 0.19        │
 ├─────────────────────────────────────────────────────────────────────────┤
 │  State: Redux Toolkit   │  List: Shopify FlashList  │  I18n: i18next    │
 ├─────────────────────────────────────────────────────────────────────────┤
-│  Styling: Dynamic HSL Theme Engine  │  Dates: Day.js  │ Axios Remote DB │
+│  On-Device AI: Whisper (whisper.rn) + ML Kit Gemini Nano (AICore)       │
+├─────────────────────────────────────────────────────────────────────────┤
+│  Native Android: Exact Alarms, Home Widgets (Board/Compact/Month), STT  │
+├─────────────────────────────────────────────────────────────────────────┤
+│  Security: CryptoStorage (AES-256-CTR+HMAC), CORS/CSP/Intent Guards     │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -21,9 +27,13 @@ TaskFlow Redux is a state-of-the-art, cross-platform Task and Project Management
 - **State Architecture**: `@reduxjs/toolkit` `2.12.0`, `react-redux` `9.3.0`.
 - **High-Performance Virtualization**: `@shopify/flash-list` `1.6.4`.
 - **Navigation Engine**: `@react-navigation/native` `6.1.17`, `@react-navigation/bottom-tabs`, `@react-navigation/native-stack`.
-- **Theme & Color Engine**: `@material/material-color-utilities` (Material You dynamic theme extraction) + HSL Tailored Theme Tokens.
-- **Date & Time Operations**: `dayjs` `1.11.21` with localization extensions.
-- **Persistence & Offline Sync**: `@react-native-async-storage/async-storage` `1.23.1`, `axios` remote sync.
+- **On-Device Speech & AI**:
+  - `whisper.rn` `0.7.4` (`src/utils/whisperEngine.js`) — on-demand Whisper GGML transcription with 0 MB idle RAM.
+  - `com.google.mlkit:genai-prompt:1.0.0` (`OnDeviceAiParser.kt` & `src/utils/onDeviceAiParser.js`) — on-device Gemini Nano structured JSON extraction via Google AICore.
+  - Deterministic multilingual fallback parsers (`src/utils/voiceCommandParser.js` & `WidgetVoiceCommandParser.kt`).
+- **Theme & Color Engine**: `@material/material-color-utilities` + 12 curated accent tokens + Pure Monochrome bypass (`src/styles/ThemeContext.js`).
+- **Date & Time Operations**: `dayjs` `1.11.21` with local-noon ISO normalization to prevent UTC day-shift bugs.
+- **Persistence & Offline Sync**: `CryptoStorage` (AES-256-CTR + HMAC-SHA256 over JSI MMKV / `@react-native-async-storage/async-storage`), `axios` remote sync.
 
 ---
 
@@ -34,137 +44,133 @@ TaskFlow Redux is a state-of-the-art, cross-platform Task and Project Management
                                    │
                              ErrorBoundary
                                    │
-                            Provider (Redux)
+                             Provider (Redux)
                                    │
-                             ThemeProvider
+                              ThemeProvider
                                    │
-                             ToastProvider
+                              ToastProvider (elevated zIndex)
                                    │
-                            RootWrapper (App)
+                             RootWrapper (App)
                                    │
-                           SafeAreaProvider
+                            SafeAreaProvider
                                    │
-                             InitApp Component
+                              InitApp Component (non-blocking local hydration)
                                    │
-                           NavigationContainer
+                            NavigationContainer
                                    │
-                         TabNavigator (Bottom Tabs)
+                          TabNavigator (Bottom Tabs)
       ┌──────────────┬──────────────┼──────────────┬──────────────┬──────────────┐
       │              │              │              │              │              │
 DashboardScreen  BoardScreen  CalendarScreen PomodoroScreen SettingsScreen DevLogsScreen
 ```
 
-### Primary Screens
-- **DashboardScreen** (`src/screens/DashboardScreen.js`): High-level overview, productivity analytics, category breakdown, quick creation, urgent tasks summary.
-- **BoardScreen** (`src/screens/BoardScreen.js`): Core Kanban & Task List workspace featuring FlashList section virtualization, drag/drop support, date-classified sections, and quick filters.
-- **CalendarScreen** (`src/screens/CalendarScreen.js`): Interactive calendar grid displaying scheduled tasks, due date indicators, and single-day task filters.
-- **PomodoroScreen** (`src/screens/PomodoroScreen.js`): Built-in focus timer with configurable work/break intervals, session tracking, and audio notifications.
-- **SettingsScreen** (`src/screens/SettingsScreen.js`): Theme customization, backup/restore data, PIN security lock, language preferences, notification settings.
-- **DevLogsScreen** (`src/screens/DevLogsScreen.js`): Developer diagnostics and notification debug console.
+### Primary Screens & Modals
+- **DashboardScreen** (`src/screens/DashboardScreen.js`): Productivity analytics, category breakdown, urgent tasks summary.
+- **BoardScreen** (`src/screens/BoardScreen.js`): Core task & specialized interactive list workspace (`FlashList` section virtualization, horizontal board strip with reordering, `🎤` voice button opening `VoiceCreateModal`, 2.5s auto-clearing notification focus highlight).
+- **CalendarScreen** (`src/screens/CalendarScreen.js`): Interactive calendar grid, dual month/year selector (`YearPickerModal`), and single-day filtering.
+- **PomodoroScreen** (`src/screens/PomodoroScreen.js`): Configurable focus timer with session tracking and audio notifications.
+- **SettingsScreen** (`src/screens/SettingsScreen.js`): Memoized `AutoManageSettings`, dropdown default reminders, Secondary Dictation Language selector, 12 accent colors + Pure Monochrome (`ThemeSettingsModal`), PIN lock, multilingual UTF-8+BOM CSV export (`csvHelper.js`), and backup/restore.
+- **TaskDetailsModal** (`src/components/TaskDetailsModal.js`): Multi-line auto-sizing title input (without `onContentSizeChange` height-ratchet loops), attachments preview (`react-native-svg` `Line` safely imported), voice note playback & live dictation (stopping active playback before recording), and alarm/repeat controls.
+- **VoiceCreateModal** (`src/components/VoiceCreateModal.js`): Production multilingual voice-to-task/list modal orchestrating Whisper / OS STT → Gemini Nano → Rules fallback with editable task preview cards.
+- **DevLogsScreen** (`src/screens/DevLogsScreen.js`): Diagnostics, health checker telemetry, and notification debug console.
 
 ---
 
-## 3. Redux State Management Architecture
-
-State is decoupled into 6 domain-specific Redux Slices:
+## 3. On-Device Voice Creation & AI Pipeline
 
 ```
-                            Redux Store Root
-                                   │
-     ┌──────────────┬──────────────┼──────────────┬──────────────┬──────────────┐
-     │              │              │              │              │              │
- taskReducer   themeReducer   userReducer  pomodoroReducer statsReducer entitlementReducer
+  User Speech (BoardScreen 🎤 or Android Widget 🎤)
+                        │
+        ┌───────────────┴───────────────┐
+        ▼                               ▼
+  In-App (JS)                    Android Home Widget (Kotlin)
+  • Whisper (whisper.rn)         • Android SpeechRecognizer
+    or OS SpeechRecognizer         (Android 14+ dual-lang auto-switch)
+  • ctx.release() -> 0 MB idle   • SpeechRecognizer.destroy() on close
+        │                               │
+        ▼                               ▼
+  onDeviceAiParser.js            WidgetVoiceCommandParser.kt
+  1) OnDeviceAiParser.kt         1) OnDeviceAiParser.generateText()
+     (ML Kit Gemini Nano)           (ML Kit Gemini Nano via AICore)
+  2) Instant fallback (<1ms):    2) Instant fallback (<1ms):
+     voiceCommandParser.js          WidgetVoiceCommandParser.parseWithRules()
+        │                               │
+        └───────────────┬───────────────┘
+                        ▼
+        Structured Single Task or Batch List Items
+     (Title, Date, Time, Priority, Alarm, Qty/Price, Board)
 ```
 
-### Slice Descriptions
-1. **`taskReducer` (`src/features/taskSlice.js`)**: Manages normalized task data (`tasksById` / `tasks`), active board configuration, filter criteria, search queries, and task CRUD actions.
-2. **`themeReducer` (`src/features/themeSlice.js`)**: Manages theme mode (`light`/`dark`), source accent color, font size scaling, task title wrap settings (`nowrap`/`wrap`), app PIN lock, and default reminder preferences.
-3. **`userReducer` (`src/features/userSlice.js`)**: Handles user authentication, guest mode state, boards list, and user preferences.
-4. **`pomodoroReducer` (`src/features/pomodoroSlice.js`)**: Manages focus timer state, cycle durations, auto-start options, and session completion counters.
-5. **`statsReducer` (`src/features/statsSlice.js`)**: Tracks task completion history, productivity streaks, and statistics.
-6. **`entitlementReducer` (`src/features/entitlementSlice.js`)**: Manages Pro/Premium entitlement state for advanced features (e.g. file attachments, camera upload).
-
-### Performance Selector Principles
-To eliminate invalid component re-renders:
-- Component selectors derive primitive fields directly (`state.themeReducer?.sourceColor`) rather than whole reducer objects.
-- List selection lookup uses memoized `Set` structures (`selectedTaskIdsSet = new Set(...)`) providing $O(1)$ constant-time lookup during cell rendering.
+### Key Architectural Guarantees
+- **0 MB Idle Memory**: Whisper loads the quantized GGML model (`ggml-base-q5_1.bin` or `ggml-tiny-q5_1.bin`) strictly during transcription and calls `ctx.release()` immediately on completion/cancel.
+- **AICore Graceful Fallback**: `OnDeviceAiParser.kt` checks `GenerativeModel.checkStatus()`; on devices without Google AICore / Gemini Nano, both in-app and widget flows seamlessly use the deterministic 10-language rule parser with zero error popups.
+- **Exact Pattern Parity**: Both `src/utils/voiceCommandParser.js` and `WidgetVoiceCommandParser.kt` order time regexes most-specific-first (colon/h → space-separated STT minutes → bare hour → standalone AM/PM → 24h → named times like `"at the noon"` / `"в полдень"`). See [VOICE_PATTERNS_GUIDE.md](./VOICE_PATTERNS_GUIDE.md).
 
 ---
 
-## 4. Single-Pass Categorization & Data Pipeline
+## 4. Native Android Widgets & Bi-Directional Sync (`modules/expo-task-alarm`)
 
-Task filtering and date classification execute via an optimized single-pass algorithm (`src/utils/filters.js`):
-
-```
-                        Input Task Array (N tasks)
-                                     │
-                        Single-Pass Iteration O(N)
-                                     │
-            ┌────────────────────────┼────────────────────────┐
-            ▼                        ▼                        ▼
-     Overdue Bucket            Today Bucket            Tomorrow Bucket
-            │                        │                        │
-     Upcoming Bucket          Someday Bucket          Completed Bucket
-            │                        │                        │
-            └────────────────────────┼────────────────────────┘
-                                     │
-                     Bucket-Level Sorting O(K log K)
-                                     │
-                  Flattened FlashList Virtualized Data
-```
-
-### Key Performance Benefits
-- **$O(N)$ Categorization**: Evaluates `getDateThresholds()` once per render cycle.
-- **Deferred Evaluation**: When `completedSectionCollapsed` is `true`, completed task sorting is bypassed completely.
-- **FlashList Cell Recycling**: `getItemType={(item) => item.type}` enables direct cell reuse between headers, task rows, and footers.
+- **Widget Providers & Activities**:
+  - `TaskScheduleWidgetProvider.kt` (`widget_schedule.xml`): Board/Schedule widget with per-widget board filter pill (`WidgetBoardPickerActivity.kt`), `44dp` vector mic button (`ic_widget_mic`, `EXTRA_START_VOICE`), `+` Quick Add button, and scrollable `RemoteViewsService` (`TaskWidgetRemoteViewsService.kt`).
+  - `TaskCompactWidgetProvider.kt` (`widget_compact.xml`): Compact summary widget with `44dp` vector mic button (`EXTRA_START_VOICE`), `+` Quick Add, one-tap check-off, and live date resolution (no frozen cached date extras).
+  - `TaskMonthWidgetProvider.kt` (`widget_month.xml`, `widget_month_info.xml`): Month Calendar widget with `44dp` vector mic button (`EXTRA_START_VOICE` targeting `selectedDateKey`), locked task-drawer height across `0 / 1 / 2+` tasks, full-width half-screen layout, minimum useful size constraints, board badge pills, and priority stripe/circle/tint styling.
+  - `WidgetQuickAddActivity.kt`: Overlay-protected (`filterTouchesWhenObscured`) dialog supporting text and inline `🎤` voice input (`WidgetVoiceCommandParser.kt`), bare trailing grocery price parsing (`"milk 15"`), Quick List & batch item creation, and local-noon date formatting.
+- **Data Store & Sync (`TaskWidgetDataStore.kt` ↔ `src/utils/widgetSync.js` ↔ `App.js`)**:
+  - Persists widget snapshot, per-widget pinned board IDs, and pending widget mutations (task add, complete, delete, Quick List mutations) in native storage.
+  - Reconciles pending widget mutations into Redux on app foreground/resume without setting `doNotOverrideDate: true`, allowing Auto-Manage to reschedule overdue widget-created tasks cleanly.
 
 ---
 
-## 5. Offline-First Synchronization Architecture
+## 5. Alarms, Notifications & Minimal-RAM Background Health Checker
 
-- **Local Persistence**: All state mutations write immediately to `CryptoStorage` (AES-256-CTR + HMAC-SHA256 over native JSI MMKV / `AsyncStorage`) via Redux thunks and local hydration helpers.
-- **Remote Synchronization**: Async Axios client syncs changes with the Vercel backend (`https://task-manager-v2-indol.vercel.app`) when network connectivity is available.
-- **Share Intent & Background Tasks**: Processes shared content (text, files, dates) across all 10 supported languages via `expo-share-intent` and `src/utils/taskShareParser.js`, and schedules exact native notifications and full-screen alarms via `expo-notifications` and `modules/expo-task-alarm`.
+- **Native Alarm Engine (`ExpoTaskAlarmModule.kt`, `TaskAlarmReceiver.kt`, `AlarmActivity.kt`, `src/utils/notifications.js`)**:
+  - Uses `USAGE_ALARM`, `IMPORTANCE_HIGH`, and `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK` for single-stream alarm playback over background media.
+  - Supports **Play as Alarm + Keep Notification All Day** (loops audio until Stop, then leaves the notification pinned all day).
+  - Google-Alarm-style **Snooze** replaces the fired notification with a dedicated snoozed reminder.
+  - Displays the task's **Board Name** in notification headers; Auto-Manage recurring notifications expose **View** and **Cancel** actions.
+- **Auto-Manage Engine (`src/utils/autoManage.js`)**:
+  - Transfers overdue TaskFlow tasks (including TaskFlow-originated tasks exported to Google Calendar) across days while strictly protecting external Google Calendar imports and Birthdays.
+- **Minimal-RAM Background Health Checker (`src/utils/backgroundHealthChecker.js`)**:
+  - Wired into `src/utils/backgroundTasks.js` and `App.js` with strict throttling and concurrency/dedup locks to audit critical subsystems (storage integrity, reminders, auto-manage, widget sync) and auto-heal drift with negligible memory overhead.
+- **Non-Blocking Cold Start**:
+  - `App.js` unblocks the UI immediately after local encrypted hydration (`CryptoStorage`); remote sync, background fetch, auto-manage, and reminder scheduling execute asynchronously behind concurrency locks.
 
 ---
 
-## 6. Web & Mobile Security Architecture (`src/utils/securitySanitizer.js`, `src/utils/cryptoStorage.js`, `vercel.json`)
+## 6. Redux State Management & Single-Pass Data Pipeline
 
-TaskFlow Redux enforces defense-in-depth protections across both **Web browsers** and **Mobile (Android/iOS)** against cross-site attacks, malicious browser redirects, and untrusted third-party mobile apps:
+State is decoupled into 6 domain-specific Redux slices (`taskReducer`, `themeReducer`, `userReducer`, `pomodoroReducer`, `statsReducer`, `entitlementReducer`):
+- **Primitive Selectors & $O(1)$ Selection**: Components select primitive fields and use memoized `Set` lookups (`selectedTaskIdsSet`).
+- **Single-Pass Categorization (`src/utils/filters.js`)**: Classifies tasks into Overdue, Today, Tomorrow, Upcoming, Someday, and Completed in $O(N)$ with deferred Completed-bucket sorting when collapsed.
+- **FlashList Recycling**: `getItemType={(item) => item.type}` reuses cells across headers, rows, and footers.
+
+---
+
+## 7. Offline-First Persistence, Share Intents & Multilingual CSV
+
+- **Encrypted Local Persistence**: All mutations write to `CryptoStorage` (AES-256-CTR + HMAC-SHA256 over native JSI MMKV / `AsyncStorage`).
+- **Remote Sync**: Async Axios client syncs with the Vercel backend when online.
+- **Immediate Share Intent Handling (`App.js`, `src/utils/taskShareParser.js`)**: Handles incoming images, links, PDFs, audio, video, and mixed shares immediately on warm or cold launch without requiring minimize/reopen.
+- **Multilingual CSV Export (`src/utils/csvHelper.js`)**: Encodes strict UTF-8 bytes prefixed with UTF-8 BOM (`0xEF 0xBB 0xBF`) via Base64 write so non-Latin scripts export and re-import cleanly.
+
+---
+
+## 8. Web & Mobile Security Architecture (`src/utils/securitySanitizer.js`, `src/utils/cryptoStorage.js`, `vercel.json`)
+
+TaskFlow Redux enforces defense-in-depth protections across both **Web browsers** and **Mobile (Android/iOS)**:
 
 ### A. SameSite Cookie Restrictions & Credential Isolation
-- **Strict SameSite Cookie Policy (`validateAndFormatSameSiteCookie`)**:
-  - Enforces `SameSite=Strict` by default (or `SameSite=Lax` for top-level navigation), `Path=/`, and `Secure` over HTTPS.
-  - Rejects `SameSite=None` without `Secure` and blocks CRLF (`\r`, `\n`) or semicolon (`;`) cookie-smuggling characters.
-- **Cross-Origin Credential Stripping (`validateCorsRequestConfig` in `App.js`)**:
-  - Axios request interceptor verifies every request target against `TRUSTED_API_ORIGINS` (`isTrustedApiOrigin`).
-  - `withCredentials: true` and sensitive headers (`Authorization`, `Cookie`) are transmitted **only** to allowlisted first-party origins and are automatically stripped if a request targets any external host.
+- **`validateAndFormatSameSiteCookie`**: Enforces `SameSite=Strict` (or `SameSite=Lax`), `Path=/`, and `Secure` over HTTPS; rejects `SameSite=None` without `Secure` and blocks CRLF/semicolon smuggling.
+- **`validateCorsRequestConfig` (`App.js`)**: Transmits `withCredentials: true`, `Authorization`, and `Cookie` headers only to `TRUSTED_API_ORIGINS` and strips them for any external host.
 
-### B. CORS (Cross-Origin Resource Sharing) & CSRF Defense
-- **Strict Origin Allowlist (`TRUSTED_API_ORIGINS`)**:
-  - Only explicitly trusted origins (`https://task-manager-v2-indol.vercel.app`, `EXPO_PUBLIC_API_URL`, and local development loopback) pass origin validation.
-- **Preflight & Custom Header Verification**:
-  - Attaches `X-Requested-With: XMLHttpRequest` to first-party API requests so the backend can reject forged cross-site form/script submissions that cannot trigger a CORS preflight.
-- **Zero-Redirect Credential Policy**:
-  - Enforces `maxRedirects: 0` on API requests to prevent 301/302/307 redirects from forwarding session cookies or bearer tokens to third-party origins.
+### B. CORS & CSRF Defense
+- Strict origin allowlist (`TRUSTED_API_ORIGINS`), `X-Requested-With: XMLHttpRequest` header on first-party requests, and `maxRedirects: 0` to block redirect credential forwarding.
 
 ### C. Iframe Clickjacking (Web) & Overlay Tapjacking (Mobile)
-- **Web Anti-Framing (`enforceAntiFramingGuard` & `vercel.json`)**:
-  - Runtime frame-busting guard in `App.js` detects unauthorized cross-origin `<iframe>` embedding (`window.self !== window.top`), conceals the document root, and breaks out of untrusted frames.
-  - Static production headers in `vercel.json` enforce `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'`, `X-Content-Type-Options: nosniff`, `Cross-Origin-Opener-Policy: same-origin`, and `Cross-Origin-Resource-Policy: same-origin`.
-- **Mobile Overlay / Tapjacking Defense (`filterTouchesWhenObscured` & `FLAG_SECURE`)**:
-  - Native Android activities (`WidgetQuickAddActivity.kt` and `AlarmActivity.kt`) enable `filterTouchesWhenObscured = true` so touch events are dropped if another malicious app draws a deceptive screen overlay on top of TaskCalendar.
-  - Native `FLAG_SECURE` (`setScreenSecurityAsync`) protects the PIN Lock screen and user-configured private screens from screenshot capture and recent-apps task switcher snooping.
+- **Web (`enforceAntiFramingGuard` & `vercel.json`)**: Runtime frame-busting guard plus `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `COOP: same-origin`, `CORP: same-origin`.
+- **Mobile**: `filterTouchesWhenObscured = true` on `WidgetQuickAddActivity.kt` and `AlarmActivity.kt`, plus `FLAG_SECURE` (`setScreenSecurityAsync`) on PIN Lock and private views.
 
-### D. Redirection, Deep-Link & Inter-App Mobile Intent Validation
-- **Safe Redirect & Outbound URL Validation (`validateSafeRedirectUrl`)**:
-  - Blocks executable and dangerous schemes (`javascript:`, `data:`, `vbscript:`, `file:`, `content:`, `intent:`, `blob:`, `about:`, `chrome:`).
-  - Blocks protocol-relative open redirects (`//evil.com`), backslash URL confusion (`https:\\evil.com`), embedded credentials (`https://user:pass@host`), and CRLF injection (`%0d`, `%0a`).
-  - When `requireTrustedOrigin: true` is set for internal/auth redirects, external untrusted domains are rejected.
-- **Mobile Browser & Inter-App Deep-Link Validation (`validateIncomingDeepLinkOrIntent`)**:
-  - Validates incoming `taskcalendar://`, `taskmanager://`, and `exp+taskcalendar://` deep links from mobile browsers and external apps.
-  - Blocks Android `intent://...#Intent;component=...;end` component-hijacking payloads, restricts navigation to an explicit route allowlist (`board`, `calendar`, `dashboard`, `pomodoro`, `settings`, `task`), sanitizes IDs with `sanitizeId`, and strips NoSQL (`$`) operators from query parameters.
-- **Inter-App Share-Sheet Sandbox Protection (`sanitizeIncomingShareIntent`)**:
-  - Validates all text and file URIs received from mobile browsers and third-party apps via `expo-share-intent`.
-  - Blocks path traversal (`../`) and private application sandbox paths (`/data/data/com.vitvalef.taskcalendar`, `shared_prefs`, `mmkv`, `databases`, `keystore`) so a malicious app cannot trick TaskCalendar into attaching and exfiltrating its own encrypted local storage files.
-
+### D. Redirection, Deep-Link & Share-Sheet Sandbox Validation
+- **`validateSafeRedirectUrl`**: Blocks `javascript:`, `data:`, `vbscript:`, `file:`, `content:`, `intent:`, `blob:`, protocol-relative redirects (`//evil.com`), embedded credentials, and CRLF injection.
+- **`validateIncomingDeepLinkOrIntent`**: Validates `taskcalendar://`, `taskmanager://`, and `exp+taskcalendar://` deep links against an explicit route allowlist, blocks Android `intent://` component hijacking, sanitizes IDs, and strips NoSQL `$` operators.
+- **`sanitizeIncomingShareIntent`**: Blocks path traversal (`../`) and private sandbox paths (`/data/data/com.vitvalef.taskcalendar`, `shared_prefs`, `mmkv`, `databases`, `keystore`) to prevent local storage exfiltration.

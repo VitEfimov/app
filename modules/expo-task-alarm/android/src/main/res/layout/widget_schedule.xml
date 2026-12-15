@@ -116,6 +116,32 @@
                         android:textStyle="bold" />
                 </FrameLayout>
 
+                <!-- Voice Quick Add Mic Button -->
+                <FrameLayout
+                    android:id="@+id/widget_schedule_voice_btn"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:padding="5dp"
+                    android:contentDescription="Voice add task">
+
+                    <ImageView
+                        android:id="@+id/widget_schedule_voice_bg"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:scaleType="fitXY"
+                        android:src="@drawable/widget_shape_circle"
+                        android:contentDescription="@null" />
+
+                    <ImageView
+                        android:id="@+id/widget_schedule_voice_icon"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:padding="7dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_widget_mic"
+                        android:contentDescription="@null" />
+                </FrameLayout>
+
                 <!-- Quick Add + FAB -->
                 <FrameLayout
                     android:id="@+id/widget_schedule_add_btn"
