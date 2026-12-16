@@ -64,12 +64,10 @@ node --test tests/last_changes.test.js tests/interactive_lists_and_recurring.tes
 | `e2e/task-quick-actions.spec.js` | Playwright (Web) | Swipe & Quick Actions | Complete task checkbox toggle, snooze modal, quick menu modal trigger |
 | `e2e/navigation-calendar.spec.js` | Playwright (Web) | Tab & Calendar Navigation | Navigate between Dashboard, Board, Calendar, Pomodoro, and Settings tabs |
 | `e2e/theme-i18n.spec.js` | Playwright (Web) | Dynamic Theme & i18n | Toggle light/dark/contrast/monochrome mode, switch languages, verify tokens |
-| `task/appium/specs/smoke.spec.js` | WebdriverIO (Mobile) | Native Smoke Suite | Cold app launch, initial screen mount, guest mode authorization check |
-| `task/appium/specs/task.spec.js` | WebdriverIO (Mobile) | Native Task Operations | Touch interactions, checkbox toggle on Android native layout |
-| `task/appium/specs/calendar.spec.js` | WebdriverIO (Mobile) | Native Date Picker & Calendar | Date selection modal, year picker overlay, day selection grid |
-| `task/appium/specs/attachments.spec.js` | WebdriverIO (Mobile) | Native File & Camera | Photo & document picker flow, attachment preview modal, Pro tier restriction |
-| `task/appium/specs/pomodoro.spec.js` | WebdriverIO (Mobile) | Focus Timer | Timer start, pause, reset, settings modal configuration |
-| `task/appium/specs/settings.spec.js` | WebdriverIO (Mobile) | App Settings & Storage | Export/import data, app PIN lock, theme color picker |
+| `task/appium/specs/smoke_and_settings.spec.js` | WebdriverIO (Mobile) | Smoke, Navigation & Appearance | Verifies cold boot onto `Board` (`tab_board`, `voice_create_btn`, `add_board_btn`), tab navigation (`Board` → `Calendar` → `Settings` → `Board`), `settings_secondary_dictation_language_row`, and `ThemeSettingsModal` (`Brown`, `Golden`, `Monochrome`, Dark/System mode toggle) |
+| `task/appium/specs/tasks_and_lists.spec.js` | WebdriverIO (Mobile) | Task CRUD, Edit Modal & Grocery Lists | Creates task via `InlineAddTask`, edits multi-line title + Priority + Keep-All-Day + Note + Subtask in `TaskDetailsModal`, completes via checkbox, deletes task, and creates a Grocery board with bare-priced `"Milk 15"` |
+| `task/appium/specs/voice_and_widget.spec.js` | WebdriverIO (Mobile) | Voice Create & Native Widget Quick Add | Tests `VoiceCreateModal` with EN (`"at 3:45 pm"`), RU (`"запись к доктору на 12:30 на завтра"`), and Batch Grocery (`"milk, honey, water 2 packs by 4 dollars"`), plus launching native `WidgetQuickAddActivity` with `"Voice input"` mic button and saving `"Widget Milk 15"` |
+| `task/appium/specs/calendar.spec.js` | WebdriverIO (Mobile) | Calendar Grid & Task Inspection | Selects today (`calendar_day_YYYY-MM-DD`), verifies scheduled tasks appear, opens `TaskDetailsModal` from Calendar row, and deletes cleanly |
 
 For hands-on device validation scenarios, also see [manual_tests_scenario.md](./manual_tests_scenario.md).
 

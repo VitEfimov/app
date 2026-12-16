@@ -2524,5 +2524,64 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
     assert.match(widgetParserKt, /OnDeviceAiParser\.generateText/, 'Widget voice parser must try Gemini Nano first when AICore is available');
     assert.match(widgetParserKt, /noon\|midday/, 'Widget voice parser fallback must support "at the noon"');
     assert.match(widgetParserKt, /на\\s\+/, 'Widget voice parser fallback must strip Russian "на 12:30" and "на завтра" cleanly');
+
+    // 6. Real-world messy Whisper grocery transcript with pauses/commas/fillers ("At this grocery list, Mandarin, $7, what else? Water, $8, wine, $15, meat, $100 separately")
+    const messyGrocery = voiceMod.parseVoiceCommand(
+      'At this grocery list, Mandarin, $7, what else? Water, $8, wine, $15, meat, $100 separately',
+      { boards, activeBoardId: 'groc_1', now: fixedNow }
+    );
+    assert.strictEqual(messyGrocery.mode, 'batch_list');
+    assert.strictEqual(messyGrocery.targetBoardId, 'groc_1');
+    assert.deepStrictEqual(
+      JSON.parse(JSON.stringify(messyGrocery.tasks.map((t) => ({ title: t.title, price: t.itemPrice, qty: t.itemQuantity })))),
+      [
+        { title: 'Mandarin', price: 7, qty: 1 },
+        { title: 'Water', price: 8, qty: 1 },
+        { title: 'Wine', price: 15, qty: 1 },
+        { title: 'Meat', price: 100, qty: 1 },
+      ],
+      'Standalone price chunks and conversational fillers must merge cleanly onto preceding grocery items'
+    );
+
+    // 7. Gemini Nano post-processor safety net merges split price-only AI items and drops filler items
+    const aiMod = loadModule(path.resolve('src/utils/onDeviceAiParser.js'), {
+      '../../modules/expo-task-alarm': {
+        getOnDeviceAiStatusAsync: async () => ({ status: 'unavailable' }),
+        downloadOnDeviceAiModelAsync: async () => ({ ok: false }),
+        generateOnDeviceAiTextAsync: async () => ({ ok: false }),
+      },
+    });
+    const aiNormalized = aiMod.normalizeAiParsedResult(
+      {
+        mode: 'batch_list',
+        targetBoardId: 'groc_1',
+        tasks: [
+          { title: 'At this grocery list', boardId: 'groc_1' },
+          { title: 'Mandarin', boardId: 'groc_1', itemQuantity: 1 },
+          { title: '$7', boardId: 'groc_1', itemPrice: 7, itemCurrency: 'USD' },
+          { title: 'What else? Water', boardId: 'groc_1', itemQuantity: 1 },
+          { title: '$8', boardId: 'groc_1', itemPrice: 8, itemCurrency: 'USD' },
+          { title: 'Meat', boardId: 'groc_1', itemQuantity: 1 },
+          { title: '$100 separately', boardId: 'groc_1', itemPrice: 100, itemCurrency: 'USD' },
+        ],
+      },
+      'At this grocery list, Mandarin, $7, what else? Water, $8, meat, $100 separately',
+      { boards, activeBoardId: 'groc_1', now: fixedNow }
+    );
+    assert.deepStrictEqual(
+      JSON.parse(JSON.stringify(aiNormalized.tasks.map((t) => ({ title: t.title, price: t.itemPrice })))),
+      [
+        { title: 'Mandarin', price: 7 },
+        { title: 'Water', price: 8 },
+        { title: 'Meat', price: 100 },
+      ],
+      'Gemini Nano normalizer must strip fillers and merge price-only objects onto the preceding item'
+    );
+
+    // 8. Widget voice dictation reliability guards (no 2-3s cutoff, no keyboard hijack, system fallback)
+    assert.match(quickAddKt, /EXTRA_CALLING_PACKAGE/, 'Widget SpeechRecognizer must pass EXTRA_CALLING_PACKAGE');
+    assert.match(quickAddKt, /EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS/, 'Widget SpeechRecognizer must extend silence window');
+    assert.match(quickAddKt, /SOFT_INPUT_STATE_HIDDEN/, 'WidgetQuickAddActivity must keep keyboard hidden when launched in voice mode');
+    assert.match(quickAddKt, /launchSystemVoiceDialogFallback/, 'WidgetQuickAddActivity must fall back to Android system voice dialog on fatal recognizer errors');
   });
 });

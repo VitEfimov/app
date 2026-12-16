@@ -4,7 +4,7 @@ import {
   downloadOnDeviceAiModelAsync,
   generateOnDeviceAiTextAsync,
 } from '../../modules/expo-task-alarm';
-import { parseVoiceCommand, detectSpokenLanguage } from './voiceCommandParser';
+import { parseVoiceCommand, detectSpokenLanguage, cleanAndMergeBatchItems } from './voiceCommandParser';
 
 export { getOnDeviceAiStatusAsync, downloadOnDeviceAiModelAsync };
 
@@ -30,6 +30,7 @@ export function buildGeminiNanoTaskPrompt(
     'Rules:',
     '- Preserve the original spoken language in each title, stripped of date/time/priority/price/board keywords.',
     '- For grocery/shopping/packing/quick_list commands or lists of items, set mode="batch_list" and split each item into its own object with numeric itemQuantity and unit itemPrice.',
+    '- NEVER create an item whose title is only a price ("$7", "$15") or conversational filler ("at this grocery list", "what else?", "separately"). Always attach a following price/quantity to its preceding item (e.g. "Mandarin, $7, what else? Water, $8" -> [{"title":"Mandarin","itemQuantity":1,"itemPrice":7,"itemCurrency":"USD"},{"title":"Water","itemQuantity":1,"itemPrice":8,"itemCurrency":"USD"}]).',
     '- For simple_list/quick_list boards, set dateKey to null.',
     '- If multiple unrelated tasks are spoken in one sentence, include all of them in tasks with each task assigned to its best matching boardId.',
     `Command: ${JSON.stringify(String(transcript || '').trim())}`,
@@ -128,9 +129,19 @@ export function normalizeAiParsedResult(
 
   if (normalizedTasks.length === 0) return null;
 
+  const isBatchOrPrice =
+    jsonObj.mode === 'batch_list' ||
+    normalizedTasks.length > 1 ||
+    normalizedTasks.some((t) => t.boardType === 'grocery' || t.boardType === 'shopping');
+  const finalTasks = isBatchOrPrice
+    ? cleanAndMergeBatchItems(normalizedTasks, defaultBoard.type)
+    : normalizedTasks;
+
+  if (finalTasks.length === 0) return null;
+
   const finalMode =
-    jsonObj.mode === 'batch_list' || normalizedTasks.length > 1 ? 'batch_list' : 'single_task';
-  const primaryBoard = findBoard(jsonObj.targetBoardId || normalizedTasks[0].boardId);
+    jsonObj.mode === 'batch_list' || finalTasks.length > 1 ? 'batch_list' : 'single_task';
+  const primaryBoard = findBoard(jsonObj.targetBoardId || finalTasks[0].boardId);
 
   return {
     engine: 'gemini_nano',
@@ -140,7 +151,7 @@ export function normalizeAiParsedResult(
     targetBoardId: String(primaryBoard.id || primaryBoard._id || 'main'),
     targetBoardName: String(primaryBoard.name || 'Main'),
     targetBoardType: String(primaryBoard.type || 'standard').toLowerCase(),
-    tasks: normalizedTasks,
+    tasks: finalTasks,
     rawText: String(rawText || '').trim(),
     fallbackReason: '',
   };

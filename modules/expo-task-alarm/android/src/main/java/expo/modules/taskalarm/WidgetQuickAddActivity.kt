@@ -11,6 +11,8 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -49,16 +51,36 @@ class WidgetQuickAddActivity : Activity() {
     private var isVoiceListening: Boolean = false
     private var pendingVoiceBatchTasks: List<WidgetParsedVoiceTask> = emptyList()
     private var startVoiceCallback: (() -> Unit)? = null
+    private var applyVoiceTranscriptCallback: ((String) -> Unit)? = null
+    private val voiceHandler = Handler(Looper.getMainLooper())
+    private val finalizedVoiceSegments = ArrayList<String>()
+    private var latestPartialVoice: String = ""
+    private var silentRetryCount: Int = 0
+    private var usedSystemDialogFallback: Boolean = false
 
     companion object {
         private const val REQ_RECORD_AUDIO = 9411
+        private const val REQ_VOICE_FALLBACK = 9412
     }
 
     override fun onDestroy() {
+        isVoiceListening = false
+        voiceHandler.removeCallbacksAndMessages(null)
         try { speechRecognizer?.cancel() } catch (_: Exception) {}
         try { speechRecognizer?.destroy() } catch (_: Exception) {}
         speechRecognizer = null
         super.onDestroy()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_VOICE_FALLBACK && resultCode == RESULT_OK) {
+            val spoken = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim() ?: ""
+            if (spoken.isNotEmpty()) {
+                applyVoiceTranscriptCallback?.invoke(spoken)
+            }
+        }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -610,11 +632,28 @@ class WidgetQuickAddActivity : Activity() {
             }
         }
 
-        fun stopVoiceCaptureUi() {
+        fun buildCombinedVoiceTranscript(): String {
+            val base = finalizedVoiceSegments.filter { it.isNotBlank() }.joinToString(" ").trim()
+            val partial = latestPartialVoice.trim()
+            return when {
+                base.isEmpty() -> partial
+                partial.isEmpty() -> base
+                else -> "$base $partial"
+            }
+        }
+
+        fun destroyVoiceRecognizerOnly() {
+            voiceHandler.removeCallbacksAndMessages(null)
+            try { speechRecognizer?.stopListening() } catch (_: Exception) {}
+            try { speechRecognizer?.cancel() } catch (_: Exception) {}
+            try { speechRecognizer?.destroy() } catch (_: Exception) {}
+            speechRecognizer = null
+        }
+
+        fun resetVoiceButtonUi() {
             isVoiceListening = false
             voiceMicBtn.text = "🎤"
             voiceMicBtn.background = roundedBg(palette.pillBg, 999)
-            try { speechRecognizer?.stopListening() } catch (_: Exception) {}
         }
 
         fun applyParsedVoiceResult(spoken: String) {
@@ -681,33 +720,29 @@ class WidgetQuickAddActivity : Activity() {
             }.start()
         }
 
-        fun startVoiceDictation() {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
-                checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
-            ) {
-                requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_RECORD_AUDIO)
-                return
-            }
-            if (!SpeechRecognizer.isRecognitionAvailable(this@WidgetQuickAddActivity)) {
-                voiceStatusTv.text = "Speech recognition unavailable"
-                voiceStatusTv.visibility = View.VISIBLE
-                return
-            }
-            try { speechRecognizer?.destroy() } catch (_: Exception) {}
-            val recognizer = SpeechRecognizer.createSpeechRecognizer(this@WidgetQuickAddActivity)
-            speechRecognizer = recognizer
+        applyVoiceTranscriptCallback = { spoken ->
+            inputBox.setText(spoken)
+            inputBox.setSelection(spoken.length)
+            applyParsedVoiceResult(spoken)
+        }
 
+        fun buildRecognizerIntent(): Intent {
             val primaryBcp = resolveBcp47(lang)
             val themePrefs = getSharedPreferences("taskflow_theme", MODE_PRIVATE)
             val secCode = themePrefs.getString("secondaryDictationLanguage", "") ?: ""
             val secondaryBcp = if (secCode.isNotBlank()) resolveBcp47(secCode) else ""
 
-            val recIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, primaryBcp)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, primaryBcp)
+                // Extended silence windows so widget dictation does not cut off after 2-3 seconds
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 5000L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3500L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 6000L)
                 if (secondaryBcp.isNotBlank() && secondaryBcp != primaryBcp && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                     val allowed = arrayListOf(primaryBcp, secondaryBcp)
                     putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, RecognizerIntent.LANGUAGE_SWITCH_BALANCED)
@@ -716,59 +751,181 @@ class WidgetQuickAddActivity : Activity() {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES, allowed)
                 }
             }
+        }
 
-            recognizer.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) {
-                    voiceStatusTv.text = "🎤 Listening..."
-                    voiceStatusTv.visibility = View.VISIBLE
+        fun launchSystemVoiceDialogFallback() {
+            if (usedSystemDialogFallback) return
+            usedSystemDialogFallback = true
+            try {
+                val dlgIntent = buildRecognizerIntent().apply {
+                    putExtra(RecognizerIntent.EXTRA_PROMPT, TaskTranslations.t(this@WidgetQuickAddActivity, "quick_add_hint", lang))
                 }
-                override fun onBeginningOfSpeech() {}
-                override fun onRmsChanged(rmsdB: Float) {}
-                override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() {
-                    stopVoiceCaptureUi()
-                }
-                override fun onError(error: Int) {
-                    stopVoiceCaptureUi()
-                    voiceStatusTv.visibility = View.GONE
-                }
-                override fun onPartialResults(partialResults: Bundle?) {
-                    val txt = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim() ?: ""
-                    if (txt.isNotEmpty()) {
-                        inputBox.setText(txt)
-                        inputBox.setSelection(txt.length)
+                @Suppress("DEPRECATION")
+                startActivityForResult(dlgIntent, REQ_VOICE_FALLBACK)
+            } catch (_: Exception) {
+                voiceStatusTv.text = "Speech recognition unavailable"
+                voiceStatusTv.visibility = View.VISIBLE
+            }
+        }
+
+        fun finishVoiceAndParse() {
+            val captured = buildCombinedVoiceTranscript()
+            resetVoiceButtonUi()
+            destroyVoiceRecognizerOnly()
+            if (captured.isNotBlank()) {
+                inputBox.setText(captured)
+                inputBox.setSelection(captured.length)
+                applyParsedVoiceResult(captured)
+            }
+        }
+
+        fun startRecognizerSegment() {
+            if (!isVoiceListening || isFinishing || isDestroyed) return
+            destroyVoiceRecognizerOnly()
+            try {
+                val recognizer = SpeechRecognizer.createSpeechRecognizer(this@WidgetQuickAddActivity)
+                speechRecognizer = recognizer
+                val recIntent = buildRecognizerIntent()
+
+                recognizer.setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) {
+                        if (!isVoiceListening) return
+                        voiceStatusTv.text = "🎤 Listening... tap ■ when done"
+                        voiceStatusTv.visibility = View.VISIBLE
                     }
-                }
-                override fun onResults(results: Bundle?) {
-                    stopVoiceCaptureUi()
-                    val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim() ?: ""
-                    if (spoken.isNotEmpty()) {
-                        inputBox.setText(spoken)
-                        inputBox.setSelection(spoken.length)
-                        applyParsedVoiceResult(spoken)
+                    override fun onBeginningOfSpeech() {
+                        silentRetryCount = 0
                     }
-                }
-                override fun onEvent(eventType: Int, params: Bundle?) {}
-            })
+                    override fun onRmsChanged(rmsdB: Float) {}
+                    override fun onBufferReceived(buffer: ByteArray?) {}
+                    override fun onEndOfSpeech() {
+                        // Do NOT call stopListening() here — wait cleanly for onResults()!
+                        if (isVoiceListening) {
+                            voiceStatusTv.text = "🎤 Processing..."
+                        }
+                    }
+                    override fun onError(error: Int) {
+                        if (!isVoiceListening) return
+                        val captured = buildCombinedVoiceTranscript()
+                        when (error) {
+                            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
+                                resetVoiceButtonUi()
+                                destroyVoiceRecognizerOnly()
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                    requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_RECORD_AUDIO)
+                                }
+                            }
+                            SpeechRecognizer.ERROR_NO_MATCH,
+                            SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
+                                if (captured.isNotBlank()) {
+                                    // User spoke and then paused cleanly -> finish and parse immediately
+                                    finishVoiceAndParse()
+                                } else if (silentRetryCount < 3) {
+                                    // Keep listening across short initial pauses instead of cutting off at 2-3s
+                                    silentRetryCount += 1
+                                    voiceStatusTv.text = "🎤 Listening... speak now"
+                                    voiceStatusTv.visibility = View.VISIBLE
+                                    voiceHandler.postDelayed({ startRecognizerSegment() }, 200L)
+                                } else {
+                                    resetVoiceButtonUi()
+                                    destroyVoiceRecognizerOnly()
+                                    voiceStatusTv.text = "No speech detected — tap 🎤 to retry"
+                                    voiceStatusTv.visibility = View.VISIBLE
+                                }
+                            }
+                            else -> {
+                                resetVoiceButtonUi()
+                                destroyVoiceRecognizerOnly()
+                                if (captured.isNotBlank()) {
+                                    inputBox.setText(captured)
+                                    inputBox.setSelection(captured.length)
+                                    applyParsedVoiceResult(captured)
+                                } else {
+                                    // Automatic fallback to Android system speech dialog when background SpeechRecognizer fails
+                                    launchSystemVoiceDialogFallback()
+                                }
+                            }
+                        }
+                    }
+                    override fun onPartialResults(partialResults: Bundle?) {
+                        if (!isVoiceListening) return
+                        val txt = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim() ?: ""
+                        if (txt.isNotEmpty()) {
+                            silentRetryCount = 0
+                            latestPartialVoice = txt
+                            val combined = buildCombinedVoiceTranscript()
+                            inputBox.setText(combined)
+                            inputBox.setSelection(combined.length)
+                        }
+                    }
+                    override fun onResults(results: Bundle?) {
+                        if (!isVoiceListening) return
+                        val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim() ?: ""
+                        if (spoken.isNotEmpty()) {
+                            finalizedVoiceSegments.add(spoken)
+                            latestPartialVoice = ""
+                        }
+                        val combined = buildCombinedVoiceTranscript()
+                        if (combined.isNotEmpty()) {
+                            inputBox.setText(combined)
+                            inputBox.setSelection(combined.length)
+                        }
+                        // Continue listening for multi-item lists / pauses until user taps Stop (■) or pauses silently
+                        voiceHandler.postDelayed({
+                            if (isVoiceListening) {
+                                startRecognizerSegment()
+                            }
+                        }, 160L)
+                    }
+                    override fun onEvent(eventType: Int, params: Bundle?) {}
+                })
+
+                recognizer.startListening(recIntent)
+            } catch (_: Exception) {
+                resetVoiceButtonUi()
+                destroyVoiceRecognizerOnly()
+                launchSystemVoiceDialogFallback()
+            }
+        }
+
+        fun startVoiceDictation() {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+            ) {
+                requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_RECORD_AUDIO)
+                return
+            }
+            usedSystemDialogFallback = false
+            finalizedVoiceSegments.clear()
+            latestPartialVoice = ""
+            silentRetryCount = 0
+
+            if (!SpeechRecognizer.isRecognitionAvailable(this@WidgetQuickAddActivity)) {
+                launchSystemVoiceDialogFallback()
+                return
+            }
 
             isVoiceListening = true
             voiceMicBtn.text = "■"
             voiceMicBtn.background = roundedBg(palette.dangerColor, 999)
-            recognizer.startListening(recIntent)
+            voiceStatusTv.text = "🎤 Listening... tap ■ when done"
+            voiceStatusTv.visibility = View.VISIBLE
+            startRecognizerSegment()
         }
 
         startVoiceCallback = { startVoiceDictation() }
 
         voiceMicBtn.setOnClickListener {
             if (isVoiceListening) {
-                stopVoiceCaptureUi()
+                finishVoiceAndParse()
             } else {
                 startVoiceDictation()
             }
         }
 
-        if (intent?.getBooleanExtra(TaskWidgetActionReceiver.EXTRA_START_VOICE, false) == true) {
-            rootCard.post { startVoiceDictation() }
+        val startVoiceImmediately = intent?.getBooleanExtra(TaskWidgetActionReceiver.EXTRA_START_VOICE, false) == true
+        if (startVoiceImmediately) {
+            rootCard.postDelayed({ startVoiceDictation() }, 220L)
         }
 
         val addAnotherBtn = TextView(this).apply {
@@ -831,7 +988,11 @@ class WidgetQuickAddActivity : Activity() {
         val screenWidth = resources.displayMetrics.widthPixels
         window?.setLayout((screenWidth * 0.92f).toInt(), WindowManager.LayoutParams.WRAP_CONTENT)
         window?.setBackgroundDrawableResource(android.R.color.transparent)
-        window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
-        inputBox.requestFocus()
+        if (startVoiceImmediately) {
+            window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN)
+        } else {
+            window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+            inputBox.requestFocus()
+        }
     }
 }

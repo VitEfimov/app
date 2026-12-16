@@ -86,7 +86,7 @@ object WidgetVoiceCommandParser {
                 appendLine("Today: $todayKey ($weekday). Active board: $defaultBoardId.")
                 appendLine("Boards: ${boardsDesc.ifBlank { "main(Main,standard)" }}.")
                 appendLine("""Schema: {"targetBoardId":"id","tasks":[{"title":"string","boardId":"id","dateKey":"YYYY-MM-DD"|null,"time":"HH:mm"|null,"priority":"none"|"low"|"medium"|"high"}]}""")
-                appendLine("Keep original spoken language in title, stripped of date/time/priority words. Split grocery/list items into separate tasks.")
+                appendLine("Keep original spoken language in title, stripped of date/time/priority words. Split grocery/list items into separate tasks, attaching any following price/quantity to its preceding item (never emit price-only titles like \"$7\" or fillers like \"at this grocery list\" or \"what else?\").")
                 append("Command: ${JSONObject.quote(transcript)}")
             }
 
@@ -107,11 +107,26 @@ object WidgetVoiceCommandParser {
             val rootBoardId = obj.optString("targetBoardId", defaultBoardId).ifBlank { defaultBoardId }
             val parsedList = ArrayList<WidgetParsedVoiceTask>(arr.length())
             val validPrios = setOf("none", "low", "medium", "high")
+            val fillerPrefixRe = Regex("""^(?:(?:what\s+else|anything\s+else|let(?:'s|\s+me)\s+see|oh\s+and|um+|uh+|что\s+ещ[её])[\s,.:;!?-]*)+""", RegexOption.IGNORE_CASE)
+            val fillerSuffixRe = Regex("""(?:[\s,.:;!?-]+(?:separately|separate|each|отдельно))+$""", RegexOption.IGNORE_CASE)
+            val noiseOnlyRe = Regex("""^(?:(?:add\s+to|at|to|in|create|make|new)\s+)?(?:(?:this|the|my)\s+)?(?:grocery|shopping|quick)\s*(?:list)?$|^(?:what\s+else|separately|что\s+ещ[её]|отдельно)$""", RegexOption.IGNORE_CASE)
+            val priceOnlyRe = Regex("""^(?:[$€£¥₽₹₩]\s*\d+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?\s*(?:[$€£¥₽₹₩]|dollars?|bucks?|euros?|rubles?|доллар(?:а|ов)?|рубл(?:ей|я|ь)?|руб\.?))$""", RegexOption.IGNORE_CASE)
 
             for (i in 0 until arr.length()) {
                 val item = arr.optJSONObject(i) ?: continue
-                val title = item.optString("title", "").trim()
-                if (title.isEmpty()) continue
+                val title = item.optString("title", "")
+                    .replace(fillerPrefixRe, "")
+                    .replace(fillerSuffixRe, "")
+                    .trim()
+                if (title.isEmpty() || noiseOnlyRe.matches(title)) continue
+                if (priceOnlyRe.matches(title)) {
+                    if (parsedList.isNotEmpty()) {
+                        val lastIdx = parsedList.lastIndex
+                        val prev = parsedList[lastIdx]
+                        parsedList[lastIdx] = prev.copy(title = "${prev.title} $title")
+                    }
+                    continue
+                }
                 val bId = item.optString("boardId", rootBoardId).ifBlank { rootBoardId }
                 val bInfo = snapshot.boards.firstOrNull { it.id == bId }
                 val bName = bInfo?.name ?: if (bId == defaultBoardId) defaultBoardName else "Main"
@@ -184,13 +199,13 @@ object WidgetVoiceCommandParser {
         var isBatchList = false
         var working = trimmed
 
-        // 1. Detect explicit batch list trigger across all 10 languages
+        // 1. Detect explicit batch list trigger across all 10 languages (including Whisper phonetic variants like "at this grocery list")
         val listTriggers = listOf(
-            Regex("""^(?:create\s+|make\s+|add\s+to\s+|new\s+)?(?:grocery|shopping)\s*(?:list)?\s*[:,-]?\s*(.+)$""", RegexOption.IGNORE_CASE) to listOf("grocery", "shopping"),
-            Regex("""^(?:создать\s+|сделать\s+|добавить\s+в\s+|новый\s+)?(?:список\s+покупок|покупки|продукты)\s*[:,-]?\s*(.+)$""", RegexOption.IGNORE_CASE) to listOf("grocery", "shopping"),
-            Regex("""^(?:(?:crear\s+)?lista\s+de\s+compras|einkaufsliste|liste\s+de\s+courses|lista\s+della\s+spesa|购物清单|買い物リスト|장보기\s*목록|किराना\s*सूची)\s*[:：,-]?\s*(.+)$""", RegexOption.IGNORE_CASE) to listOf("grocery", "shopping"),
-            Regex("""^(?:create\s+|make\s+|add\s+to\s+)?(?:quick\s*list|notes?\s*list)\s*[:,-]?\s*(.+)$""", RegexOption.IGNORE_CASE) to listOf("simple_list", "quick_list"),
-            Regex("""^(?:создать\s+|добавить\s+в\s+)?(?:быстрый\s+список|заметки)\s*[:,-]?\s*(.+)$""", RegexOption.IGNORE_CASE) to listOf("simple_list", "quick_list")
+            Regex("""^(?:(?:create|make|add(?:\s+to)?|at|to|in|put\s+in|open|new)\s+)?(?:(?:this|the|my|our)\s+)?(?:grocery|shopping)\s*(?:list)?\s*[:.,;!?-]?\s*(.+)$""", RegexOption.IGNORE_CASE) to listOf("grocery", "shopping"),
+            Regex("""^(?:(?:создать|сделать|добавить|добавь|в|на|открыть|новый)\s+)?(?:(?:в|на)\s+)?(?:(?:этот|мой|наш)\s+)?(?:список\s+покупок|покупки|продукты)\s*[:.,;!?-]?\s*(.+)$""", RegexOption.IGNORE_CASE) to listOf("grocery", "shopping"),
+            Regex("""^(?:(?:crear\s+)?lista\s+de\s+compras|einkaufsliste|liste\s+de\s+courses|lista\s+della\s+spesa|购物清单|買い物リスト|장보기\s*목록|किराना\s*सूची)\s*[:：.,;!?-]?\s*(.+)$""", RegexOption.IGNORE_CASE) to listOf("grocery", "shopping"),
+            Regex("""^(?:create\s+|make\s+|add\s+to\s+)?(?:quick\s*list|notes?\s*list)\s*[:.,;!?-]?\s*(.+)$""", RegexOption.IGNORE_CASE) to listOf("simple_list", "quick_list"),
+            Regex("""^(?:создать\s+|добавить\s+в\s+)?(?:быстрый\s+список|заметки)\s*[:.,;!?-]?\s*(.+)$""", RegexOption.IGNORE_CASE) to listOf("simple_list", "quick_list")
         )
         for ((re, types) in listTriggers) {
             val m = re.find(working)
@@ -209,39 +224,59 @@ object WidgetVoiceCommandParser {
 
         // Also treat comma/"and"/"и"-separated phrases on an active Grocery or Quick List board as batch items
         if (!isBatchList && TaskWidgetDataStore.isInteractiveListType(targetBoardType)) {
-            if (Regex("""[,;、，]|\b(?:and|next)\b|(?<![А-Яа-яЁё])(?:и|далее)(?![А-Яа-яЁё])""", RegexOption.IGNORE_CASE).containsMatchIn(working)) {
+            if (Regex("""[,;、，?!]|\b(?:and|next)\b|(?<![А-Яа-яЁё])(?:и|далее)(?![А-Яа-яЁё])""", RegexOption.IGNORE_CASE).containsMatchIn(working)) {
                 isBatchList = true
             }
         }
 
         if (isBatchList) {
             val isQl = TaskWidgetDataStore.isQuickListType(targetBoardType)
+            val fillerPrefixRe = Regex("""^(?:(?:what\s+else|anything\s+else|let(?:'s|\s+me)\s+see|oh\s+and|oh|um+|uh+|hmm+|well|okay|ok|so|maybe|also\s+need|we\s+need|i\s+need|need\s+to\s+buy|что\s+ещ[её]|дай\s+подумать|ещ[её]\s+нужно|надо\s+купить|ну|так|эм+)[\s,.:;!?-]*)+""", RegexOption.IGNORE_CASE)
+            val fillerSuffixRe = Regex("""(?:[\s,.:;!?-]+(?:separately|separate|in\s+total|total|each|please|thanks|that's\s+all|отдельно|всего|итого|пожалуйста|вс[её]))+$""", RegexOption.IGNORE_CASE)
+            val noiseOnlyRe = Regex("""^(?:(?:add\s+to|at|to|in|create|make|new)\s+)?(?:(?:this|the|my)\s+)?(?:grocery|shopping|quick)\s*(?:list)?$|^(?:what\s+else|anything\s+else|separately|что\s+ещ[её]|отдельно|список\s+покупок)$""", RegexOption.IGNORE_CASE)
+            val priceOnlyRe = Regex("""^(?:(?:by|for|at|each|price:?|по|за|цена:?)\s*)?(?:[$€£¥₽₹₩]\s*\d+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?\s*(?:[$€£¥₽₹₩]|dollars?|dollards?|bucks?|usd|euros?|eur|rubles?|rub|pounds?|gbp|доллар(?:а|ов)?|бакс(?:а|ов)?|рубл(?:ей|я|ь)?|руб\.?|евро))$""", RegexOption.IGNORE_CASE)
+
             val chunks = working
-                .split(Regex("""\s*(?:[,;、，；\n]+|\b(?:and|next|also|plus|y|und|et)\b|(?<![А-Яа-яЁё])(?:и|далее|ещ[её]|плюс)(?![А-Яа-яЁё])|(?:和|そして|그리고|और))\s*""", RegexOption.IGNORE_CASE))
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-            val items = chunks.map { chunk ->
+                .split(Regex("""\s*(?:[,;、，；\n?!]+|(?<!\d)\.(?!\d)|\b(?:and|next|also|plus|y|und|et)\b|(?<![А-Яа-яЁё])(?:и|далее|ещ[её]|плюс)(?![А-Яа-яЁё])|(?:和|そして|그리고|और))\s*""", RegexOption.IGNORE_CASE))
+                .map { it.replace(fillerPrefixRe, "").replace(fillerSuffixRe, "").trim().trim(',', '.', ';', ':', '-', '?', '!') }
+                .filter { it.isNotEmpty() && !noiseOnlyRe.matches(it) }
+
+            val mergedItems = ArrayList<WidgetParsedVoiceTask>()
+            for (chunk in chunks) {
                 val normalizedPrice = chunk
                     .replace(Regex("""(?:by|for|at)\s+(\d+(?:[.,]\d{1,2})?)\s*(?:dollars?|dollards?|bucks?|usd)""", RegexOption.IGNORE_CASE), "$$1")
                     .replace(Regex("""(?:по|за)\s+(\d+(?:[.,]\d{1,2})?)\s*(?:доллар(?:а|ов)?|бакс(?:а|ов)?)""", RegexOption.IGNORE_CASE), "$$1")
                     .replace(Regex("""(?:по|за)\s+(\d+(?:[.,]\d{1,2})?)\s*(?:рубл(?:ей|я|ь)?|руб\.?)""", RegexOption.IGNORE_CASE), "$1₽")
                     .replace(Regex("""\s{2,}"""), " ")
                     .trim()
+
+                // Merge standalone price chunks ("$7", "$15", "$100") onto the previous item!
+                if (priceOnlyRe.matches(chunk) || priceOnlyRe.matches(normalizedPrice)) {
+                    if (mergedItems.isNotEmpty()) {
+                        val lastIdx = mergedItems.lastIndex
+                        val prev = mergedItems[lastIdx]
+                        mergedItems[lastIdx] = prev.copy(title = "${prev.title} $normalizedPrice")
+                    }
+                    continue
+                }
+
                 val titled = normalizedPrice.replaceFirstChar { ch ->
                     if (ch.isLowerCase()) ch.titlecase(Locale.getDefault()) else ch.toString()
                 }
-                WidgetParsedVoiceTask(
-                    title = titled,
-                    dateKey = if (isQl) "" else defaultDateKey,
-                    time24 = "",
-                    timeLabel = "",
-                    priority = "none",
-                    boardId = targetBoardId,
-                    boardName = targetBoardName,
-                    boardType = targetBoardType
+                mergedItems.add(
+                    WidgetParsedVoiceTask(
+                        title = titled,
+                        dateKey = if (isQl) "" else defaultDateKey,
+                        time24 = "",
+                        timeLabel = "",
+                        priority = "none",
+                        boardId = targetBoardId,
+                        boardName = targetBoardName,
+                        boardType = targetBoardType
+                    )
                 )
             }
-            return WidgetVoiceParseResult(items, targetBoardId, targetBoardName, targetBoardType, usedAi = false)
+            return WidgetVoiceParseResult(mergedItems, targetBoardId, targetBoardName, targetBoardType, usedAi = false)
         }
 
         // 2. Single Task Mode — strip leading "task:", "задача:", etc.
