@@ -1690,7 +1690,7 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
     assert.match(inlineAddSrc, /resolveEffectiveDefaultReminder\(themeState,\s*targetBoardId,\s*\{\s*hasTime:\s*false\s*\}\)/, 'InlineAddTask must pass { hasTime: false } when creating tasks without a time');
 
     const notifSrc = fs.readFileSync(path.resolve('src/utils/notifications.js'), 'utf8');
-    assert.match(notifSrc, /if\s*\(reminderValue === 'Day of' \|\| isAlarm\)/, 'scheduleTaskReminder must NOT fire synthetic 9:00 AM alert for "At time of task" when task has no time');
+    assert.match(notifSrc, /if\s*\((?:reminderValue === 'Day of'|allReminders\.includes\('Day of'\)) \|\| isAlarm\)/, 'scheduleTaskReminder must NOT fire synthetic 9:00 AM alert for "At time of task" when task has no time');
     assert.match(notifSrc, /if\s*\(offset && \(timeStr \|\| offset\.unit === 'day' \|\| offset\.unit === 'week'\)\)/, 'scheduleTaskReminder must skip minute/hour offset reminders when task has no time');
   });
 
@@ -1770,7 +1770,7 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
   test('VOICE-DICTATION-01: Dictation stops active voice playback cleanly, syncs audio focus loss, and supports Secondary Dictation Language', () => {
     const modalSrc = fs.readFileSync(path.resolve('src/components/TaskDetailsModal.js'), 'utf8');
     assert.match(modalSrc, /const stopActiveAudioPlayback = async \(\) =>/, 'TaskDetailsModal must define stopActiveAudioPlayback helper');
-    assert.match(modalSrc, /const startDictationWithLang = async \(langCode\) => \{\s*\/\/ Always stop any playing voice note cleanly before starting microphone dictation\s*await stopActiveAudioPlayback\(\);/, 'Starting dictation must stop active audio playback first');
+    assert.match(modalSrc, /const startDictationWithLang = async \(langCode[^)]*\) => \{\s*\/\/ Always stop any playing voice note cleanly before starting microphone dictation\s*await stopActiveAudioPlayback\(\);/, 'Starting dictation must stop active audio playback first');
     assert.match(modalSrc, /hasStartedPlaybackRef\.current &&\s*!status\.isBuffering &&\s*playingAudioIdRef\.current === att\.id/, 'Audio playback listener must reset playingAudioId when OS audio focus loss pauses playback');
     assert.match(modalSrc, /testID="dictation_lang_toggle_btn"/, 'TaskDetailsModal must render 1-tap primary/secondary dictation language toggle pill');
     assert.match(modalSrc, /secondaryLanguage:/, 'TaskDetailsModal must pass secondaryLanguage to createStandaloneDictationSession');
@@ -2583,5 +2583,173 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
     assert.match(quickAddKt, /EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS/, 'Widget SpeechRecognizer must extend silence window');
     assert.match(quickAddKt, /SOFT_INPUT_STATE_HIDDEN/, 'WidgetQuickAddActivity must keep keyboard hidden when launched in voice mode');
     assert.match(quickAddKt, /launchSystemVoiceDialogFallback/, 'WidgetQuickAddActivity must fall back to Android system voice dialog on fatal recognizer errors');
+  });
+
+  test('MULTI-REMINDERS-AND-ADD-TASK-DICTATE-01: Multiple reminders ("1 day before" + "1 hr before") schedule distinctly & Add Task modal supports live dictation', async () => {
+    const scheduledNotifs = [];
+    const scheduledAlarms = [];
+    const notifMod = loadModule(path.resolve('src/utils/notifications.js'), {
+      'react-native': { Platform: { OS: 'android' }, ToastAndroid: { show: () => {}, LONG: 1 } },
+      'expo-device': { isDevice: true },
+      'expo-notifications': {
+        AndroidImportance: { MAX: 5, HIGH: 4, DEFAULT: 3, LOW: 2 },
+        AndroidNotificationVisibility: { PUBLIC: 1 },
+        AndroidNotificationPriority: { MAX: 'max', HIGH: 'high', LOW: 'low' },
+        AndroidAudioUsage: { NOTIFICATION: 5, ALARM: 4 },
+        AndroidAudioContentType: { SONIFICATION: 4 },
+        setNotificationHandler: () => {},
+        setNotificationCategoryAsync: async () => {},
+        setNotificationChannelAsync: async () => {},
+        getNotificationChannelAsync: async () => null,
+        getNotificationChannelsAsync: async () => [],
+        deleteNotificationChannelAsync: async () => {},
+        scheduleNotificationAsync: async (req) => {
+          scheduledNotifs.push(req);
+          return req.identifier || `notif_${scheduledNotifs.length}`;
+        },
+        cancelScheduledNotificationAsync: async () => {},
+        dismissNotificationAsync: async () => {},
+        getAllScheduledNotificationsAsync: async () => [],
+        getPresentedNotificationsAsync: async () => [],
+      },
+      '../../modules/expo-task-alarm': {
+        scheduleExactAlarm: async (alarmKey, title, triggerMs) => {
+          scheduledAlarms.push({ alarmKey, title, triggerMs });
+          return true;
+        },
+        cancelAlarm: async () => {},
+        schedulePomodoroAlarm: async () => {},
+        cancelPomodoroAlarm: async () => {},
+        isCarConnected: async () => false,
+        setSavedAndroidAutoMute: () => {},
+        duckAudioForNotification: () => {},
+        setSavedAppLanguage: () => {},
+        getSavedAppLanguage: () => 'en',
+        setWidgetPrivacyMode: () => {},
+      },
+      './logger': {
+        DevLogger: { info: () => {}, warn: () => {}, error: () => {}, success: () => {} },
+      },
+      '../i18n': { default: { language: 'en', t: (k) => k } },
+      '../store': { default: { getState: () => ({ userReducer: { boards: [{ id: 'main', name: 'Main' }] }, taskReducer: { tasks: [] } }) } },
+    });
+
+    // 1. Offset parsing & deduplication ("1 day before" + "1 hr before" + dedup "1 hour before")
+    assert.deepStrictEqual(
+      JSON.parse(JSON.stringify(notifMod.parseReminderOffset('2 days before'))),
+      { amount: 2, unit: 'day' }
+    );
+    assert.deepStrictEqual(
+      JSON.parse(JSON.stringify(notifMod.parseReminderOffset('1 week before'))),
+      { amount: 1, unit: 'week' }
+    );
+    assert.deepStrictEqual(
+      JSON.parse(JSON.stringify(notifMod.normalizeTaskReminders('1 day before', ['1 hr before', '1 day before', '1 hour before', 'None', '15 min before']))),
+      ['1 day before', '1 hr before', '15 min before']
+    );
+
+    // 2. Scheduling a future task with "1 day before" + "1 hr before" produces distinct notification IDs
+    const futureDate = dayjs().add(5, 'day').format('YYYY-MM-DD');
+    const ids = await notifMod.scheduleTaskReminder(
+      'Doctor appointment',
+      '1 day before',
+      futureDate,
+      '14:00',
+      'task_multi_1',
+      false,
+      { language: 'en' },
+      { dateString: futureDate, additionalReminders: ['1 hr before'] }
+    );
+    assert.ok(ids.includes('task_exact_task_multi_1'), 'Exact-time notification must be scheduled');
+    assert.ok(ids.includes('task_offset_1_day_before_task_multi_1'), '1 day before notification must be scheduled');
+    assert.ok(ids.includes('task_offset_1_hr_before_task_multi_1'), '1 hr before notification must be scheduled');
+
+    // 3. Alarm mode schedules distinct native alarm slot keys so multiple alarms never overwrite each other
+    scheduledAlarms.length = 0;
+    const alarmIds = await notifMod.scheduleTaskReminder(
+      'Flight departure',
+      '1 day before',
+      futureDate,
+      '14:00',
+      'task_multi_alarm',
+      true,
+      { language: 'en' },
+      { dateString: futureDate, additionalReminders: ['1 hr before'] }
+    );
+    assert.strictEqual(scheduledAlarms.length, 3, 'Alarm mode must schedule exact + 1 day before + 1 hr before without collision');
+    assert.ok(alarmIds.includes('native_alarm_task_multi_alarm'));
+    assert.ok(alarmIds.includes('native_alarm_task_multi_alarm__1_day_before'));
+    assert.ok(alarmIds.includes('native_alarm_task_multi_alarm__1_hr_before'));
+
+    // 4. Task without due time (--:--) schedules day-offset ("1 day before") but skips hour-offset ("1 hr before")
+    const noTimeIds = await notifMod.scheduleTaskReminder(
+      'Passport renewal',
+      '1 day before',
+      futureDate,
+      null,
+      'task_multi_notime',
+      false,
+      { language: 'en' },
+      { dateString: futureDate, additionalReminders: ['1 hr before'] }
+    );
+    assert.ok(noTimeIds.includes('task_offset_1_day_before_task_multi_notime'), 'Day-offset must still fire for undated-time tasks');
+    assert.ok(!noTimeIds.includes('task_offset_1_hr_before_task_multi_notime'), 'Hour-offset must not fire relative to synthetic 9:00 AM');
+
+    // 5. UI & Redux wiring checks (TaskDetailsModal multi-reminders + Task Name dictate, InlineAddTask modal dictate)
+    const detailsSrc = fs.readFileSync(path.resolve('src/components/TaskDetailsModal.js'), 'utf8');
+    assert.match(detailsSrc, /testID="add_another_reminder_btn"/, 'TaskDetailsModal must render Add another reminder button');
+    assert.match(detailsSrc, /testID="additional_reminder_picker"/, 'TaskDetailsModal must render extra reminder picker');
+    assert.match(detailsSrc, /testID="dictate_task_name_btn"/, 'TaskDetailsModal must allow dictating task name');
+    assert.match(detailsSrc, /additionalReminders:\s*nextAdditionalReminders/, 'TaskDetailsModal must pass additionalReminders to scheduleTaskReminder');
+
+    const inlineSrc = fs.readFileSync(path.resolve('src/components/InlineAddTask.js'), 'utf8');
+    assert.match(inlineSrc, /testID="inline_dictate_btn"/, 'InlineAddTask (Add Task modal) must include dictate mic button');
+    assert.match(inlineSrc, /createStandaloneDictationSession/, 'InlineAddTask must wire standalone speech-to-text dictation');
+    assert.match(inlineSrc, /testID="inline_dictate_lang_toggle"/, 'InlineAddTask must support secondary dictation language toggle');
+
+    const sliceSrc = fs.readFileSync(path.resolve('src/features/taskSlice.js'), 'utf8');
+    assert.match(sliceSrc, /payload\.additionalReminders !== undefined/, 'taskSlice must reschedule when additionalReminders changes');
+
+    const repeatSrc = fs.readFileSync(path.resolve('src/custom-hooks/useTaskRepeat.js'), 'utf8');
+    assert.match(repeatSrc, /additionalReminders:/, 'useTaskRepeat must propagate additionalReminders to recurring instances');
+  });
+
+  test('ALARM-LOCKSCREEN-AND-PRO-UNLOCK-01: Alarm Stop/Snooze works over lock screen without unlock, and all Pro features (Escalating Reminder, Nag Mode, Board Automations) are unlocked', () => {
+    const alarmActKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/AlarmActivity.kt'),
+      'utf8'
+    );
+    assert.match(alarmActKt, /setShowWhenLocked\(true\)/, 'AlarmActivity must show over lock screen');
+    assert.match(alarmActKt, /setTurnScreenOn\(true\)/, 'AlarmActivity must wake screen');
+    assert.doesNotMatch(alarmActKt, /FLAG_DISMISS_KEYGUARD/, 'AlarmActivity must NOT force keyguard unlock via FLAG_DISMISS_KEYGUARD');
+    const onCreateBlock = alarmActKt.slice(alarmActKt.indexOf('override fun onCreate'), alarmActKt.indexOf('val openTaskAction'));
+    assert.doesNotMatch(onCreateBlock, /requestDismissKeyguard/, 'AlarmActivity.onCreate must NOT call requestDismissKeyguard (blocks lockscreen Stop/Snooze)');
+
+    const receiverKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/TaskAlarmReceiver.kt'),
+      'utf8'
+    );
+    const authFalseMatches = receiverKt.match(/\.setAuthenticationRequired\(false\)/g) || [];
+    assert.ok(authFalseMatches.length >= 2, 'TaskAlarmReceiver Snooze & Stop actions must set setAuthenticationRequired(false) for lockscreen control');
+
+    const actionRecKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/AlarmActionReceiver.kt'),
+      'utf8'
+    );
+    assert.match(actionRecKt, /\.setAuthenticationRequired\(false\)/, 'Persistent Dismiss action must set setAuthenticationRequired(false)');
+    assert.match(actionRecKt, /AlarmActivity\.finishIfActive\(/, 'AlarmActionReceiver must close lockscreen AlarmActivity when Stop/Snooze tapped');
+
+    const entSrc = fs.readFileSync(path.resolve('src/features/entitlementSlice.js'), 'utf8');
+    assert.match(entSrc, /isPremium:\s*true/, 'entitlementSlice must unlock Pro features by default');
+    assert.match(entSrc, /hydrateEntitlementState:[\s\S]*isPremium:\s*true/, 'hydrateEntitlementState must preserve unlocked Pro status');
+
+    const detailsSrc = fs.readFileSync(path.resolve('src/components/TaskDetailsModal.js'), 'utf8');
+    assert.match(detailsSrc, /value:\s*'Escalating Reminder'/, 'TaskDetailsModal Reminder dropdown must include Escalating Reminder');
+    assert.match(detailsSrc, /value:\s*'Nag Mode \(Every 10 min\)'/, 'TaskDetailsModal Reminder dropdown must include Nag Mode');
+
+    const snoozeSrc = fs.readFileSync(path.resolve('src/components/SnoozeModal.js'), 'utf8');
+    assert.match(snoozeSrc, /testID="snooze_escalating_btn"/, 'SnoozeModal must expose Escalating Reminder toggle');
+    assert.match(snoozeSrc, /testID="snooze_nag_btn"/, 'SnoozeModal must expose Nag Mode toggle');
+    assert.doesNotMatch(snoozeSrc, /if\s*\(!isPremium\)/, 'SnoozeModal must not block Escalating Reminder or Nag Mode behind a paywall');
   });
 });

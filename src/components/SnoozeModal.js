@@ -164,21 +164,19 @@ export default function SnoozeModal({
   };
 
   const handlePremiumAction = (action) => {
-    if (!isPremium) {
-      onClose();
-      onOpenPremiumModal(t('Advanced Snoozing'));
-      return;
-    }
-
     if (action === 'nag') {
+      const nextNag = !task.isNagMode;
       dispatch(updateTask({
         taskId: task.id,
-        isNagMode: !task.isNagMode
+        isNagMode: nextNag,
+        ...(nextNag ? { reminder: 'Nag Mode (Every 10 min)' } : {})
       }));
     } else if (action === 'escalating') {
+      const nextEsc = task.escalationLevel === 'active' ? 'none' : 'active';
       dispatch(updateTask({
         taskId: task.id,
-        escalationLevel: 'active'
+        escalationLevel: nextEsc,
+        ...(nextEsc === 'active' ? { reminder: 'Escalating Reminder' } : {})
       }));
     }
     onClose();
@@ -246,14 +244,50 @@ export default function SnoozeModal({
             </TouchableOpacity>
           ))}
 
-          {activeTab === 'reminder' && reminderOptions.map((opt, i) => (
-            <TouchableOpacity key={i} style={[styles.optionRow, { borderBottomColor: colors.borderColor }]} onPress={() => handleSnoozeReminder(opt.mode)}>
-              <View style={styles.actionIconContainer}>
-                <opt.icon color={colors.textPrimary} />
-              </View>
-              <Text style={[styles.optionLabel, { color: colors.textPrimary }]}>{opt.label}</Text>
-            </TouchableOpacity>
-          ))}
+          {activeTab === 'reminder' && (
+            <>
+              {reminderOptions.map((opt, i) => (
+                <TouchableOpacity key={i} style={[styles.optionRow, { borderBottomColor: colors.borderColor }]} onPress={() => handleSnoozeReminder(opt.mode)}>
+                  <View style={styles.actionIconContainer}>
+                    <opt.icon color={colors.textPrimary} />
+                  </View>
+                  <Text style={[styles.optionLabel, { color: colors.textPrimary }]}>{opt.label}</Text>
+                </TouchableOpacity>
+              ))}
+
+              <TouchableOpacity
+                testID="snooze_escalating_btn"
+                style={[styles.optionRow, { borderBottomColor: colors.borderColor }]}
+                onPress={() => handlePremiumAction('escalating')}
+              >
+                <View style={styles.actionIconContainer}>
+                  <IconWatch color="#EF4444" />
+                </View>
+                <Text style={[styles.optionLabel, { color: colors.textPrimary, flex: 1 }]}>
+                  {t('Escalating Reminder') || 'Escalating Reminder'}
+                </Text>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: task.escalationLevel === 'active' ? '#10B981' : colors.textSecondary }}>
+                  {task.escalationLevel === 'active' ? 'ON' : 'OFF'}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                testID="snooze_nag_btn"
+                style={[styles.optionRow, { borderBottomColor: colors.borderColor }]}
+                onPress={() => handlePremiumAction('nag')}
+              >
+                <View style={styles.actionIconContainer}>
+                  <IconStopwatch color="#F59E0B" />
+                </View>
+                <Text style={[styles.optionLabel, { color: colors.textPrimary, flex: 1 }]}>
+                  {t('Nag Mode (Every 10 min)') || 'Nag Mode (Every 10 min)'}
+                </Text>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: task.isNagMode ? '#10B981' : colors.textSecondary }}>
+                  {task.isNagMode ? 'ON' : 'OFF'}
+                </Text>
+              </TouchableOpacity>
+            </>
+          )}
         </ScrollView>
       </View>
     </Modal>

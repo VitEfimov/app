@@ -1148,5 +1148,9 @@
   "Transcribing offline with Whisper...": "Whisper로 오프라인 변환 중...",
   "Parsing with Gemini Nano...": "Gemini Nano로 분석 중...",
   "Recording... Tap Stop to transcribe": "녹음 중... 중지를 눌러 변환",
-  "Listening...": "듣는 중..."
+  "Listening...": "듣는 중...",
+  "Add another reminder": "다른 알림 추가",
+  "2 days before": "2일 전",
+  "Dictate task": "할 일 받아쓰기",
+  "Dictate": "받아쓰기"
 }

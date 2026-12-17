@@ -1148,5 +1148,9 @@
   "Transcribing offline with Whisper...": "Whisper से ऑफ़लाइन ट्रांसक्राइब हो रहा है...",
   "Parsing with Gemini Nano...": "Gemini Nano से विश्लेषण हो रहा है...",
   "Recording... Tap Stop to transcribe": "रिकॉर्डिंग... ट्रांसक्राइब करने के लिए रोकें",
-  "Listening...": "सुन रहा है..."
+  "Listening...": "सुन रहा है...",
+  "Add another reminder": "एक और रिमाइंडर जोड़ें",
+  "2 days before": "2 दिन पहले",
+  "Dictate task": "कार्य बोलकर लिखें",
+  "Dictate": "बोलकर लिखें"
 }

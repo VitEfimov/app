@@ -370,6 +370,11 @@ const taskSlice = createSlice({
                 }
                 task.time = time !== undefined ? time : task.time;
                 task.reminder = action.payload.reminder !== undefined ? action.payload.reminder : task.reminder;
+                if (action.payload.additionalReminders !== undefined) {
+                    task.additionalReminders = Array.isArray(action.payload.additionalReminders)
+                        ? action.payload.additionalReminders
+                        : [];
+                }
                 if (action.payload.snoozedUntil !== undefined) task.snoozedUntil = action.payload.snoozedUntil;
                 if (action.payload.snoozeMinutes !== undefined) task.snoozeMinutes = action.payload.snoozeMinutes;
                 if (action.payload.reminderBeforeSnooze !== undefined) task.reminderBeforeSnooze = action.payload.reminderBeforeSnooze;
@@ -457,6 +462,9 @@ const taskSlice = createSlice({
                     needsSort = true;
                 }
                 if (patch.reminder !== undefined) task.reminder = patch.reminder;
+                if (patch.additionalReminders !== undefined) {
+                    task.additionalReminders = Array.isArray(patch.additionalReminders) ? patch.additionalReminders : [];
+                }
                 if (patch.boardId !== undefined) task.boardId = patch.boardId;
                 if (patch.isAlarm !== undefined) task.isAlarm = patch.isAlarm;
                 if (patch.notificationId !== undefined) task.notificationId = patch.notificationId;
@@ -536,6 +544,9 @@ const taskSlice = createSlice({
                         if (updates.priority !== undefined) updated.priority = updates.priority;
                         if (updates.time !== undefined) updated.time = updates.time;
                         if (updates.reminder !== undefined) updated.reminder = updates.reminder;
+                        if (updates.additionalReminders !== undefined) {
+                            updated.additionalReminders = Array.isArray(updates.additionalReminders) ? updates.additionalReminders : [];
+                        }
                         if (updates.boardId !== undefined) updated.boardId = updates.boardId;
                         if (updates.isAlarm !== undefined) updated.isAlarm = updates.isAlarm;
                         if (updates.keepNotificationAllDay !== undefined) updated.keepNotificationAllDay = updates.keepNotificationAllDay;
@@ -850,7 +861,8 @@ export const addTask = (payload) => async (dispatch, getState) => {
 
     // 2. Non-blocking OS reminder scheduling
     if (payload?.task) {
-        const hasReminder = payload.task.reminder && payload.task.reminder !== 'None';
+        const hasReminder = (payload.task.reminder && payload.task.reminder !== 'None') ||
+            (Array.isArray(payload.task.additionalReminders) && payload.task.additionalReminders.length > 0);
         const isKeepAllDay = !!payload.task.keepNotificationAllDay;
         const isAlarm = !!payload.task.isAlarm;
         const effectiveTaskId = payload.task.id || payload.task._id;
@@ -867,6 +879,7 @@ export const addTask = (payload) => async (dispatch, getState) => {
                     boardId: payload.task.boardId || payload.task.board_id || 'main',
                     boards: state.userReducer?.boards || [],
                     dateString: payload.task.dateString,
+                    additionalReminders: payload.task.additionalReminders || [],
                     isNagMode: payload.task.isNagMode,
                     escalationLevel: payload.task.escalationLevel,
                     keepNotificationAllDay: payload.task.keepNotificationAllDay
@@ -969,7 +982,8 @@ export const addMultipleTasks = (payload) => async (dispatch, getState) => {
             for (const task of payload.tasks) {
                 if (!task || task.completed || !task.completionDate) continue;
                 if (scheduledCount >= 50) break; // Guard against OS alarm quota exhaustion
-                const hasReminder = task.reminder && task.reminder !== 'None';
+                const hasReminder = (task.reminder && task.reminder !== 'None') ||
+                    (Array.isArray(task.additionalReminders) && task.additionalReminders.length > 0);
                 const isKeepAllDay = !!task.keepNotificationAllDay;
                 const isAlarm = !!task.isAlarm;
                 const effectiveTaskId = task.id || task._id;
@@ -988,6 +1002,7 @@ export const addMultipleTasks = (payload) => async (dispatch, getState) => {
                         {
                             boardId: task.boardId || task.board_id || 'main',
                             boards: state.userReducer?.boards || [],
+                            additionalReminders: task.additionalReminders || [],
                             isNagMode: task.isNagMode,
                             escalationLevel: task.escalationLevel,
                             keepNotificationAllDay: task.keepNotificationAllDay
@@ -1227,6 +1242,7 @@ export const updateTask = (payload) => async (dispatch, getState) => {
                     payload.time !== undefined ||
                     payload.reminder !== undefined ||
                     payload.isAlarm !== undefined ||
+                    payload.additionalReminders !== undefined ||
                     payload.isNagMode !== undefined ||
                     payload.snoozedUntil !== undefined ||
                     payload.escalationLevel !== undefined ||
@@ -1243,7 +1259,8 @@ export const updateTask = (payload) => async (dispatch, getState) => {
                     if (scheduleFieldChanged) {
                         await cancelNotification(existingTask?.notificationId || updatedTask.notificationId, effectiveId);
                     }
-                    const hasReminder = updatedTask.reminder && updatedTask.reminder !== 'None';
+                    const hasReminder = (updatedTask.reminder && updatedTask.reminder !== 'None') ||
+                        (Array.isArray(updatedTask.additionalReminders) && updatedTask.additionalReminders.length > 0);
                     const isKeepAllDay = !!updatedTask.keepNotificationAllDay;
                     const isAlarm = !!updatedTask.isAlarm;
                     if ((hasReminder || isKeepAllDay || isAlarm) && updatedTask.completionDate) {
@@ -1260,6 +1277,7 @@ export const updateTask = (payload) => async (dispatch, getState) => {
                                     boardId: updatedTask.boardId || updatedTask.board_id || 'main',
                                     boards: state.userReducer?.boards || [],
                                     dateString: updatedTask.dateString,
+                                    additionalReminders: updatedTask.additionalReminders || [],
                                     isNagMode: updatedTask.isNagMode,
                                     escalationLevel: updatedTask.escalationLevel,
                                     keepNotificationAllDay: updatedTask.keepNotificationAllDay,
@@ -1936,7 +1954,8 @@ export const processAutoManageTasks = (force = false) => async (dispatch, getSta
             if (!item.rescheduleReminders || item.task.completed) continue;
             try {
                 const reminderValue = item.task.reminder || (themeState.defaultReminderEnabled ? themeState.defaultReminderTime : 'None');
-                if (item.task.time || (reminderValue && reminderValue !== 'None')) {
+                const hasExtraReminders = Array.isArray(item.task.additionalReminders) && item.task.additionalReminders.length > 0;
+                if (item.task.time || (reminderValue && reminderValue !== 'None') || hasExtraReminders) {
                     const newNotifIds = await scheduleTaskReminder(
                         item.task.taskname,
                         reminderValue,
@@ -1949,6 +1968,7 @@ export const processAutoManageTasks = (force = false) => async (dispatch, getSta
                             boardId: item.task.boardId || item.task.board_id || 'main',
                             boards: getState().userReducer?.boards || [],
                             dateString: item.targetDateStr,
+                            additionalReminders: item.task.additionalReminders || [],
                             isNagMode: item.task.isNagMode,
                             escalationLevel: item.task.escalationLevel,
                             keepNotificationAllDay: item.task.keepNotificationAllDay,

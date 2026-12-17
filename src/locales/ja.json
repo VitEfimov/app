@@ -1148,5 +1148,9 @@
   "Transcribing offline with Whisper...": "Whisper でオフライン文字起こし中...",
   "Parsing with Gemini Nano...": "Gemini Nano で解析中...",
   "Recording... Tap Stop to transcribe": "録音中... 停止を押して文字起こし",
-  "Listening...": "聞き取り中..."
+  "Listening...": "聞き取り中...",
+  "Add another reminder": "別のリマインダーを追加",
+  "2 days before": "2日前",
+  "Dictate task": "タスクを音声入力",
+  "Dictate": "音声入力"
 }

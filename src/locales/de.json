@@ -1148,5 +1148,9 @@
   "Transcribing offline with Whisper...": "Offline-Transkription mit Whisper...",
   "Parsing with Gemini Nano...": "Analyse mit Gemini Nano...",
   "Recording... Tap Stop to transcribe": "Aufnahme... Stopp tippen zum Transkribieren",
-  "Listening...": "Hört zu..."
+  "Listening...": "Hört zu...",
+  "Add another reminder": "Weitere Erinnerung hinzufügen",
+  "2 days before": "2 Tage vorher",
+  "Dictate task": "Aufgabe diktieren",
+  "Dictate": "Diktieren"
 }

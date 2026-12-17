@@ -83,6 +83,15 @@ class AlarmActionReceiver : BroadcastReceiver() {
             val title = boardName?.trim()?.takeIf { it.isNotEmpty() }
                 ?: TaskTranslations.t(context, "task_reminder", lang)
 
+            val dismissAction = NotificationCompat.Action.Builder(
+                0,
+                TaskTranslations.t(context, "dismiss", lang),
+                dismissPendingIntent
+            )
+                .setAuthenticationRequired(false)
+                .setShowsUserInterface(false)
+                .build()
+
             val notification = NotificationCompat.Builder(context, channelId)
                 .setSmallIcon(iconResId)
                 .setContentTitle(title)
@@ -95,7 +104,7 @@ class AlarmActionReceiver : BroadcastReceiver() {
                 .setAutoCancel(false)
                 .setSound(null)
                 .setVibrate(null)
-                .addAction(0, TaskTranslations.t(context, "dismiss", lang), dismissPendingIntent)
+                .addAction(dismissAction)
                 .build()
 
             notification.flags = notification.flags or
@@ -125,8 +134,11 @@ class AlarmActionReceiver : BroadcastReceiver() {
         val presentationStyle = intent.getStringExtra("presentationStyle") ?: "fullscreen"
         val soundName = intent.getStringExtra("soundName")
 
-        // Stop continuous alarm sound playback and release focus
+        // Stop continuous alarm sound playback, release focus, and close lockscreen AlarmActivity if visible
         AlarmAudioManager.stopAlarmSound(context)
+        if (action == "STOP_ALARM" || action == "SNOOZE_ALARM") {
+            AlarmActivity.finishIfActive(notificationId)
+        }
 
         if (action == "STOP_ALARM") {
             // Cancel the ringing alarm notification first so it transitions cleanly

@@ -242,7 +242,8 @@ TaskManager.defineTask(BACKGROUND_NOTIFICATION_TASK, async () => {
             if (!item.rescheduleReminders || item.task.completed) continue;
             try {
               const reminderValue = item.task.reminder || (themeState.defaultReminderEnabled ? themeState.defaultReminderTime : 'None');
-              if (item.task.time || (reminderValue && reminderValue !== 'None')) {
+              const hasExtraReminders = Array.isArray(item.task.additionalReminders) && item.task.additionalReminders.length > 0;
+              if (item.task.time || (reminderValue && reminderValue !== 'None') || hasExtraReminders) {
                 const newNotifIds = await scheduleTaskReminder(
                   item.task.taskname,
                   reminderValue,
@@ -253,6 +254,7 @@ TaskManager.defineTask(BACKGROUND_NOTIFICATION_TASK, async () => {
                   themeState,
                   {
                     dateString: item.targetDateStr,
+                    additionalReminders: item.task.additionalReminders || [],
                     isNagMode: item.task.isNagMode,
                     escalationLevel: item.task.escalationLevel,
                     keepNotificationAllDay: item.task.keepNotificationAllDay,

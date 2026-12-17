@@ -216,6 +216,9 @@ export const useTaskRepeat = () => {
                 dateString: currentIterDate.format('YYYY-MM-DD'),
                 time: formData.time !== undefined ? formData.time : (originalTask.time || null),
                 reminder: formData.reminder !== undefined ? formData.reminder : (originalTask.reminder || 'None'),
+                additionalReminders: Array.isArray(formData.additionalReminders)
+                    ? formData.additionalReminders
+                    : (Array.isArray(originalTask.additionalReminders) ? originalTask.additionalReminders : []),
                 isAlarm: formData.isAlarm !== undefined ? formData.isAlarm : (originalTask.isAlarm || false),
                 keepNotificationAllDay: formData.keepNotificationAllDay !== undefined ? formData.keepNotificationAllDay : (originalTask.keepNotificationAllDay || false),
                 description: {

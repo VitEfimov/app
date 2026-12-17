@@ -1148,5 +1148,9 @@
   "Transcribing offline with Whisper...": "Распознавание офлайн через Whisper...",
   "Parsing with Gemini Nano...": "Анализ через Gemini Nano...",
   "Recording... Tap Stop to transcribe": "Запись... Нажмите Стоп для расшифровки",
-  "Listening...": "Слушаю..."
+  "Listening...": "Слушаю...",
+  "Add another reminder": "Добавить ещё напоминание",
+  "2 days before": "За 2 дня",
+  "Dictate task": "Надиктовать задачу",
+  "Dictate": "Диктовать"
 }

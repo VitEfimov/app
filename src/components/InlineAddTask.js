@@ -14,6 +14,33 @@ import { getBoardColor } from '../utils/boardColors';
 import YearPickerModal, { parseCalendarHeaderDate } from './YearPickerModal';
 import { extractTaskAmountFromTitle, extractGroceryQuantity, isPriceBoardType, parseLocalizedNumber, resolveCurrencyCode, getCurrencyMeta, extractTaskAmountAndCurrency, CURRENCIES, SYMBOL_TO_CURRENCY_CODE } from '../utils/currencyHelper';
 import { normalizeHabitSchedule } from '../utils/habitHelper';
+import { createStandaloneDictationSession, mergeTranscriptIntoNotes } from '../utils/voiceRecorderHelper';
+import { SecurityLockHelper } from '../utils/securityLockHelper';
+import { HapticHelper } from '../utils/hapticHelper';
+import { stopAllActiveVoicePlayback } from '../utils/audioPlaybackCoordinator';
+
+const INLINE_SPEECH_LOCALE_MAP = {
+  en: 'en-US', ru: 'ru-RU', es: 'es-ES', de: 'de-DE', fr: 'fr-FR',
+  it: 'it-IT', zh: 'zh-CN', ja: 'ja-JP', ko: 'ko-KR', hi: 'hi-IN',
+};
+const getInlineSpeechLocaleTag = (code) => {
+  const base = String(code || 'en').split('-')[0].toLowerCase();
+  return INLINE_SPEECH_LOCALE_MAP[base] || 'en-US';
+};
+
+const IconMic = ({ color = '#FFFFFF', size = 18 }) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+    <Path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z" />
+    <Path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+    <Path d="M12 19v3" />
+  </Svg>
+);
+
+const IconStopMic = ({ color = '#FFFFFF', size = 16 }) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill={color}>
+    <Path d="M6 6h12v12H6z" />
+  </Svg>
+);
 
 const IconPlus = ({ color }) => (
   <Svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
@@ -84,6 +111,99 @@ const InlineAddTask = React.memo(function InlineAddTask({ sectionId, isActive, o
   const defaultReminderEnabled = useSelector(state => state.themeReducer?.defaultReminderEnabled || false);
   const defaultReminderTime = useSelector(state => state.themeReducer?.defaultReminderTime || '30 min before');
   const { t, i18n } = useTranslation();
+
+  // Built-in speech-to-text dictation inside the Add Task modal
+  const [isDictating, setIsDictating] = useState(false);
+  const [dictationLangMode, setDictationLangMode] = useState('primary');
+  const dictationSessionRef = useRef(null);
+  const preDictateNameRef = useRef('');
+  const primaryDictationLangCode = String(i18n?.language || 'en').split('-')[0].toLowerCase();
+  const secondaryDictationLangCode = String(themeState?.secondaryDictationLanguage || '').split('-')[0].toLowerCase();
+  const hasSecondaryDictationLang = Boolean(
+    secondaryDictationLangCode && secondaryDictationLangCode !== primaryDictationLangCode
+  );
+  const effectiveDictationLangCode =
+    hasSecondaryDictationLang && dictationLangMode === 'secondary'
+      ? secondaryDictationLangCode
+      : primaryDictationLangCode;
+
+  const stopInlineDictation = async () => {
+    const session = dictationSessionRef.current;
+    dictationSessionRef.current = null;
+    setIsDictating(false);
+    if (session) {
+      try {
+        const finalTxt = await session.stop();
+        if (finalTxt) {
+          setTaskName(mergeTranscriptIntoNotes(preDictateNameRef.current, finalTxt));
+        }
+      } catch (e) {}
+    }
+  };
+
+  const startInlineDictation = async (langOverride) => {
+    try { await stopAllActiveVoicePlayback(); } catch (e) {}
+    preDictateNameRef.current = taskName || '';
+    const targetCode = langOverride || effectiveDictationLangCode;
+    const altCode = hasSecondaryDictationLang
+      ? (targetCode === primaryDictationLangCode ? secondaryDictationLangCode : primaryDictationLangCode)
+      : '';
+
+    const session = createStandaloneDictationSession({
+      language: getInlineSpeechLocaleTag(targetCode),
+      secondaryLanguage: altCode ? getInlineSpeechLocaleTag(altCode) : '',
+      onTranscript: ({ text }) => {
+        const spoken = (text || '').trim();
+        if (spoken) {
+          setTaskName(mergeTranscriptIntoNotes(preDictateNameRef.current, spoken));
+        }
+      },
+    });
+    SecurityLockHelper.markPickingAttachment(true);
+    const started = await session.start();
+    SecurityLockHelper.markPickingAttachment(false);
+    if (started) {
+      dictationSessionRef.current = session;
+      setIsDictating(true);
+      HapticHelper.trigger('light');
+    }
+    return started;
+  };
+
+  const handleToggleInlineDictation = async () => {
+    if (isDictating || dictationSessionRef.current) {
+      await stopInlineDictation();
+      HapticHelper.trigger('light');
+      return;
+    }
+    await startInlineDictation();
+  };
+
+  const handleToggleInlineDictationLang = async () => {
+    if (!hasSecondaryDictationLang) return;
+    const nextMode = dictationLangMode === 'primary' ? 'secondary' : 'primary';
+    const nextCode = nextMode === 'secondary' ? secondaryDictationLangCode : primaryDictationLangCode;
+    setDictationLangMode(nextMode);
+    if (isDictating && dictationSessionRef.current) {
+      await stopInlineDictation();
+      await startInlineDictation(nextCode);
+    }
+  };
+
+  useEffect(() => {
+    if (!isEditing && (isDictating || dictationSessionRef.current)) {
+      stopInlineDictation();
+    }
+  }, [isEditing]);
+
+  useEffect(() => {
+    return () => {
+      if (dictationSessionRef.current) {
+        try { dictationSessionRef.current.stop(); } catch (e) {}
+        dictationSessionRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (defaultBoardId) setSelectedBoardId(defaultBoardId);
@@ -327,6 +447,11 @@ const InlineAddTask = React.memo(function InlineAddTask({ sectionId, isActive, o
     }
 
     setTaskName('');
+    if (dictationSessionRef.current) {
+      try { dictationSessionRef.current.stop(); } catch (e) {}
+      dictationSessionRef.current = null;
+      setIsDictating(false);
+    }
     setExplicitPriceText('');
     setExplicitCurrency(null);
     setShowPriceInput(false);
@@ -399,21 +524,65 @@ const InlineAddTask = React.memo(function InlineAddTask({ sectionId, isActive, o
         <View style={[styles.editContainer, { backgroundColor: colors.bgCard, borderTopColor: colors.borderColor }]}>
           <View style={styles.handleBar} />
           
-          <TextInput
-            ref={inputRef}
-            testID="inline_task_input"
-            accessible={true} accessibilityLabel="New task name"
-            style={[styles.input, { color: colors.textPrimary, borderColor: cardBorder, backgroundColor: cardBg, height: Math.max(50, inputHeight), maxHeight: 150 }]}
-            placeholder={t("What would you like to do?")}
-            placeholderTextColor={colors.textSecondary}
-            value={taskName}
-            onChangeText={setTaskName}
-            onContentSizeChange={(e) => setInputHeight(e.nativeEvent.contentSize.height)}
-            multiline={true}
-            scrollEnabled={true}
-            blurOnSubmit={true}
-            onSubmitEditing={handleAdd}
-          />
+          <View style={styles.inputRow}>
+            <TextInput
+              ref={inputRef}
+              testID="inline_task_input"
+              accessible={true} accessibilityLabel="New task name"
+              style={[styles.input, { flex: 1, marginBottom: 0, color: colors.textPrimary, borderColor: isDictating ? '#EF4444' : cardBorder, backgroundColor: cardBg, height: Math.max(50, inputHeight), maxHeight: 150 }]}
+              placeholder={t("What would you like to do?")}
+              placeholderTextColor={colors.textSecondary}
+              value={taskName}
+              onChangeText={setTaskName}
+              onContentSizeChange={(e) => setInputHeight(e.nativeEvent.contentSize.height)}
+              multiline={true}
+              scrollEnabled={true}
+              blurOnSubmit={true}
+              onSubmitEditing={handleAdd}
+            />
+            <TouchableOpacity
+              testID="inline_dictate_btn"
+              accessible={true}
+              accessibilityRole="button"
+              accessibilityLabel={isDictating ? (t('Stop') || 'Stop') : (t('Dictate task') || 'Dictate task')}
+              onPress={handleToggleInlineDictation}
+              style={[
+                styles.inlineDictateBtn,
+                {
+                  backgroundColor: isDictating ? '#EF4444' : chipBg,
+                  borderColor: isDictating ? '#EF4444' : cardBorder,
+                },
+              ]}
+            >
+              {isDictating ? (
+                <IconStopMic color="#FFFFFF" size={16} />
+              ) : (
+                <IconMic color={colors.primary} size={19} />
+              )}
+            </TouchableOpacity>
+          </View>
+
+          {isDictating && (
+            <View style={styles.dictatingBar}>
+              <Text style={{ color: '#EF4444', fontSize: 12, fontWeight: '600', flex: 1 }}>
+                ● {t('Listening...') || 'Listening...'} ({effectiveDictationLangCode.toUpperCase()})
+              </Text>
+              {hasSecondaryDictationLang && (
+                <TouchableOpacity
+                  testID="inline_dictate_lang_toggle"
+                  accessible={true}
+                  accessibilityRole="button"
+                  accessibilityLabel="Switch dictation language"
+                  onPress={handleToggleInlineDictationLang}
+                  style={[styles.dictateLangChip, { backgroundColor: chipBg, borderColor: cardBorder }]}
+                >
+                  <Text style={{ color: colors.textPrimary, fontSize: 11, fontWeight: '700' }}>
+                    {primaryDictationLangCode.toUpperCase()} ⇄ {secondaryDictationLangCode.toUpperCase()}
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
 
           {/* Row 1: Attribute Selector Chips & Cancel */}
           <View style={styles.chipsRow}>
@@ -1000,5 +1169,33 @@ const styles = StyleSheet.create({
     padding: 12,
     alignItems: 'center',
     borderRadius: 8,
-  }
+  },
+  inputRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    marginBottom: 10,
+  },
+  inlineDictateBtn: {
+    width: 46,
+    height: 50,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dictatingBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: -4,
+    marginBottom: 10,
+    paddingHorizontal: 4,
+  },
+  dictateLangChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
 });

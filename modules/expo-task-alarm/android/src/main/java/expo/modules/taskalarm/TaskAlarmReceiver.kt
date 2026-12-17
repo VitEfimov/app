@@ -125,6 +125,24 @@ class TaskAlarmReceiver : BroadcastReceiver() {
             }
         }
 
+        val snoozeAction = NotificationCompat.Action.Builder(
+            0,
+            TaskTranslations.t(context, "snooze", lang),
+            snoozePendingIntent
+        )
+            .setAuthenticationRequired(false)
+            .setShowsUserInterface(false)
+            .build()
+
+        val stopAction = NotificationCompat.Action.Builder(
+            0,
+            TaskTranslations.t(context, "stop", lang),
+            stopPendingIntent
+        )
+            .setAuthenticationRequired(false)
+            .setShowsUserInterface(false)
+            .build()
+
         val notificationTitle = boardName.ifBlank { TaskTranslations.t(context, "task_alarm", lang) }
         val notificationBuilder = NotificationCompat.Builder(context, activeChannelId)
             .setSmallIcon(iconResId)
@@ -138,8 +156,8 @@ class TaskAlarmReceiver : BroadcastReceiver() {
             .setAutoCancel(false)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setSound(null)
-            .addAction(0, TaskTranslations.t(context, "snooze", lang), snoozePendingIntent)
-            .addAction(0, TaskTranslations.t(context, "stop", lang), stopPendingIntent)
+            .addAction(snoozeAction)
+            .addAction(stopAction)
 
         if (isCar || isVibeOff) {
             notificationBuilder.setVibrate(null)

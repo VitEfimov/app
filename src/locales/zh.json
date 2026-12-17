@@ -1148,5 +1148,9 @@
   "Transcribing offline with Whisper...": "正在使用 Whisper 离线转录...",
   "Parsing with Gemini Nano...": "正在使用 Gemini Nano 解析...",
   "Recording... Tap Stop to transcribe": "录音中... 点击停止进行转录",
-  "Listening...": "正在聆听..."
+  "Listening...": "正在聆听...",
+  "Add another reminder": "添加另一个提醒",
+  "2 days before": "提前2天",
+  "Dictate task": "语音听写任务",
+  "Dictate": "听写"
 }

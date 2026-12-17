@@ -16,25 +16,42 @@ import java.util.Date
 import java.util.Locale
 import android.content.Intent
 import android.net.Uri
+import java.lang.ref.WeakReference
 
 class AlarmActivity : Activity() {
+
+    private var activeRequestCode: Int = 0
+
+    companion object {
+        @Volatile
+        private var currentInstance: WeakReference<AlarmActivity>? = null
+
+        fun finishIfActive(requestCode: Int = -1) {
+            val inst = currentInstance?.get() ?: return
+            if (requestCode == -1 || inst.activeRequestCode == requestCode) {
+                inst.runOnUiThread {
+                    if (!inst.isFinishing && !inst.isDestroyed) {
+                        inst.finish()
+                    }
+                }
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Wake screen and show over any active app (e.g. YouTube, Chrome, games)
+        // Wake screen and display directly OVER the lock screen WITHOUT requesting keyguard unlock
+        // (matching Google Clock / native Android alarm behavior so Stop & Snooze work with zero unlock).
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
-            val keyguardManager = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-            keyguardManager?.requestDismissKeyguard(this, null)
         }
         @Suppress("DEPRECATION")
         window.addFlags(
             WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
             WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
-            WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
-            WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
+            WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
         )
 
         val layoutId = resources.getIdentifier("activity_alarm", "layout", packageName)
@@ -48,6 +65,8 @@ class AlarmActivity : Activity() {
         val boardName = (intent.getStringExtra("boardName") ?: "").replace("\u0000", "").trim().take(120)
         val channelId = intent.getStringExtra("channelId") ?: "task_alarm_channel"
         val requestCode = intent.getIntExtra("requestCode", 0)
+        activeRequestCode = requestCode
+        currentInstance = WeakReference(this)
         val rawTaskId = intent.getStringExtra("taskId") ?: ""
         val taskId = rawTaskId.replace(Regex("[^A-Za-z0-9_\\-]"), "").take(128)
         val keepAllDay = intent.getBooleanExtra("keepNotificationAllDay", false)
@@ -73,6 +92,14 @@ class AlarmActivity : Activity() {
             NotificationManagerCompat.from(this).cancel(requestCode)
             if (keepAllDay) {
                 AlarmActionReceiver.postSilentPersistentReminder(this, requestCode, taskName, taskId, boardName)
+            }
+
+            // Only ask to unlock when the user explicitly taps the task title to open the full app
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+                if (km?.isKeyguardLocked == true) {
+                    km.requestDismissKeyguard(this, null)
+                }
             }
             
             try {
@@ -114,6 +141,14 @@ class AlarmActivity : Activity() {
             NotificationManagerCompat.from(this).cancel(requestCode)
             if (keepAllDay) {
                 AlarmActionReceiver.postSilentPersistentReminder(this, requestCode, taskName, taskId, boardName)
+            }
+
+            // Only ask to unlock when the user explicitly taps the task title to open the full app
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+                if (km?.isKeyguardLocked == true) {
+                    km.requestDismissKeyguard(this, null)
+                }
             }
             finish()
         }
@@ -169,6 +204,9 @@ class AlarmActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (currentInstance?.get() === this) {
+            currentInstance = null
+        }
         if (isFinishing) {
             AlarmAudioManager.stopAlarmSound(this)
         }

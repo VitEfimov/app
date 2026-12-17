@@ -1278,6 +1278,67 @@ dayjs.extend(customParseFormat);
 const RECENT_TASK_REMINDER_SCHEDULES = new Map();
 const RECENT_SCHEDULE_DEDUP_MS = 5000;
 
+/**
+ * Parses a reminder offset string like "5 min before", "1 hr before", "1 day before", "2 weeks before"
+ * into `{ amount, unit }` for dayjs subtraction, or returns null for non-offset values.
+ */
+export function parseReminderOffset(reminderStr) {
+  if (!reminderStr || typeof reminderStr !== 'string') return null;
+  const trimmed = reminderStr.trim();
+  const presets = {
+    '5 min before': { amount: 5, unit: 'minute' },
+    '10 min before': { amount: 10, unit: 'minute' },
+    '15 min before': { amount: 15, unit: 'minute' },
+    '30 min before': { amount: 30, unit: 'minute' },
+    '1 hr before': { amount: 1, unit: 'hour' },
+    '2 hr before': { amount: 2, unit: 'hour' },
+    '1 day before': { amount: 1, unit: 'day' },
+    '2 days before': { amount: 2, unit: 'day' },
+    '1 week before': { amount: 1, unit: 'week' },
+  };
+  if (presets[trimmed]) return presets[trimmed];
+  const match = trimmed.match(/^(\d+)\s*(min|minute|hr|hour|day|week)s?\s*before$/i);
+  if (!match) return null;
+  const num = parseInt(match[1], 10);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  const u = match[2].toLowerCase();
+  const unit = u.startsWith('min')
+    ? 'minute'
+    : (u.startsWith('hr') || u.startsWith('hour'))
+    ? 'hour'
+    : u.startsWith('week')
+    ? 'week'
+    : 'day';
+  return { amount: num, unit };
+}
+
+/**
+ * Combines primary `reminder` and `additionalReminders` into a deduplicated ordered array of active reminder labels.
+ */
+export function normalizeTaskReminders(primaryReminder, additionalReminders = []) {
+  const raw = [];
+  if (typeof primaryReminder === 'string') {
+    raw.push(primaryReminder);
+  }
+  if (Array.isArray(additionalReminders)) {
+    for (const item of additionalReminders) {
+      if (typeof item === 'string') raw.push(item);
+    }
+  }
+  const seen = new Set();
+  const result = [];
+  for (const entry of raw) {
+    const clean = String(entry || '').trim();
+    if (!clean || clean === 'None') continue;
+    const offset = parseReminderOffset(clean);
+    const dedupToken = offset ? `offset:${offset.amount}:${offset.unit}` : clean.toLowerCase();
+    if (seen.has(dedupToken)) continue;
+    seen.add(dedupToken);
+    result.push(clean);
+  }
+  return result;
+}
+
 export async function scheduleTaskReminder(taskName, reminderValue, completionDateStr, timeStr, taskId = null, isAlarm = false, themeState = {}, advancedOptions = {}) {
   if (Platform.OS === 'web') return [];
   if (!completionDateStr) {
@@ -1285,8 +1346,12 @@ export async function scheduleTaskReminder(taskName, reminderValue, completionDa
     return [];
   }
 
+  const additionalRemindersList = Array.isArray(advancedOptions?.additionalReminders)
+    ? advancedOptions.additionalReminders.filter((r) => typeof r === 'string' && r.trim() && r.trim() !== 'None')
+    : [];
+
   if (taskId) {
-    const dedupKey = `${taskId}|${reminderValue || ''}|${advancedOptions?.dateString || completionDateStr}|${timeStr || ''}|${isAlarm ? '1' : '0'}|${advancedOptions?.keepNotificationAllDay ? '1' : '0'}|${advancedOptions?.snoozedUntil || ''}`;
+    const dedupKey = `${taskId}|${reminderValue || ''}|${additionalRemindersList.join(',')}|${advancedOptions?.dateString || completionDateStr}|${timeStr || ''}|${isAlarm ? '1' : '0'}|${advancedOptions?.keepNotificationAllDay ? '1' : '0'}|${advancedOptions?.snoozedUntil || ''}`;
     const nowMs = Date.now();
     const prevEntry = RECENT_TASK_REMINDER_SCHEDULES.get(dedupKey);
     if (prevEntry && nowMs - prevEntry.ts < RECENT_SCHEDULE_DEDUP_MS) {
@@ -1299,7 +1364,7 @@ export async function scheduleTaskReminder(taskName, reminderValue, completionDa
     RECENT_TASK_REMINDER_SCHEDULES.set(dedupKey, { ts: nowMs, ids: [] });
   }
 
-  DevLogger.info(`scheduleTaskReminder called for task: ${taskName}`, { reminderValue, completionDateStr, timeStr, isAlarm, advancedOptions });
+  DevLogger.info(`scheduleTaskReminder called for task: ${taskName}`, { reminderValue, additionalReminders: additionalRemindersList, completionDateStr, timeStr, isAlarm, advancedOptions });
   
   if (taskId) {
     await cancelNotification(null, taskId);
@@ -1330,11 +1395,18 @@ export async function scheduleTaskReminder(taskName, reminderValue, completionDa
   let targetDate = dayjs(completionDateStr);
   if (!targetDate.isValid()) return [];
 
-  const hasReminder = reminderValue && reminderValue !== 'None';
+  const allReminders = normalizeTaskReminders(reminderValue, additionalRemindersList);
+  const isEscalatingActive =
+    advancedOptions.escalationLevel === 'active' ||
+    allReminders.includes('Escalating Reminder');
+  const isNagModeActive =
+    advancedOptions.isNagMode === true ||
+    allReminders.includes('Nag Mode (Every 10 min)');
+  const hasReminder = allReminders.length > 0;
   const isKeepAllDay = !!advancedOptions.keepNotificationAllDay;
   
   // If reminder is 'None' and isAlarm is false, do not schedule any reminder unless explicitly asked
-  if (!hasReminder && !isAlarm && !advancedOptions.isNagMode && advancedOptions.escalationLevel !== 'active' && !isKeepAllDay) {
+  if (!hasReminder && !isAlarm && !isNagModeActive && !isEscalatingActive && !isKeepAllDay) {
     return [];
   }
 
@@ -1422,10 +1494,10 @@ export async function scheduleTaskReminder(taskName, reminderValue, completionDa
     if (!targetDate.isValid()) {
       targetDate = dayjs(completionDateStr).hour(9).minute(0).second(0);
     }
-    // Only schedule an all-day 9:00 AM alert when the reminder is explicitly day-based ("Day of")
+    // Only schedule an all-day 9:00 AM alert when a reminder is explicitly day-based ("Day of")
     // or the user explicitly enabled Alarm mode. Do NOT fabricate a 9:00 AM alert for time-relative
     // reminders ("At time of task", "0 min before") when the task has no due time (--:--).
-    if (reminderValue === 'Day of' || isAlarm) {
+    if (allReminders.includes('Day of') || isAlarm) {
       const dayOfId = await scheduleExactTaskReminder(
         taskName,
         targetDate.toDate(),
@@ -1439,32 +1511,16 @@ export async function scheduleTaskReminder(taskName, reminderValue, completionDa
     }
   }
 
-  if (reminderValue && reminderValue !== 'None' && reminderValue !== 'At time of task' && reminderValue !== '0 min before') {
-    const offsets = {
-      "5 min before": { amount: 5, unit: "minute" },
-      "10 min before": { amount: 10, unit: "minute" },
-      "15 min before": { amount: 15, unit: "minute" },
-      "30 min before": { amount: 30, unit: "minute" },
-      "1 hr before": { amount: 1, unit: "hour" },
-      "2 hr before": { amount: 2, unit: "hour" },
-      "1 day before": { amount: 1, unit: "day" }
-    };
-
-    let offset = offsets[reminderValue];
-    if (!offset) {
-      const match = String(reminderValue).match(/^(\d+)\s*(min|minute|hr|hour|day|week)s?\s*before$/i);
-      if (match) {
-        const num = parseInt(match[1], 10);
-        const u = match[2].toLowerCase();
-        const unit = u.startsWith('min') ? 'minute' : (u.startsWith('hr') || u.startsWith('hour')) ? 'hour' : u.startsWith('week') ? 'week' : 'day';
-        offset = { amount: num, unit };
-      }
+  // Schedule EVERY offset reminder (supports multiple reminders e.g. "1 day before" + "1 hr before")
+  for (const remVal of allReminders) {
+    if (!remVal || remVal === 'None' || remVal === 'At time of task' || remVal === '0 min before' || remVal === 'Day of') {
+      continue;
     }
-
+    const offset = parseReminderOffset(remVal);
     // Skip minute/hour offset reminders when no task time is set so we never fire unexpected
     // notifications relative to a synthetic 9:00 AM default. Day/week offsets (e.g. "1 day before") still run.
     if (offset && (timeStr || offset.unit === 'day' || offset.unit === 'week')) {
-      let reminderDate = targetDate.subtract(offset.amount, offset.unit);
+      const reminderDate = targetDate.subtract(offset.amount, offset.unit);
       const remId = await scheduleExactTaskReminder(
         taskName,
         reminderDate.toDate(),
@@ -1472,13 +1528,13 @@ export async function scheduleTaskReminder(taskName, reminderValue, completionDa
         isAlarm,
         'task_reminder',
         themeState,
-        { ...advancedOptions, reminderOffsetLabel: reminderValue }
+        { ...advancedOptions, reminderOffsetLabel: remVal }
       );
       if (remId) ids.push(remId);
     }
   }
 
-  if (advancedOptions.escalationLevel === 'active') {
+  if (isEscalatingActive) {
     const escOffsets = [
       { amount: 1, unit: 'hour' },
       { amount: 30, unit: 'minute' },
@@ -1504,7 +1560,7 @@ export async function scheduleTaskReminder(taskName, reminderValue, completionDa
     }
   }
 
-  if (advancedOptions.isNagMode === true) {
+  if (isNagModeActive) {
     const overdueTag = tNotif('OVERDUE');
     for (let i = 1; i <= 12; i++) {
       let nagDate = targetDate.add(i * 10, 'minute');
@@ -1524,7 +1580,7 @@ export async function scheduleTaskReminder(taskName, reminderValue, completionDa
   }
 
   if (taskId) {
-    const dedupKey = `${taskId}|${reminderValue || ''}|${advancedOptions?.dateString || completionDateStr}|${timeStr || ''}|${isAlarm ? '1' : '0'}|${advancedOptions?.keepNotificationAllDay ? '1' : '0'}|${advancedOptions?.snoozedUntil || ''}`;
+    const dedupKey = `${taskId}|${reminderValue || ''}|${additionalRemindersList.join(',')}|${advancedOptions?.dateString || completionDateStr}|${timeStr || ''}|${isAlarm ? '1' : '0'}|${advancedOptions?.keepNotificationAllDay ? '1' : '0'}|${advancedOptions?.snoozedUntil || ''}`;
     RECENT_TASK_REMINDER_SCHEDULES.set(dedupKey, { ts: Date.now(), ids });
   }
   return ids;
@@ -1707,9 +1763,17 @@ export async function scheduleExactTaskReminder(
     const boardTitle = resolveNotificationBoardName({ ...advancedOptions, taskId }, lang);
 
     if (Platform.OS === 'android' && isAlarm) {
+      const safeAlarmOffset = advancedOptions?.reminderOffsetLabel
+        ? String(advancedOptions.reminderOffsetLabel).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')
+        : (advancedOptions?.deterministicSlot ? String(advancedOptions.deterministicSlot) : '');
+      const alarmSlotKey = safeAlarmOffset && taskId ? `${taskId}__${safeAlarmOffset}` : String(taskId || '');
+      const localizedOffsetForAlarm = advancedOptions?.reminderOffsetLabel
+        ? translateReminderOffsetLabel(advancedOptions.reminderOffsetLabel, lang)
+        : '';
+      const alarmDisplayName = localizedOffsetForAlarm ? `${taskName} (${localizedOffsetForAlarm})` : taskName;
       const success = await scheduleExactAlarm(
-        taskId,
-        taskName,
+        alarmSlotKey,
+        alarmDisplayName,
         targetDate.valueOf(),
         sound,
         alarmPresentationStyle,
@@ -1718,8 +1782,8 @@ export async function scheduleExactTaskReminder(
         boardTitle
       );
       if (success) {
-        DevLogger.success(`Successfully scheduled exact native ALARM`, { taskId, channelId, sound, taskName, boardTitle, alarmPresentationStyle, isCar });
-        return `native_alarm_${taskId}`;
+        DevLogger.success(`Successfully scheduled exact native ALARM`, { taskId, alarmSlotKey, channelId, sound, taskName: alarmDisplayName, boardTitle, alarmPresentationStyle, isCar });
+        return `native_alarm_${alarmSlotKey}`;
       }
     }
 
@@ -1973,7 +2037,8 @@ export async function rescheduleAllActiveTasks(tasks, themeState, dispatch, upda
     if (task.completed) continue;
     await cancelNotification(task.notificationId, task.id);
     
-    const hasReminder = task.reminder && task.reminder !== 'None';
+    const hasAdditionalReminders = Array.isArray(task.additionalReminders) && task.additionalReminders.length > 0;
+    const hasReminder = (task.reminder && task.reminder !== 'None') || hasAdditionalReminders;
     const isKeepAllDay = !!task.keepNotificationAllDay;
     if (hasReminder || isKeepAllDay) {
       const notifIds = await scheduleTaskReminder(
@@ -1986,6 +2051,7 @@ export async function rescheduleAllActiveTasks(tasks, themeState, dispatch, upda
         themeState,
         {
           boardId: task.boardId || task.board_id || 'main',
+          additionalReminders: task.additionalReminders || [],
           isNagMode: task.isNagMode,
           escalationLevel: task.escalationLevel,
           keepNotificationAllDay: task.keepNotificationAllDay,

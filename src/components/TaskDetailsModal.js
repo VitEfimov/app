@@ -407,6 +407,9 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
   const [selectedTime, setSelectedTime] = useState(null);
   const [showTimePicker, setShowTimePicker] = useState(false);
   const [reminder, setReminder] = useState('None');
+  const [additionalReminders, setAdditionalReminders] = useState([]);
+  const [showAddReminderPicker, setShowAddReminderPicker] = useState(false);
+  const [customReminderTarget, setCustomReminderTarget] = useState('primary'); // 'primary' | 'additional'
   const [isCustomReminderModalVisible, setIsCustomReminderModalVisible] = useState(false);
   const [selectedBoardId, setSelectedBoardId] = useState('main');
   const [isAlarm, setIsAlarm] = useState(false);
@@ -438,7 +441,10 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
   const [voiceWaveformBars, setVoiceWaveformBars] = useState(() => Array.from({ length: DEFAULT_WAVEFORM_BARS }, () => 0.12));
   const [voiceLiveTranscript, setVoiceLiveTranscript] = useState('');
   const [isDictatingOnly, setIsDictatingOnly] = useState(false);
+  const [dictationTarget, setDictationTarget] = useState('notes'); // 'notes' | 'name'
   const [activeDictationLangMode, setActiveDictationLangMode] = useState('primary'); // 'primary' | 'secondary'
+  const dictationTargetRef = useRef('notes');
+  const preRecordNameRef = useRef('');
   const [playingAudioId, setPlayingAudioId] = useState(null);
   const [audioPlaybackPosMs, setAudioPlaybackPosMs] = useState(0);
   const [audioPlaybackDurMs, setAudioPlaybackDurMs] = useState(0);
@@ -732,6 +738,9 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
       } else if (task.escalationLevel === 'active') {
         initialReminderVal = 'Escalating Reminder';
       }
+      const initialAdditionalReminders = Array.isArray(task.additionalReminders)
+        ? task.additionalReminders.filter((r) => typeof r === 'string' && r.trim() && r.trim() !== 'None' && r.trim() !== initialReminderVal)
+        : [];
       const initialAlarmVal = task.isAlarm || false;
       const initialKeepNotificationVal = task.keepNotificationAllDay || false;
 
@@ -760,6 +769,9 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
       setRepeatStartDate(initialRepStartDate);
       setRepeatEndDate(initialRepEndDate);
       setReminder(initialReminderVal);
+      setAdditionalReminders(initialAdditionalReminders);
+      setShowAddReminderPicker(false);
+      setCustomReminderTarget('primary');
       setIsAlarm(initialAlarmVal);
       setKeepNotificationAllDay(initialKeepNotificationVal);
       const taskBoardType = boardForTask?.type || 'standard';
@@ -789,6 +801,7 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
         repeatStartDate: initialRepStartDate,
         repeatEndDate: initialRepEndDate,
         reminder: initialReminderVal,
+        additionalRemindersJson: JSON.stringify(initialAdditionalReminders),
         isAlarm: initialAlarmVal,
         keepNotificationAllDay: initialKeepNotificationVal,
         itemPriceInput: initialPriceStr,
@@ -983,6 +996,7 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
     if (repeatStartDate !== snap.repeatStartDate) return true;
     if (repeatEndDate !== snap.repeatEndDate) return true;
     if (reminder !== snap.reminder) return true;
+    if (JSON.stringify(additionalReminders) !== (snap.additionalRemindersJson || '[]')) return true;
     if (isAlarm !== snap.isAlarm) return true;
     if (keepNotificationAllDay !== snap.keepNotificationAllDay) return true;
     if (itemPriceInput !== snap.itemPriceInput) return true;
@@ -1013,13 +1027,14 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
     const baseTime = snap ? snap.time : (task.time || null);
     const baseDate = snap ? snap.date : (getTaskDateStr(task) || '');
     const baseReminder = snap ? snap.reminder : (task.reminder || 'None');
+    const baseAdditionalRemindersJson = snap ? (snap.additionalRemindersJson || '[]') : JSON.stringify(task.additionalReminders || []);
     const baseIsAlarm = snap ? snap.isAlarm : (task.isAlarm || false);
     const baseKeepAllDay = snap ? snap.keepNotificationAllDay : (task.keepNotificationAllDay || false);
     const baseName = snap ? snap.taskName : (task.taskname || task.name || '');
 
     const dateChanged = selectedDate !== baseDate;
     const timeChanged = (selectedTime || null) !== (baseTime || null);
-    const reminderChanged = reminder !== baseReminder;
+    const reminderChanged = reminder !== baseReminder || JSON.stringify(additionalReminders) !== baseAdditionalRemindersJson;
     const isAlarmChanged = isAlarm !== baseIsAlarm;
     const keepNotificationAllDayChanged = keepNotificationAllDay !== baseKeepAllDay;
     const nameChanged = taskName !== baseName;
@@ -1059,9 +1074,11 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
     let didScheduleInSave = false;
     let deferredNotificationJob = null;
     if (timeChanged || dateChanged || reminderChanged || isAlarmChanged || keepNotificationAllDayChanged || nameChanged) {
+      const combinedReminders = [reminder, ...additionalReminders];
       updates.reminder = reminder;
-      updates.isNagMode = reminder === 'Nag Mode (Every 10 min)';
-      updates.escalationLevel = reminder === 'Escalating Reminder' ? 'active' : 'none';
+      updates.additionalReminders = additionalReminders;
+      updates.isNagMode = combinedReminders.includes('Nag Mode (Every 10 min)');
+      updates.escalationLevel = combinedReminders.includes('Escalating Reminder') ? 'active' : 'none';
       updates.keepNotificationAllDay = keepNotificationAllDay;
       updates.notificationId = null;
       didScheduleInSave = true;
@@ -1069,6 +1086,7 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
       const targetDateStr = selectedDate || dayjs().format('YYYY-MM-DD');
       const nextNagMode = updates.isNagMode;
       const nextEscalation = updates.escalationLevel;
+      const nextAdditionalReminders = [...additionalReminders];
       deferredNotificationJob = async () => {
         try {
           await cancelNotification(task.notificationId, effectiveTaskId);
@@ -1087,6 +1105,7 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
               boardId: selectedBoardId || task.boardId || 'main',
               boardName: activeBoardObj?.name || '',
               dateString: targetDateStr,
+              additionalReminders: nextAdditionalReminders,
               isNagMode: nextNagMode,
               escalationLevel: nextEscalation,
               keepNotificationAllDay: keepNotificationAllDay
@@ -1175,6 +1194,7 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
           completionDate: selectedDate,
           time: selectedTime,
           reminder,
+          additionalReminders,
           isAlarm,
           keepNotificationAllDay,
           attachments,
@@ -1226,6 +1246,7 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
             completionDate: selectedDate,
             time: selectedTime,
             reminder,
+            additionalReminders,
             isAlarm,
             keepNotificationAllDay,
             attachments,
@@ -1254,6 +1275,7 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
             priority: priority,
             time: selectedTime,
             reminder: reminder,
+            additionalReminders: additionalReminders,
             isAlarm: isAlarm,
             keepNotificationAllDay: keepNotificationAllDay,
             description: {
@@ -1401,14 +1423,54 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
 
   const handleReminderSelect = (selectedVal) => {
     if (selectedVal === 'custom') {
+      setCustomReminderTarget('primary');
       setIsCustomReminderModalVisible(true);
       return;
     }
+    if (selectedVal === 'None' && additionalReminders.length > 0) {
+      setReminder(additionalReminders[0]);
+      setAdditionalReminders((prev) => prev.slice(1));
+      return;
+    }
     setReminder(selectedVal);
+    if (selectedVal && selectedVal !== 'None') {
+      setAdditionalReminders((prev) => prev.filter((r) => r !== selectedVal));
+    }
+  };
+
+  const handleAddAdditionalReminder = (selectedVal) => {
+    if (selectedVal === 'custom') {
+      setShowAddReminderPicker(false);
+      setCustomReminderTarget('additional');
+      setIsCustomReminderModalVisible(true);
+      return;
+    }
+    if (!selectedVal || selectedVal === 'None') return;
+    if (selectedVal === reminder || additionalReminders.includes(selectedVal)) {
+      setShowAddReminderPicker(false);
+      return;
+    }
+    setAdditionalReminders((prev) => [...prev, selectedVal]);
+    setShowAddReminderPicker(false);
+    HapticHelper.trigger('selection');
+  };
+
+  const handleRemoveAdditionalReminder = (remToRemove) => {
+    setAdditionalReminders((prev) => prev.filter((r) => r !== remToRemove));
+    HapticHelper.trigger('light');
   };
 
   const handleCustomReminderSave = (customReminderStr) => {
+    if (!customReminderStr || customReminderStr === 'None') return;
+    if (customReminderTarget === 'additional') {
+      if (customReminderStr !== reminder && !additionalReminders.includes(customReminderStr)) {
+        setAdditionalReminders((prev) => [...prev, customReminderStr]);
+      }
+      setCustomReminderTarget('primary');
+      return;
+    }
     setReminder(customReminderStr);
+    setAdditionalReminders((prev) => prev.filter((r) => r !== customReminderStr));
   };
 
   const handleNameBlur = () => {
@@ -1840,12 +1902,20 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
     HapticHelper.trigger('success');
   };
 
-  const startDictationWithLang = async (langCode) => {
+  const startDictationWithLang = async (langCode, targetOverride) => {
     // Always stop any playing voice note cleanly before starting microphone dictation
     await stopActiveAudioPlayback();
 
-    const currentNotesText = notesRef.current ? notesRef.current.getText() : notes;
-    preRecordNotesRef.current = currentNotesText || '';
+    const activeTarget = targetOverride || dictationTargetRef.current || 'notes';
+    dictationTargetRef.current = activeTarget;
+    setDictationTarget(activeTarget);
+
+    if (activeTarget === 'name') {
+      preRecordNameRef.current = taskName || '';
+    } else {
+      const currentNotesText = notesRef.current ? notesRef.current.getText() : notes;
+      preRecordNotesRef.current = currentNotesText || '';
+    }
     setVoiceLiveTranscript('');
 
     const targetCode = langCode || effectiveDictationLangCode;
@@ -1860,9 +1930,13 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
         const spoken = (text || '').trim();
         setVoiceLiveTranscript(spoken);
         if (spoken) {
-          const merged = mergeTranscriptIntoNotes(preRecordNotesRef.current, spoken);
-          if (notesRef.current?.setText) notesRef.current.setText(merged);
-          setNotes(merged);
+          if (dictationTargetRef.current === 'name') {
+            setTaskName(mergeTranscriptIntoNotes(preRecordNameRef.current, spoken));
+          } else {
+            const merged = mergeTranscriptIntoNotes(preRecordNotesRef.current, spoken);
+            if (notesRef.current?.setText) notesRef.current.setText(merged);
+            setNotes(merged);
+          }
         }
       },
     });
@@ -1878,24 +1952,32 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
     return started;
   };
 
-  const handleToggleDictation = async () => {
+  const handleToggleDictation = async (target = 'notes') => {
+    const resolvedTarget = typeof target === 'string' ? target : 'notes';
     if (isDictatingOnly && dictationSessionRef.current) {
+      const prevTarget = dictationTargetRef.current;
       const session = dictationSessionRef.current;
       dictationSessionRef.current = null;
       setIsDictatingOnly(false);
       const finalTxt = await session.stop();
       if (finalTxt) {
-        const merged = mergeTranscriptIntoNotes(preRecordNotesRef.current, finalTxt);
-        if (notesRef.current?.setText) notesRef.current.setText(merged);
-        setNotes(merged);
+        if (prevTarget === 'name') {
+          setTaskName(mergeTranscriptIntoNotes(preRecordNameRef.current, finalTxt));
+        } else {
+          const merged = mergeTranscriptIntoNotes(preRecordNotesRef.current, finalTxt);
+          if (notesRef.current?.setText) notesRef.current.setText(merged);
+          setNotes(merged);
+        }
       }
       setVoiceLiveTranscript('');
       HapticHelper.trigger('success');
-      return;
+      if (prevTarget === resolvedTarget) {
+        return;
+      }
     }
 
     try {
-      await startDictationWithLang(effectiveDictationLangCode);
+      await startDictationWithLang(effectiveDictationLangCode, resolvedTarget);
     } catch (e) {
       SecurityLockHelper.markPickingAttachment(false);
       setIsDictatingOnly(false);
@@ -1912,16 +1994,23 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
     // If dictation is already active, commit current transcript and restart seamlessly in the new language
     if (isDictatingOnly && dictationSessionRef.current) {
       try {
+        const prevTarget = dictationTargetRef.current;
         const prevSession = dictationSessionRef.current;
         dictationSessionRef.current = null;
         const finalTxt = await prevSession.stop();
         if (finalTxt) {
-          const merged = mergeTranscriptIntoNotes(preRecordNotesRef.current, finalTxt);
-          preRecordNotesRef.current = merged;
-          if (notesRef.current?.setText) notesRef.current.setText(merged);
-          setNotes(merged);
+          if (prevTarget === 'name') {
+            const mergedName = mergeTranscriptIntoNotes(preRecordNameRef.current, finalTxt);
+            preRecordNameRef.current = mergedName;
+            setTaskName(mergedName);
+          } else {
+            const merged = mergeTranscriptIntoNotes(preRecordNotesRef.current, finalTxt);
+            preRecordNotesRef.current = merged;
+            if (notesRef.current?.setText) notesRef.current.setText(merged);
+            setNotes(merged);
+          }
         }
-        await startDictationWithLang(nextCode);
+        await startDictationWithLang(nextCode, prevTarget);
       } catch (e) {
         SecurityLockHelper.markPickingAttachment(false);
         setIsDictatingOnly(false);
@@ -2413,9 +2502,34 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
 
             {/* Task Name Section */}
             <View style={{ marginBottom: isVeryCompact ? 8 : (isCompact ? 10 : 12) }}>
-              <Text style={{ fontSize: 12, fontWeight: '600', color: colors.textSecondary, marginBottom: 2 }}>
-                {t('Task name') || 'Task name'}
-              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 2 }}>
+                <Text style={{ fontSize: 12, fontWeight: '600', color: colors.textSecondary }}>
+                  {t('Task name') || 'Task name'}
+                </Text>
+                <TouchableOpacity
+                  testID="dictate_task_name_btn"
+                  accessible={true}
+                  accessibilityRole="button"
+                  accessibilityLabel={isDictatingOnly && dictationTarget === 'name' ? (t('Stop') || 'Stop') : (t('Dictate task') || 'Dictate task')}
+                  onPress={() => handleToggleDictation('name')}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4,
+                    paddingHorizontal: 8,
+                    paddingVertical: 4,
+                    borderRadius: 12,
+                    backgroundColor: isDictatingOnly && dictationTarget === 'name'
+                      ? '#EF444420'
+                      : (isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)'),
+                  }}
+                >
+                  <IconMic color={isDictatingOnly && dictationTarget === 'name' ? '#EF4444' : colors.primary} size={13} />
+                  <Text style={{ fontSize: 11, fontWeight: '600', color: isDictatingOnly && dictationTarget === 'name' ? '#EF4444' : colors.primary }}>
+                    {isDictatingOnly && dictationTarget === 'name' ? (t('Listening...') || 'Listening...') : (t('Dictate') || 'Dictate')}
+                  </Text>
+                </TouchableOpacity>
+              </View>
 
               {/* <TextInput
                 testID="task_details_name_input"
@@ -2969,7 +3083,9 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
                   )}
                   <Text style={[styles.optionsSummaryText, { color: colors.textSecondary }]} numberOfLines={1}>
                     {[
-                      reminder !== 'None' ? (t(reminder) || reminder) : null,
+                      reminder !== 'None'
+                        ? [reminder, ...additionalReminders].map((r) => t(r) || r).join(' + ')
+                        : (additionalReminders.length > 0 ? additionalReminders.map((r) => t(r) || r).join(' + ') : null),
                       isAlarm ? `⏰ ${t('Alarm') || 'Alarm'}` : null,
                       selectedBoardName,
                       repeatConfig?.preset && repeatConfig.preset !== 'None' ? (t(repeatConfig.preset) || repeatConfig.preset) : null
@@ -3007,8 +3123,13 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
                           { label: t('15 min before'), value: '15 min before' },
                           { label: t('30 min before'), value: '30 min before' },
                           { label: t('1 hr before'), value: '1 hr before' },
+                          { label: t('2 hr before') || '2 hr before', value: '2 hr before' },
                           { label: t('1 day before'), value: '1 day before' },
+                          { label: t('2 days before') || '2 days before', value: '2 days before' },
+                          { label: t('1 week before') || '1 week before', value: '1 week before' },
                           { label: t('Day of'), value: 'Day of' },
+                          { label: t('Escalating Reminder') || 'Escalating Reminder', value: 'Escalating Reminder' },
+                          { label: t('Nag Mode (Every 10 min)') || 'Nag Mode (Every 10 min)', value: 'Nag Mode (Every 10 min)' },
                           { label: t('Custom...'), value: 'custom' }
                         ]}
                         onSelect={handleReminderSelect}
@@ -3017,6 +3138,125 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
                       />
                     </View>
                   </View>
+
+                  {/* Multiple Reminders: Extra Reminder Chips + "+ Add another reminder" */}
+                  {(reminder !== 'None' || additionalReminders.length > 0) && (
+                    <View style={{ marginBottom: 14 }}>
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                        {additionalReminders.map((extraRem, idx) => (
+                          <View
+                            key={`${extraRem}_${idx}`}
+                            testID={`additional_reminder_chip_${idx}`}
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 6,
+                              paddingHorizontal: 10,
+                              paddingVertical: 6,
+                              borderRadius: 16,
+                              backgroundColor: `${colors.primary}1A`,
+                              borderWidth: 1,
+                              borderColor: `${colors.primary}55`,
+                            }}
+                          >
+                            <Text style={{ fontSize: 12, fontWeight: '600', color: colors.textPrimary }}>
+                              🔔 {t(extraRem) || extraRem}
+                            </Text>
+                            <TouchableOpacity
+                              testID={`remove_additional_reminder_${idx}`}
+                              accessible={true}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Remove reminder ${t(extraRem) || extraRem}`}
+                              onPress={() => handleRemoveAdditionalReminder(extraRem)}
+                              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                            >
+                              <Text style={{ fontSize: 12, fontWeight: '700', color: colors.textSecondary }}>✕</Text>
+                            </TouchableOpacity>
+                          </View>
+                        ))}
+
+                        {additionalReminders.length < 4 && (
+                          <TouchableOpacity
+                            testID="add_another_reminder_btn"
+                            accessible={true}
+                            accessibilityRole="button"
+                            accessibilityLabel={t('Add another reminder') || 'Add another reminder'}
+                            onPress={() => setShowAddReminderPicker((v) => !v)}
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              paddingHorizontal: 10,
+                              paddingVertical: 6,
+                              borderRadius: 16,
+                              borderWidth: 1,
+                              borderStyle: 'dashed',
+                              borderColor: showAddReminderPicker ? colors.primary : (colors.borderColor || '#888'),
+                              backgroundColor: showAddReminderPicker ? `${colors.primary}14` : 'transparent',
+                            }}
+                          >
+                            <Text style={{ fontSize: 12, fontWeight: '600', color: colors.primary }}>
+                              + {t('Add another reminder') || 'Add another reminder'}
+                            </Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
+
+                      {showAddReminderPicker && (
+                        <View
+                          testID="additional_reminder_picker"
+                          style={{
+                            marginTop: 8,
+                            padding: 8,
+                            borderRadius: 12,
+                            backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.03)',
+                            flexDirection: 'row',
+                            flexWrap: 'wrap',
+                            gap: 6,
+                          }}
+                        >
+                          {[
+                            'At time of task',
+                            '5 min before',
+                            '10 min before',
+                            '15 min before',
+                            '30 min before',
+                            '1 hr before',
+                            '2 hr before',
+                            '1 day before',
+                            '2 days before',
+                            '1 week before',
+                            'Day of',
+                            'Escalating Reminder',
+                            'Nag Mode (Every 10 min)',
+                            'custom',
+                          ]
+                            .filter((opt) => opt === 'custom' || (opt !== reminder && !additionalReminders.includes(opt)))
+                            .map((opt) => (
+                              <TouchableOpacity
+                                key={opt}
+                                testID={`additional_reminder_opt_${opt.replace(/\s+/g, '_').toLowerCase()}`}
+                                accessible={true}
+                                accessibilityRole="button"
+                                accessibilityLabel={opt === 'custom' ? (t('Custom...') || 'Custom...') : (t(opt) || opt)}
+                                onPress={() => handleAddAdditionalReminder(opt)}
+                                style={{
+                                  paddingHorizontal: 10,
+                                  paddingVertical: 6,
+                                  borderRadius: 10,
+                                  backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#FFFFFF',
+                                  borderWidth: 1,
+                                  borderColor: colors.borderColor || 'rgba(0,0,0,0.1)',
+                                }}
+                              >
+                                <Text style={{ fontSize: 12, fontWeight: '600', color: opt === 'custom' ? colors.primary : colors.textPrimary }}>
+                                  {opt === 'custom' ? (t('Custom...') || 'Custom...') : (t(opt) || opt)}
+                                </Text>
+                              </TouchableOpacity>
+                            ))}
+                        </View>
+                      )}
+                    </View>
+                  )}
 
                   {boards.length > 1 && (
                     <View style={{ marginBottom: 14 }}>
@@ -4221,8 +4461,11 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
         <CustomReminderModal
           isVisible={isCustomReminderModalVisible}
           inline={true}
-          initialValue={reminder}
-          onClose={() => setIsCustomReminderModalVisible(false)}
+          initialValue={customReminderTarget === 'additional' ? '1 hr before' : reminder}
+          onClose={() => {
+            setIsCustomReminderModalVisible(false);
+            setCustomReminderTarget('primary');
+          }}
           onSave={handleCustomReminderSave}
         />
         {showTimePicker && (

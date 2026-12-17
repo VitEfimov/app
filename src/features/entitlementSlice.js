@@ -2,8 +2,8 @@ import { createSlice } from '@reduxjs/toolkit';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const initialState = {
-  isPremium: false,
-  purchaseStatus: 'free',
+  isPremium: true,
+  purchaseStatus: 'active',
   premiumFeatures: [
     'recurringTasks',
     'alarmMode',
@@ -12,7 +12,11 @@ const initialState = {
     'advancedStatistics',
     'premiumThemes',
     'cloudSync',
-    'androidAuto'
+    'androidAuto',
+    'escalatingReminders',
+    'nagMode',
+    'boardAutomations',
+    'multipleReminders'
   ]
 };
 
@@ -21,7 +25,7 @@ const entitlementSlice = createSlice({
   initialState,
   reducers: {
     hydrateEntitlementState: (state, action) => {
-      return { ...state, ...action.payload, isPremium: false, purchaseStatus: 'free' };
+      return { ...state, ...action.payload, isPremium: true, purchaseStatus: 'active' };
     },
     setPremiumStatus: (state, action) => {
       state.isPremium = action.payload;
