@@ -2752,4 +2752,30 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
     assert.match(snoozeSrc, /testID="snooze_nag_btn"/, 'SnoozeModal must expose Nag Mode toggle');
     assert.doesNotMatch(snoozeSrc, /if\s*\(!isPremium\)/, 'SnoozeModal must not block Escalating Reminder or Nag Mode behind a paywall');
   });
+
+  test('QUICK-LIST-LONG-TAP-SELECT-AND-SHARE-01: Quick List supports long-tap multi-select, Select All, Share Selected, 1-tap Share All, and clean checklist formatting', () => {
+    const qlSrc = fs.readFileSync(path.resolve('src/components/QuickListBoard.js'), 'utf8');
+    assert.match(qlSrc, /isSelectionMode\s*=\s*false/, 'QuickListBoard must accept isSelectionMode prop');
+    assert.match(qlSrc, /selectedTaskIdsSet\s*=\s*null/, 'QuickListBoard must accept selectedTaskIdsSet prop');
+    assert.match(qlSrc, /onToggleSelect/, 'QuickListBoard must accept onToggleSelect callback');
+    assert.match(qlSrc, /onLongPress=\{handleLongPress\}/, 'QuickListRow must support long-tap to enter selection mode');
+    assert.match(qlSrc, /testID=\{`quick_list_select_check_\$\{itemId\}`\}/, 'QuickListRow must render selection checkboxes in selection mode');
+    assert.match(qlSrc, /testID="quick_list_share_btn"/, 'QuickListBoard must offer quick Share button in summary card');
+    assert.match(qlSrc, /onToggleSelect\(rawItemId,\s*'quick_list'\)/, 'Long-tap must enter selectionMode with quick_list sectionId');
+
+    const boardSrc = fs.readFileSync(path.resolve('src/screens/BoardScreen.js'), 'utf8');
+    assert.match(boardSrc, /isQuickListBoard\s*\|\|\s*selectionMode\.sectionId\s*===\s*'quick_list'/, 'handleSelectAll must select all non-empty Quick List items');
+    assert.match(boardSrc, /<QuickListBoard[\s\S]*?isSelectionMode=\{selectionMode\.isActive\}[\s\S]*?selectedTaskIdsSet=\{selectedTaskIdsSet\}[\s\S]*?onToggleSelect=\{handleToggleSelectTask\}[\s\S]*?onShareAll=\{handleQuickListShareAll\}/, 'BoardScreen must wire selection and share props into QuickListBoard');
+    assert.match(boardSrc, /if\s*\(isQuickListBoard\)\s*\{\s*selectedTasksObjects\s*=\s*sortQuickListItems\(selectedTasksObjects\)/, 'handleShareSelected must preserve Quick List creation order and skip blank drafts');
+
+    // Runtime verification of shareFormatter for both simple_list and quick_list board types
+    const { formatMultipleItemsForShare } = loadModule(path.resolve('src/utils/shareFormatter.js'));
+    const quickBoard = { id: 'ql_1', name: 'Packing Notes', type: 'quick_list' };
+    const sampleItems = [
+      { id: '1', boardId: 'ql_1', taskname: 'Passport', completed: true, isQuickListItem: true },
+      { id: '2', boardId: 'ql_1', taskname: 'Chargers', completed: false, isQuickListItem: true },
+    ];
+    const formatted = formatMultipleItemsForShare(sampleItems, { board: quickBoard, boards: [quickBoard] });
+    assert.strictEqual(formatted, '• Packing Notes:\n✓ Passport\n○ Chargers', 'Quick List share output must render clean checklist lines with board header');
+  });
 });

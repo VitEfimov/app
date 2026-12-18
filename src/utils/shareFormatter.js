@@ -38,7 +38,10 @@ export function resolveTaskBoard(task, { board = null, boards = [] } = {}) {
 }
 
 export function resolveShareBoardType(task, board) {
-  if (board?.type) return String(board.type).toLowerCase();
+  if (board?.type) {
+    const normalized = String(board.type).toLowerCase();
+    return normalized === 'quick_list' ? 'simple_list' : normalized;
+  }
   if (task?.isQuickListItem) return 'simple_list';
   return 'standard';
 }

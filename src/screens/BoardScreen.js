@@ -16,7 +16,7 @@ import ConfirmModal from '../components/ConfirmModal';
 import MoveBoardModal from '../components/MoveBoardModal';
 import CreateBoardModal from '../components/CreateBoardModal';
 import InlineAddTask from '../components/InlineAddTask';
-import QuickListBoard from '../components/QuickListBoard';
+import QuickListBoard, { sortQuickListItems } from '../components/QuickListBoard';
 import AutoManageSettings from '../components/AutoManageSettings';
 import PaymentBoardSettingsModal from '../components/PaymentBoardSettingsModal';
 import VoiceCreateModal from '../components/VoiceCreateModal';
@@ -569,11 +569,15 @@ export default function BoardScreen({ route, navigation }) {
         setBoardOptionsConfig({ isVisible: false, board: null });
         return true;
       }
+      if (selectionMode.isActive) {
+        setSelectionMode({ isActive: false, sectionId: null, selectedTaskIds: [] });
+        return true;
+      }
       return false;
     };
     const sub = BackHandler.addEventListener('hardwareBackPress', onBackPress);
     return () => sub.remove();
-  }, [sectionOptionsConfig.isVisible, boardOptionsConfig.isVisible, paymentSettingsBoard]);
+  }, [sectionOptionsConfig.isVisible, boardOptionsConfig.isVisible, paymentSettingsBoard, selectionMode.isActive]);
 
   useEffect(() => {
     const targetTaskId = route?.params?.editTaskId || route?.params?.taskId || route?.params?.focusTaskId;
@@ -713,6 +717,14 @@ export default function BoardScreen({ route, navigation }) {
   };
 
   const handleSelectAll = () => {
+    if (isQuickListBoard || selectionMode.sectionId === 'quick_list') {
+      const quickIds = sortQuickListItems(boardTasks)
+        .filter(t => t && String(t.taskname || '').trim())
+        .map(t => t.id ?? t._id)
+        .filter(Boolean);
+      setSelectionMode(prev => ({ ...prev, selectedTaskIds: quickIds }));
+      return;
+    }
     const section = sections.find(s => s.id === selectionMode.sectionId);
     if (!section) return;
     const taskIds = section.data.map(t => t.id);
@@ -720,6 +732,7 @@ export default function BoardScreen({ route, navigation }) {
   };
 
   const handleCompleteSelected = () => {
+    if (!selectionMode.selectedTaskIds || selectionMode.selectedTaskIds.length === 0) return;
     setConfirmConfig({
       isVisible: true,
       title: t('Complete Tasks'),
@@ -740,7 +753,9 @@ export default function BoardScreen({ route, navigation }) {
   };
 
   const handleDeleteSelected = () => {
-    const selectedTasksObjects = boardTasks.filter(t => selectionMode.selectedTaskIds.includes(t.id));
+    if (!selectionMode.selectedTaskIds || selectionMode.selectedTaskIds.length === 0) return;
+    const selectedIdSet = new Set(selectionMode.selectedTaskIds.map(String));
+    const selectedTasksObjects = boardTasks.filter(t => t && selectedIdSet.has(String(t.id ?? t._id)));
     const count = selectedTasksObjects.length;
     setConfirmConfig({
       isVisible: true,
@@ -772,7 +787,11 @@ export default function BoardScreen({ route, navigation }) {
   const handleShareSelected = async () => {
     try {
       const selectedIdSet = new Set(selectionMode.selectedTaskIds.map(String));
-      const selectedTasksObjects = boardTasks.filter(t => t && selectedIdSet.has(String(t.id || t._id)));
+      let selectedTasksObjects = boardTasks.filter(t => t && selectedIdSet.has(String(t.id ?? t._id)));
+      if (isQuickListBoard) {
+        selectedTasksObjects = sortQuickListItems(selectedTasksObjects).filter(t => String(t.taskname || '').trim());
+      }
+      if (selectedTasksObjects.length === 0) return;
       const shareMessage = formatMultipleItemsForShare(selectedTasksObjects, {
         board: activeBoard,
         boards,
@@ -863,9 +882,10 @@ export default function BoardScreen({ route, navigation }) {
       if (!prev.isActive) {
         return { isActive: true, sectionId, selectedTaskIds: [taskId] };
       }
-      const exists = prev.selectedTaskIds.includes(taskId);
+      const targetStr = String(taskId);
+      const exists = prev.selectedTaskIds.some(id => String(id) === targetStr);
       const newSelected = exists
-        ? prev.selectedTaskIds.filter(id => id !== taskId)
+        ? prev.selectedTaskIds.filter(id => String(id) !== targetStr)
         : [...prev.selectedTaskIds, taskId];
       return {
         ...prev,
@@ -2100,6 +2120,29 @@ export default function BoardScreen({ route, navigation }) {
     }
   }, [dispatch, showToast, t]);
 
+  const handleQuickListShareAll = useCallback(async (orderedQuickItems) => {
+    try {
+      const validItems = sortQuickListItems(orderedQuickItems || boardTasks)
+        .filter(item => item && String(item.taskname || '').trim());
+      if (validItems.length === 0) return;
+      const shareMessage = formatMultipleItemsForShare(validItems, {
+        board: activeBoard,
+        boards,
+        currencyCode: currencySetting,
+        boardCurrencies,
+        habitStreakMode,
+        langCode: i18n?.language,
+        t,
+      });
+      if (!shareMessage) return;
+      await Share.share({ message: shareMessage });
+    } catch (error) {
+      if (error?.message !== 'User did not share') {
+        console.log(error);
+      }
+    }
+  }, [activeBoard, boardCurrencies, boardTasks, boards, currencySetting, habitStreakMode, i18n?.language, t]);
+
   const handleVoiceCreateConfirm = useCallback((draftItems, parsedMeta) => {
     if (!Array.isArray(draftItems) || draftItems.length === 0) return;
     const nowIso = new Date().toISOString();
@@ -2248,7 +2291,12 @@ export default function BoardScreen({ route, navigation }) {
                         : colors.bgCard,
                     }
                   ]}
-                  onPress={() => dispatch(setActiveBoardId(bId))}
+                  onPress={() => {
+                    if (selectionMode.isActive) {
+                      setSelectionMode({ isActive: false, sectionId: null, selectedTaskIds: [] });
+                    }
+                    dispatch(setActiveBoardId(bId));
+                  }}
                   onLongPress={() => handleBoardOptions(board)}
                   onContextMenu={(e) => {
                     if (e && e.preventDefault) e.preventDefault();
@@ -2293,6 +2341,10 @@ export default function BoardScreen({ route, navigation }) {
           tasks={boardTasks}
           colors={colors}
           isDark={isDark}
+          isSelectionMode={selectionMode.isActive}
+          selectedTaskIdsSet={selectedTaskIdsSet}
+          onToggleSelect={handleToggleSelectTask}
+          onShareAll={handleQuickListShareAll}
           onAddItem={handleQuickListAddItem}
           onUpdateItemText={handleQuickListUpdateText}
           onToggleItem={handleQuickListToggle}

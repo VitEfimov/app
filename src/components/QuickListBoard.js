@@ -9,7 +9,7 @@ import {
   Platform,
   Keyboard,
 } from 'react-native';
-import Svg, { Path, Circle } from 'react-native-svg';
+import Svg, { Path, Circle, Rect, Polyline } from 'react-native-svg';
 import { useTranslation } from 'react-i18next';
 import { HapticHelper } from '../utils/hapticHelper';
 import { A11yHelper } from '../utils/a11yHelper';
@@ -24,6 +24,27 @@ const IconCheckCircle = ({ color = '#5D45DB', size = 20 }) => (
   <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
     <Path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
     <Path d="M22 4L12 14.01l-3-3" />
+  </Svg>
+);
+
+const IconSquare = ({ color = '#999', size = 20 }) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <Rect x="3" y="3" width="18" height="18" rx="4" ry="4" />
+  </Svg>
+);
+
+const IconCheckSquare = ({ color = '#5D45DB', size = 20 }) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+    <Rect x="3" y="3" width="18" height="18" rx="4" ry="4" fill={`${color}1F`} />
+    <Polyline points="8.5 12 11 14.5 16 9.5" />
+  </Svg>
+);
+
+const IconShare = ({ color = '#5D45DB', size = 16 }) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+    <Path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+    <Polyline points="16 6 12 2 8 6" />
+    <Path d="M12 2v13" />
   </Svg>
 );
 
@@ -67,15 +88,24 @@ const QuickListRow = React.memo(({
   accentColor,
   colors,
   placeholder,
+  isSelectionMode = false,
+  isSelected = false,
+  isEditing = false,
+  shouldAutoFocus = false,
   inputRefCallback,
   onRowLayout,
   onFocusItem,
+  onStartEdit,
+  onEndEdit,
   onToggle,
   onSaveText,
   onDelete,
   onBlurEmpty,
+  onLongPressItem,
+  onToggleSelectItem,
 }) => {
-  const itemId = String(item.id || item._id);
+  const rawItemId = item.id ?? item._id;
+  const itemId = String(rawItemId);
   const [draftText, setDraftText] = useState(item.taskname || '');
   const lastSavedRef = useRef(item.taskname || '');
   const debounceRef = useRef(null);
@@ -114,6 +144,7 @@ const QuickListRow = React.memo(({
     }
     const trimmed = draftText.trim();
     if (!trimmed) {
+      if (onEndEdit) onEndEdit(itemId);
       onBlurEmpty(itemId);
       return;
     }
@@ -121,6 +152,7 @@ const QuickListRow = React.memo(({
       lastSavedRef.current = trimmed;
       onSaveText(itemId, trimmed);
     }
+    if (onEndEdit) onEndEdit(itemId);
   };
 
   const handleSubmit = () => {
@@ -130,6 +162,7 @@ const QuickListRow = React.memo(({
     }
     const trimmed = draftText.trim();
     if (!trimmed) {
+      if (onEndEdit) onEndEdit(itemId);
       onBlurEmpty(itemId, { fromSubmit: true });
       return;
     }
@@ -137,15 +170,85 @@ const QuickListRow = React.memo(({
       lastSavedRef.current = trimmed;
       onSaveText(itemId, trimmed);
     }
+    if (onEndEdit) onEndEdit(itemId);
     // Pressing Done/Enter on keyboard finishes editing this item in place (just like Subtasks in Edit Task)
     // and never creates a new task or jumps to the bottom.
   };
+
+  const handleLongPress = () => {
+    if (!onLongPressItem) return;
+    if (debounceRef.current) {
+      clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
+    const trimmed = draftText.trim();
+    if (trimmed && trimmed !== lastSavedRef.current) {
+      lastSavedRef.current = trimmed;
+      onSaveText(itemId, trimmed);
+    }
+    onLongPressItem(rawItemId);
+  };
+
+  const handleRowSelectionPress = () => {
+    if (!onToggleSelectItem) return;
+    HapticHelper.trigger('light');
+    onToggleSelectItem(rawItemId);
+  };
+
+  if (isSelectionMode) {
+    return (
+      <TouchableOpacity
+        testID={`quick_list_item_${itemId}`}
+        accessible={true}
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: isSelected }}
+        accessibilityLabel={`${draftText || placeholder}${isSelected ? ', selected' : ''}`}
+        activeOpacity={0.75}
+        onPress={handleRowSelectionPress}
+        onLayout={() => {
+          if (onRowLayout) onRowLayout(itemId);
+        }}
+        style={[
+          styles.itemRow,
+          styles.itemRowSelectable,
+          { borderBottomColor: colors.borderColor || colors.outlineVariant },
+          isSelected && { backgroundColor: `${accentColor}1A` },
+        ]}
+      >
+        <View
+          testID={`quick_list_select_check_${itemId}`}
+          style={styles.checkBtn}
+        >
+          {isSelected ? (
+            <IconCheckSquare color={accentColor} size={21} />
+          ) : (
+            <IconSquare color={colors.onSurfaceVariant || colors.textSecondary} size={21} />
+          )}
+        </View>
+
+        <Text
+          numberOfLines={3}
+          style={[
+            styles.itemText,
+            { color: colors.textPrimary },
+            isCompleted && styles.itemInputCompleted,
+          ]}
+        >
+          {draftText || placeholder}
+        </Text>
+      </TouchableOpacity>
+    );
+  }
 
   return (
     <View
       testID={`quick_list_item_${itemId}`}
       onLayout={() => {
         if (onRowLayout) onRowLayout(itemId);
+      }}
+      onContextMenu={(e) => {
+        if (e && e.preventDefault) e.preventDefault();
+        handleLongPress();
       }}
       style={[
         styles.itemRow,
@@ -158,6 +261,8 @@ const QuickListRow = React.memo(({
         accessibilityRole="checkbox"
         accessibilityState={{ checked: isCompleted }}
         accessibilityLabel={isCompleted ? 'Mark item incomplete' : 'Mark item complete'}
+        delayLongPress={300}
+        onLongPress={handleLongPress}
         onPress={() => {
           const next = !isCompleted;
           HapticHelper.trigger(next ? 'success' : 'light');
@@ -174,35 +279,65 @@ const QuickListRow = React.memo(({
         )}
       </TouchableOpacity>
 
-      <TextInput
-        ref={(node) => inputRefCallback(itemId, node)}
-        testID={`quick_list_input_${itemId}`}
-        accessible={true}
-        accessibilityRole="text"
-        accessibilityLabel={draftText || placeholder}
-        style={[
-          styles.itemInput,
-          { color: colors.textPrimary },
-          isCompleted && styles.itemInputCompleted,
-        ]}
-        value={draftText}
-        onChangeText={handleChangeText}
-        onFocus={() => {
-          if (onFocusItem) onFocusItem(itemId);
-        }}
-        onBlur={handleBlur}
-        onSubmitEditing={handleSubmit}
-        placeholder={placeholder}
-        placeholderTextColor={colors.onSurfaceVariant || colors.textSecondary}
-        returnKeyType="done"
-        blurOnSubmit={true}
-      />
+      {isEditing ? (
+        <TextInput
+          ref={(node) => inputRefCallback(itemId, node)}
+          testID={`quick_list_input_${itemId}`}
+          accessible={true}
+          accessibilityRole="text"
+          accessibilityLabel={draftText || placeholder}
+          autoFocus={shouldAutoFocus}
+          style={[
+            styles.itemInput,
+            { color: colors.textPrimary },
+            isCompleted && styles.itemInputCompleted,
+          ]}
+          value={draftText}
+          onChangeText={handleChangeText}
+          onFocus={() => {
+            if (onFocusItem) onFocusItem(itemId);
+          }}
+          onBlur={handleBlur}
+          onSubmitEditing={handleSubmit}
+          placeholder={placeholder}
+          placeholderTextColor={colors.onSurfaceVariant || colors.textSecondary}
+          returnKeyType="done"
+          blurOnSubmit={true}
+        />
+      ) : (
+        <TouchableOpacity
+          testID={`quick_list_text_${itemId}`}
+          accessible={true}
+          accessibilityRole="button"
+          accessibilityLabel={draftText || placeholder}
+          accessibilityHint="Tap to edit, long press to select items"
+          activeOpacity={0.7}
+          delayLongPress={300}
+          onPress={() => {
+            if (onStartEdit) onStartEdit(itemId);
+          }}
+          onLongPress={handleLongPress}
+          style={styles.itemTextTouchable}
+        >
+          <Text
+            style={[
+              styles.itemText,
+              { color: draftText ? colors.textPrimary : (colors.onSurfaceVariant || colors.textSecondary) },
+              isCompleted && styles.itemInputCompleted,
+            ]}
+          >
+            {draftText || placeholder}
+          </Text>
+        </TouchableOpacity>
+      )}
 
       <TouchableOpacity
         testID={`quick_list_delete_${itemId}`}
         accessible={true}
         accessibilityRole="button"
         accessibilityLabel="Delete item"
+        delayLongPress={300}
+        onLongPress={handleLongPress}
         onPress={() => {
           if (debounceRef.current) clearTimeout(debounceRef.current);
           HapticHelper.trigger('light');
@@ -223,6 +358,10 @@ export default function QuickListBoard({
   tasks = [],
   colors,
   isDark,
+  isSelectionMode = false,
+  selectedTaskIdsSet = null,
+  onToggleSelect,
+  onShareAll,
   onAddItem,
   onUpdateItemText,
   onToggleItem,
@@ -230,6 +369,7 @@ export default function QuickListBoard({
   onClearCompleted,
 }) {
   const { t } = useTranslation();
+  const [editingItemId, setEditingItemId] = useState(null);
   const inputRefs = useRef(new Map());
   const laidOutRowsRef = useRef(new Set());
   const contentSizeReadyForIdRef = useRef(null);
@@ -377,6 +517,7 @@ export default function QuickListBoard({
       pendingScrollToEndRef.current = false;
       const activeId = focusedItemIdRef.current;
       focusedItemIdRef.current = null;
+      setEditingItemId(null);
       if (activeId) {
         const activeNode = inputRefs.current.get(String(activeId));
         if (activeNode && typeof activeNode.blur === 'function') {
@@ -505,12 +646,51 @@ export default function QuickListBoard({
     emptyBlurTimersRef.current.set(idStr, timerId);
   }, [onDeleteItem]);
 
+  useEffect(() => {
+    if (isSelectionMode) {
+      setEditingItemId(null);
+      focusedItemIdRef.current = null;
+      pendingFocusIdRef.current = null;
+      try { Keyboard?.dismiss?.(); } catch (e) {}
+    }
+  }, [isSelectionMode]);
+
+  const handleStartEdit = useCallback((itemId) => {
+    if (isSelectionMode) return;
+    setEditingItemId(String(itemId));
+  }, [isSelectionMode]);
+
+  const handleEndEdit = useCallback((itemId) => {
+    const idStr = String(itemId);
+    setEditingItemId((prev) => (prev === idStr ? null : prev));
+  }, []);
+
+  const handleLongPressItem = useCallback((rawItemId) => {
+    if (!onToggleSelect) return;
+    setEditingItemId(null);
+    focusedItemIdRef.current = null;
+    pendingFocusIdRef.current = null;
+    try { Keyboard?.dismiss?.(); } catch (e) {}
+    HapticHelper.trigger('medium');
+    onToggleSelect(rawItemId, 'quick_list');
+  }, [onToggleSelect]);
+
+  const handleToggleSelectItem = useCallback((rawItemId) => {
+    if (!onToggleSelect) return;
+    onToggleSelect(rawItemId, 'quick_list');
+  }, [onToggleSelect]);
+
   const handleClearCompleted = useCallback(() => {
     if (completedItems.length === 0) return;
     HapticHelper.trigger('medium');
     const ids = completedItems.map(it => it.id || it._id).filter(Boolean);
     onClearCompleted(ids);
   }, [completedItems, onClearCompleted]);
+
+  const shareableItemCount = useMemo(
+    () => orderedItems.filter(it => Boolean(String(it?.taskname || '').trim())).length,
+    [orderedItems]
+  );
 
   return (
     <ScrollView
@@ -542,24 +722,48 @@ export default function QuickListBoard({
             </Text>
           </View>
 
-          {completedCount > 0 && (
-            <TouchableOpacity
-              testID="quick_list_clear_completed_btn"
-              accessible={true}
-              accessibilityRole="button"
-              accessibilityLabel={t('Clear completed') || 'Clear completed'}
-              activeOpacity={0.75}
-              onPress={handleClearCompleted}
-              style={[
-                styles.clearBtn,
-                { backgroundColor: clearBtnBg },
-              ]}
-            >
-              <Text style={[styles.clearBtnText, { color: clearBtnTextColor }]}>
-                {t('Clear completed') || 'Clear completed'} ({completedCount})
-              </Text>
-            </TouchableOpacity>
-          )}
+          <View style={styles.summaryActions}>
+            {completedCount > 0 && !isSelectionMode && (
+              <TouchableOpacity
+                testID="quick_list_clear_completed_btn"
+                accessible={true}
+                accessibilityRole="button"
+                accessibilityLabel={t('Clear completed') || 'Clear completed'}
+                activeOpacity={0.75}
+                onPress={handleClearCompleted}
+                style={[
+                  styles.clearBtn,
+                  { backgroundColor: clearBtnBg },
+                ]}
+              >
+                <Text style={[styles.clearBtnText, { color: clearBtnTextColor }]}>
+                  {t('Clear completed') || 'Clear completed'} ({completedCount})
+                </Text>
+              </TouchableOpacity>
+            )}
+
+            {shareableItemCount > 0 && !isSelectionMode && onShareAll && (
+              <TouchableOpacity
+                testID="quick_list_share_btn"
+                accessible={true}
+                accessibilityRole="button"
+                accessibilityLabel={t('Share') || 'Share'}
+                activeOpacity={0.75}
+                onPress={() => {
+                  HapticHelper.trigger('light');
+                  try { Keyboard?.dismiss?.(); } catch (e) {}
+                  onShareAll(orderedItems);
+                }}
+                style={[
+                  styles.shareHeaderBtn,
+                  { backgroundColor: addButtonBg },
+                ]}
+                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+              >
+                <IconShare color={addButtonTextColor} size={15} />
+              </TouchableOpacity>
+            )}
+          </View>
         </View>
 
         <View
@@ -595,7 +799,15 @@ export default function QuickListBoard({
           </View>
         ) : (
           orderedItems.map((item) => {
-            const itemId = String(item.id || item._id);
+            const rawItemId = item.id ?? item._id;
+            const itemId = String(rawItemId);
+            const isSelected = Boolean(
+              selectedTaskIdsSet &&
+              (selectedTaskIdsSet.has(rawItemId) || selectedTaskIdsSet.has(itemId))
+            );
+            const isDraftEmpty = !String(item.taskname || '').trim();
+            const isRowEditing = !isSelectionMode && (editingItemId === itemId || isDraftEmpty);
+            const shouldAutoFocus = editingItemId === itemId && pendingFocusIdRef.current !== itemId;
             return (
               <QuickListRow
                 key={itemId}
@@ -603,34 +815,44 @@ export default function QuickListBoard({
                 accentColor={accentColor}
                 colors={colors}
                 placeholder={t('List item...') || 'List item...'}
+                isSelectionMode={isSelectionMode}
+                isSelected={isSelected}
+                isEditing={isRowEditing}
+                shouldAutoFocus={shouldAutoFocus}
                 inputRefCallback={registerInputRef}
                 onRowLayout={handleRowLayout}
                 onFocusItem={handleFocusItem}
+                onStartEdit={handleStartEdit}
+                onEndEdit={handleEndEdit}
                 onToggle={onToggleItem}
                 onSaveText={onUpdateItemText}
                 onDelete={onDeleteItem}
                 onBlurEmpty={handleBlurEmpty}
+                onLongPressItem={handleLongPressItem}
+                onToggleSelectItem={handleToggleSelectItem}
               />
             );
           })
         )}
 
-        <TouchableOpacity
-          testID="quick_list_add_item_btn"
-          accessible={true}
-          accessibilityRole="button"
-          accessibilityLabel={t('Add item') || 'Add item'}
-          activeOpacity={0.75}
-          onPress={handleAddNewItem}
-          style={[
-            styles.addItemBtn,
-            { backgroundColor: addButtonBg },
-          ]}
-        >
-          <Text style={[styles.addItemBtnText, { color: addButtonTextColor }]}>
-            + {t('Add item') || 'Add item'}
-          </Text>
-        </TouchableOpacity>
+        {!isSelectionMode && (
+          <TouchableOpacity
+            testID="quick_list_add_item_btn"
+            accessible={true}
+            accessibilityRole="button"
+            accessibilityLabel={t('Add item') || 'Add item'}
+            activeOpacity={0.75}
+            onPress={handleAddNewItem}
+            style={[
+              styles.addItemBtn,
+              { backgroundColor: addButtonBg },
+            ]}
+          >
+            <Text style={[styles.addItemBtnText, { color: addButtonTextColor }]}>
+              + {t('Add item') || 'Add item'}
+            </Text>
+          </TouchableOpacity>
+        )}
       </View>
     </ScrollView>
   );
@@ -662,6 +884,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'baseline',
     gap: 6,
+  },
+  summaryActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  shareHeaderBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   summaryCount: {
     fontSize: 16,
@@ -712,11 +946,25 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     paddingVertical: 2,
   },
+  itemRowSelectable: {
+    borderRadius: 8,
+    paddingHorizontal: 6,
+    marginHorizontal: -6,
+  },
   checkBtn: {
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 10,
     paddingVertical: 6,
+  },
+  itemTextTouchable: {
+    flex: 1,
+    paddingVertical: 10,
+    justifyContent: 'center',
+  },
+  itemText: {
+    fontSize: 15,
+    lineHeight: 21,
   },
   itemInput: {
     flex: 1,
