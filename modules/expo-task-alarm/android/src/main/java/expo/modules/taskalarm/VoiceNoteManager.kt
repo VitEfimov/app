@@ -43,6 +43,17 @@ class VoiceNoteManager(
     private const val WAVEFORM_BARS = 36
     // Pre-amp gain boost (2.8x) with soft-knee tanh limiter so quiet speech is captured clearly
     private const val PREAMP_GAIN = 2.8
+    // 5-minute safety cap for voice notes to protect device storage
+    private const val MAX_RECORDING_DURATION_MS = 5L * 60L * 1000L
+
+    fun isOnDeviceSpeechAvailable(context: Context): Boolean {
+      return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        try {
+          SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+        } catch (_: Throwable) {
+          false
+        }
+    }
   }
 
   private val mainHandler = Handler(Looper.getMainLooper())
@@ -66,6 +77,7 @@ class VoiceNoteManager(
   private var speechRecognizer: SpeechRecognizer? = null
   private var currentLanguageTag: String? = null
   private var currentSecondaryLanguageTag: String? = null
+  private var currentOfflineOnly: Boolean = false
   private var speechSegmentStartMs: Long = 0L
   private val finalizedSentences = ArrayList<String>()
   private var currentPartialTranscript: String = ""
@@ -261,16 +273,32 @@ class VoiceNoteManager(
     return true
   }
 
-  fun startStandaloneSpeech(languageTag: String?, secondaryLanguageTag: String? = null): Boolean {
+  fun startStandaloneSpeech(
+    languageTag: String?,
+    secondaryLanguageTag: String? = null,
+    offlineOnly: Boolean = false
+  ): Boolean {
     stopAndCleanupInternal(deleteFiles = false)
+    val onDeviceOk = isOnDeviceSpeechAvailable(context)
+    if (offlineOnly && !onDeviceOk) {
+      emitEvent(
+        mapOf(
+          "type" to "speech_error",
+          "code" to "OFFLINE_UNAVAILABLE",
+          "message" to "On-device OS speech recognition is unavailable on this device. Download Whisper for offline dictation or disable Offline-Only mode."
+        )
+      )
+      return false
+    }
     finalizedSentences.clear()
     currentPartialTranscript = ""
     currentLanguageTag = languageTag
     currentSecondaryLanguageTag = secondaryLanguageTag
+    currentOfflineOnly = offlineOnly
     isStandaloneSpeech.set(true)
     isRecording.set(false)
     isPaused.set(false)
-    startSpeechRecognizerOnMainThread(languageTag, secondaryLanguageTag)
+    startSpeechRecognizerOnMainThread(languageTag, secondaryLanguageTag, offlineOnly)
     return true
   }
 
@@ -346,23 +374,56 @@ class VoiceNoteManager(
             "isPaused" to isPaused.get()
           )
         )
+
+        if (getCurrentDurationMs() >= MAX_RECORDING_DURATION_MS) {
+          Log.w(TAG, "Max voice note duration reached ($MAX_RECORDING_DURATION_MS ms); stopping gracefully")
+          isRecording.set(false)
+          break
+        }
       }
       fos.flush()
     }
   }
 
-  private fun startSpeechRecognizerOnMainThread(languageTag: String?, secondaryLanguageTag: String? = null) {
+  private fun startSpeechRecognizerOnMainThread(
+    languageTag: String?,
+    secondaryLanguageTag: String? = null,
+    offlineOnly: Boolean = false
+  ) {
     mainHandler.post {
       try {
-        if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+        val useOnDevice = isOnDeviceSpeechAvailable(context)
+        if (offlineOnly && !useOnDevice) {
+          isStandaloneSpeech.set(false)
+          emitEvent(
+            mapOf(
+              "type" to "speech_error",
+              "code" to "OFFLINE_UNAVAILABLE",
+              "message" to "On-device OS speech recognition unavailable while Offline-Only mode is active."
+            )
+          )
+          return@post
+        }
+        if (!useOnDevice && !SpeechRecognizer.isRecognitionAvailable(context)) {
           Log.w(TAG, "SpeechRecognizer is not available on this device")
           return@post
         }
 
         destroySpeechRecognizer()
 
-        val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
+        val recognizer = if (useOnDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+          SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+        } else {
+          SpeechRecognizer.createSpeechRecognizer(context)
+        }
         speechRecognizer = recognizer
+
+        emitEvent(
+          mapOf(
+            "type" to "speech_mode",
+            "mode" to if (useOnDevice) "on_device" else "cloud"
+          )
+        )
 
         val lang = if (!languageTag.isNullOrBlank()) languageTag else Locale.getDefault().toLanguageTag()
         val secondaryLang = secondaryLanguageTag?.trim()?.takeIf { it.isNotEmpty() && !it.equals(lang, ignoreCase = true) }
@@ -373,6 +434,9 @@ class VoiceNoteManager(
           putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
           putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
           putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang)
+          if (useOnDevice || offlineOnly) {
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+          }
           // Android 14+ (API 34+) automatic dual-language switching & language detection telemetry
           if (secondaryLang != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val allowed = arrayListOf(lang, secondaryLang)
@@ -411,7 +475,7 @@ class VoiceNoteManager(
             if (isStandaloneSpeech.get() && error != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS && error != SpeechRecognizer.ERROR_CLIENT) {
               mainHandler.postDelayed({
                 if (isStandaloneSpeech.get()) {
-                  startSpeechRecognizerOnMainThread(currentLanguageTag, currentSecondaryLanguageTag)
+                  startSpeechRecognizerOnMainThread(currentLanguageTag, currentSecondaryLanguageTag, currentOfflineOnly)
                 }
               }, 180L)
             }

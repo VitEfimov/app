@@ -1,0 +1,157 @@
+{
+  "fixedNowIso": "2026-12-19T13:00:00",
+  "boards": [
+    { "id": "main", "name": "Main", "type": "standard" },
+    { "id": "pay_1", "name": "Payments", "type": "expenses" },
+    { "id": "groc_1", "name": "Groceries", "type": "grocery" },
+    { "id": "ql_1", "name": "Quick List", "type": "simple_list" },
+    { "id": "bday_1", "name": "Birthdays", "type": "birthdays" }
+  ],
+  "cases": [
+    {
+      "id": "CMD-A-EN-PAYMENTS",
+      "lang": "en",
+      "activeBoardId": "main",
+      "input": "Add a task to my Payments board tomorrow at 3 PM, high priority, remind me 15 minutes before, bank account payment 55 usd",
+      "expected": {
+        "mode": "single_task",
+        "targetBoardId": "pay_1",
+        "title": "Bank account payment",
+        "dateKey": "2026-12-20",
+        "time": "15:00",
+        "priority": "high",
+        "reminder": "15 min before",
+        "itemPrice": 55,
+        "itemCurrency": "USD"
+      }
+    },
+    {
+      "id": "CMD-B-EN-GROCERY-INTENT",
+      "lang": "en",
+      "activeBoardId": "main",
+      "input": "Buy milk, bread, eggs, two packs of coffee, and soap. Soap should be around twelve dollars.",
+      "expected": {
+        "mode": "batch_list",
+        "targetBoardId": "groc_1",
+        "items": [
+          { "title": "Milk", "itemQuantity": 1, "itemPrice": null },
+          { "title": "Bread", "itemQuantity": 1, "itemPrice": null },
+          { "title": "Eggs", "itemQuantity": 1, "itemPrice": null },
+          { "title": "Coffee", "itemQuantity": 2, "itemPrice": null },
+          { "title": "Soap", "itemQuantity": 1, "itemPrice": 12 }
+        ]
+      }
+    },
+    {
+      "id": "LANG-RU-TASK-AND-BOARD",
+      "lang": "ru",
+      "activeBoardId": "main",
+      "input": "Задача в доску Платежи: оплатить интернет завтра в 14:30 высокий приоритет 500 рублей",
+      "expected": {
+        "mode": "single_task",
+        "targetBoardId": "pay_1",
+        "dateKey": "2026-12-20",
+        "time": "14:30",
+        "priority": "high",
+        "itemPrice": 500,
+        "itemCurrency": "RUB"
+      }
+    },
+    {
+      "id": "LANG-ES-TASK",
+      "lang": "es",
+      "activeBoardId": "main",
+      "input": "Tarea: llamar al dentista mañana a las 10:30 prioridad alta",
+      "expected": {
+        "mode": "single_task",
+        "dateKey": "2026-12-20",
+        "time": "10:30",
+        "priority": "high"
+      }
+    },
+    {
+      "id": "LANG-DE-TASK",
+      "lang": "de",
+      "activeBoardId": "main",
+      "input": "Aufgabe: Zahnarzt anrufen morgen um 11:15 hohe Priorität",
+      "expected": {
+        "mode": "single_task",
+        "dateKey": "2026-12-20",
+        "time": "11:15",
+        "priority": "high"
+      }
+    },
+    {
+      "id": "LANG-FR-TASK",
+      "lang": "fr",
+      "activeBoardId": "main",
+      "input": "Tâche: appeler le dentiste demain à 15h45 priorité haute",
+      "expected": {
+        "mode": "single_task",
+        "dateKey": "2026-12-20",
+        "time": "15:45",
+        "priority": "high"
+      }
+    },
+    {
+      "id": "LANG-IT-TASK",
+      "lang": "it",
+      "activeBoardId": "main",
+      "input": "Attività: chiamare il medico domani alle 09:30 priorità alta",
+      "expected": {
+        "mode": "single_task",
+        "dateKey": "2026-12-20",
+        "time": "09:30",
+        "priority": "high"
+      }
+    },
+    {
+      "id": "LANG-ZH-TASK",
+      "lang": "zh",
+      "activeBoardId": "main",
+      "input": "任务：明天 中午 给医生打电话 高优先级",
+      "expected": {
+        "mode": "single_task",
+        "dateKey": "2026-12-20",
+        "time": "12:00",
+        "priority": "high"
+      }
+    },
+    {
+      "id": "LANG-JA-TASK",
+      "lang": "ja",
+      "activeBoardId": "main",
+      "input": "タスク：明日 14:00 歯医者へ電話 優先度高",
+      "expected": {
+        "mode": "single_task",
+        "dateKey": "2026-12-20",
+        "time": "14:00",
+        "priority": "high"
+      }
+    },
+    {
+      "id": "LANG-KO-TASK",
+      "lang": "ko",
+      "activeBoardId": "main",
+      "input": "할 일: 내일 정오 치과 전화 긴급",
+      "expected": {
+        "mode": "single_task",
+        "dateKey": "2026-12-20",
+        "time": "12:00",
+        "priority": "high"
+      }
+    },
+    {
+      "id": "LANG-HI-TASK",
+      "lang": "hi",
+      "activeBoardId": "main",
+      "input": "कार्य: कल दोपहर डॉक्टर को कॉल करें उच्च प्राथमिकता",
+      "expected": {
+        "mode": "single_task",
+        "dateKey": "2026-12-20",
+        "time": "12:00",
+        "priority": "high"
+      }
+    }
+  ]
+}

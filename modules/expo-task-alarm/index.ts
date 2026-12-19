@@ -370,15 +370,32 @@ export async function cancelVoiceNoteCapture(): Promise<boolean> {
   }
 }
 
-export async function startSpeechRecognition(languageTag?: string, secondaryLanguageTag?: string): Promise<boolean> {
+export async function isOnDeviceSpeechAvailableAsync(): Promise<boolean> {
+  if (!ExpoTaskAlarm || typeof ExpoTaskAlarm.isOnDeviceSpeechAvailable !== 'function') return false;
+  try {
+    return Boolean(await ExpoTaskAlarm.isOnDeviceSpeechAvailable());
+  } catch (_) {
+    return false;
+  }
+}
+
+export async function startSpeechRecognition(
+  languageTag?: string,
+  secondaryLanguageTag?: string,
+  offlineOnly: boolean = false
+): Promise<boolean> {
   if (!ExpoTaskAlarm || typeof ExpoTaskAlarm.startSpeechRecognition !== 'function') return false;
   try {
-    return await ExpoTaskAlarm.startSpeechRecognition(languageTag || null, secondaryLanguageTag || null);
+    return await ExpoTaskAlarm.startSpeechRecognition(languageTag || null, secondaryLanguageTag || null, offlineOnly);
   } catch (e) {
     try {
-      return await ExpoTaskAlarm.startSpeechRecognition(languageTag || null);
+      return await ExpoTaskAlarm.startSpeechRecognition(languageTag || null, secondaryLanguageTag || null);
     } catch (_) {
-      return false;
+      try {
+        return await ExpoTaskAlarm.startSpeechRecognition(languageTag || null);
+      } catch (__) {
+        return false;
+      }
     }
   }
 }

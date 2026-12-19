@@ -822,6 +822,14 @@ export function buildTaskFromWidgetCreateAction(
   };
 }
 
+let isConsumingWidgetActions = false;
+const processedWidgetActionIds = new Set();
+
+export function resetWidgetSyncDedupState() {
+  isConsumingWidgetActions = false;
+  processedWidgetActionIds.clear();
+}
+
 export async function consumePendingWidgetActionsAsync(
   store,
   dispatch,
@@ -831,6 +839,8 @@ export async function consumePendingWidgetActionsAsync(
   deleteTaskAction = null
 ) {
   if (Platform.OS !== 'android') return 0;
+  if (isConsumingWidgetActions) return 0;
+  isConsumingWidgetActions = true;
   let processed = 0;
   try {
     const pending = getPendingWidgetActions();
@@ -839,15 +849,31 @@ export async function consumePendingWidgetActionsAsync(
     const state = store.getState();
     const tasks = state?.taskReducer?.tasks || [];
     const boards = state?.userReducer?.boards || [];
+    const batchCreatedIds = new Set();
 
     for (const item of pending) {
       if (!item) continue;
+      const actionKey = String(
+        item.actionId ||
+          `${item.type || ''}|${item.taskId || ''}|${item.timestamp || item.createdAt || ''}|${item.title || ''}`
+      );
+      if (processedWidgetActionIds.has(actionKey)) {
+        continue;
+      }
+
       if (item.type === 'TOGGLE_TASK' && item.taskId) {
         const targetId = String(item.taskId);
         const completed = Boolean(item.completed);
         const existingTask = tasks.find(
           (t) => t && (String(t.id) === targetId || String(t._id) === targetId)
         );
+        // Conflict resolution: ignore stale widget toggle if app modified task more recently
+        const actionTs = Number(item.timestamp) || Date.parse(item.updatedAt || '') || 0;
+        const appUpdatedTs = existingTask?.lastUpdatedDate ? Date.parse(existingTask.lastUpdatedDate) : 0;
+        if (actionTs > 0 && appUpdatedTs > actionTs) {
+          processedWidgetActionIds.add(actionKey);
+          continue;
+        }
 
         dispatch(updateTaskAction({ taskId: targetId, completed }));
         if (completed && typeof cancelNotificationFn === 'function') {
@@ -855,6 +881,7 @@ export async function consumePendingWidgetActionsAsync(
             await cancelNotificationFn(existingTask?.notificationId, targetId);
           } catch (e) {}
         }
+        processedWidgetActionIds.add(actionKey);
         processed++;
       } else if (item.type === 'DELETE_TASK' && item.taskId) {
         const targetId = String(item.taskId);
@@ -871,12 +898,13 @@ export async function consumePendingWidgetActionsAsync(
             ? deleteTaskAction
             : require('../features/taskSlice').deleteTask;
         dispatch(resolveDeleteTask({ taskId: targetId }));
+        processedWidgetActionIds.add(actionKey);
         processed++;
       } else if (item.type === 'CREATE_TASK' && item.title) {
         const newId = String(item.taskId || `wtask_${Date.now()}`);
-        const alreadyExists = tasks.some(
-          (t) => t && (String(t.id) === newId || String(t._id) === newId)
-        );
+        const alreadyExists =
+          batchCreatedIds.has(newId) ||
+          tasks.some((t) => t && (String(t.id) === newId || String(t._id) === newId));
         if (!alreadyExists) {
           const resolveAddTask =
             typeof addTaskAction === 'function'
@@ -884,9 +912,15 @@ export async function consumePendingWidgetActionsAsync(
               : require('../features/taskSlice').addTask;
           const newTask = buildTaskFromWidgetCreateAction(item, { boards });
           dispatch(resolveAddTask({ task: newTask }));
+          batchCreatedIds.add(newId);
           processed++;
         }
+        processedWidgetActionIds.add(actionKey);
       }
+    }
+
+    if (processedWidgetActionIds.size > 200) {
+      processedWidgetActionIds.clear();
     }
 
     if (processed > 0) {
@@ -903,7 +937,10 @@ export async function consumePendingWidgetActionsAsync(
       syncWidgetsWithStore(store.getState(), true);
       clearPendingWidgetActions();
     }
-  } catch (e) {}
+  } catch (e) {
+  } finally {
+    isConsumingWidgetActions = false;
+  }
   return processed;
 }
 

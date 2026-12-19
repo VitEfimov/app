@@ -170,12 +170,79 @@ function findBoardByNameFuzzy(boards, rawQuery) {
     hit = boards.find((b) => b && (String(b.id) === 'main' || String(b.name || '').toLowerCase() === 'main'));
     if (hit) return hit;
   }
+  // Alias for Payments / Expenses / Платежи
+  if (/^(?:payments?|bills?|expenses?|платеж[ией]?|счет[аов]?|расход[ыов]?)$/i.test(q)) {
+    hit = boards.find((b) => b && String(b.type || '').toLowerCase() === 'expenses');
+    if (hit) return hit;
+  }
+  // Alias for Groceries / Shopping / Покупки / Продукты
+  if (/^(?:grocer(?:y|ies)|shopping|покупк[иа]?|продукт[ыов]?)$/i.test(q)) {
+    hit = boards.find((b) => b && ['grocery', 'shopping'].includes(String(b.type || '').toLowerCase()));
+    if (hit) return hit;
+  }
+  // Alias for Birthdays / Дни рождения
+  if (/^(?:birthdays?|дни\s+рождения|день\s+рождения)$/i.test(q)) {
+    hit = boards.find((b) => b && String(b.type || '').toLowerCase() === 'birthdays');
+    if (hit) return hit;
+  }
   // StartsWith / contains match
   hit = boards.find((b) => {
     const nm = String(b?.name || '').trim().toLowerCase();
     return nm && (nm.startsWith(q) || q.startsWith(nm));
   });
   return hit || null;
+}
+
+function escapeRegExp(str) {
+  return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Extracts natural-language board routing from anywhere in a voice command across languages:
+ * - "to my Payments board", "on the Work board", "in Groceries list", "board: Payments"
+ * - "в мою доску Платежи", "на доску Платежи", "доска: Платежи"
+ * - Direct user board name match: "add to Payments", "in Birthdays", "to Groceries"
+ */
+function extractBoardOverride(working, boards) {
+  if (!working || !Array.isArray(boards) || boards.length === 0) {
+    return { text: working, board: null };
+  }
+
+  const explicitPatterns = [
+    /(?:^|[\s,])(?:(?:add\s+)?(?:to|on|in|into|for|under)\s+)?(?:(?:my|the|this|our)\s+)?([A-Za-zА-Яа-яЁёÀ-ÖØ-öø-ÿ0-9 _&-]{2,28}?)\s+(?:board|list)(?=$|[\s,.:;!?])/i,
+    /(?:^|[\s,])(?:(?:on|in|to|into)\s+)?(?:(?:my|the|this)\s+)?(?:board|list)\s*:?\s*([A-Za-zА-Яа-яЁёÀ-ÖØ-öø-ÿ0-9 _&-]{2,28})(?=$|[\s,.:;!?])/i,
+    /(?:^|[\s,])(?:(?:в|на)\s+)?(?:(?:мою|мой|эту|этот|нашу|наш)\s+)?(?:доск[ауе]|список)\s*:?\s*([A-Za-zА-Яа-яЁё0-9 _&-]{2,28}?)(?=$|[\s,.:;!?])/i,
+    /(?:^|[\s,])(?:(?:в|на)\s+)?(?:(?:мою|мой|эту|этот)\s+)?([A-Za-zА-Яа-яЁё0-9 _&-]{2,28}?)\s+(?:доск[ауе]|список)(?=$|[\s,.:;!?])/i,
+    /(?:^|[\s,])(?:(?:en|a)\s+(?:mi\s+|el\s+|la\s+)?(?:tablero|lista)\s+|(?:auf|in)\s+(?:mein(?:e|em)?\s+|das\s+|die\s+)?(?:board|liste)\s+|(?:dans|sur)\s+(?:mon\s+|ma\s+|le\s+|la\s+)?(?:tableau|liste)\s+|(?:nella|nel|su)\s+(?:mia\s+|mio\s+)?(?:bacheca|lista)\s+)([A-Za-zÀ-ÖØ-öø-ÿ0-9 _&-]{2,28}?)(?=$|[\s,.:;!?])/i,
+  ];
+
+  for (const re of explicitPatterns) {
+    const m = working.match(re);
+    if (m && m[1]) {
+      const candidate = findBoardByNameFuzzy(boards, m[1].trim());
+      if (candidate) {
+        return { text: working.replace(m[0], ' '), board: candidate };
+      }
+    }
+  }
+
+  const namedBoards = boards
+    .filter((b) => b && b.name && String(b.name).trim().length >= 2)
+    .sort((a, b) => String(b.name).length - String(a.name).length);
+
+  for (const b of namedBoards) {
+    const escaped = escapeRegExp(String(b.name).trim());
+    const directRe = new RegExp(
+      `(?:^|[\\s,])(?:(?:to|on|in|into|for|under|в|на|a|en|auf|dans|sur|nel|nella)\\s+)(?:(?:my|the|this|our|мою|мой|эту|этот|mi|el|la|mein|meine|mon|ma)\\s+)?${escaped}(?:\\s+(?:board|list|доск[ауе]|список))?(?=$|[\\s,.;!?])`,
+      'i'
+    );
+    const m = working.match(directRe);
+    if (m) {
+      return { text: working.replace(m[0], ' '), board: b };
+    }
+  }
+
+  return { text: working, board: null };
 }
 
 // Conversational fillers, leading action verbs & misheard grocery-list preambles to strip from dictated list chunks (EN & RU)
@@ -229,9 +296,9 @@ function parseSpokenPriceAndQty(itemText, boardType) {
   let price = undefined;
   let currency = undefined;
 
-  // 1. Spoken quantity with units: "2 packs", "2 bottles", "2 pcs", "x 2", "2 пачки", "2 штуки", "2 шт", "2 бутылки", "2 упаковки"
+  // 1. Spoken quantity with units: "2 packs of coffee", "2 packs", "2 bottles of water", "2 pcs", "x 2", "2 пачки", "2 штуки", "2 шт"
   if (isGrocery) {
-    const qtyUnitRe = /(?:^|\s)(\d+)\s*(?:packs?|pk|bottles?|cans?|boxes?|bags?|jars?|pcs?|pieces?|items?|units?|kg|lbs?|пач(?:ки|ек|ка|ку)?|упаков(?:ки|ок|ка|ку)?|бут(?:ылки|ылок|ылка|ылку)?|штук[иау]?|шт\.?|банок|банки|банка|кг)(?=$|\s|[,;.)])/i;
+    const qtyUnitRe = /(?:^|\s)(\d+)\s*(?:packs?|pk|bottles?|cans?|boxes?|bags?|jars?|cartons?|loaves?|bunches?|pcs?|pieces?|items?|units?|kg|lbs?|пач(?:ки|ек|ка|ку)?|упаков(?:ки|ок|ка|ку)?|бут(?:ылки|ылок|ылка|ылку)?|штук[иау]?|шт\.?|банок|банки|банка|кг)(?:\s+of\b)?(?=$|\s|[,;.)])/i;
     const qtyMatch = working.match(qtyUnitRe);
     if (qtyMatch) {
       const q = parseInt(qtyMatch[1], 10);
@@ -254,22 +321,22 @@ function parseSpokenPriceAndQty(itemText, boardType) {
     }
   }
 
-  // 2. Spoken price connectors: "by 4 dollars", "for 4 dollars", "around $30", "round $30", "about 30", "по 4 доллара", "около 30", "примерно 300 рублей"
+  // 2. Spoken price connectors: "should be around 12 dollars", "by 4 dollars", "around $30", "round $30", "55 usd", "по 4 доллара", "будет около 30"
   const spokenPricePatterns = [
-    // EN: "by/for/at/around/round/about/roughly/costs $4.50 dollars/bucks/euros/rubles/pounds"
+    // EN: "(should be / will be / is / costs) by/for/at/around/round/about/roughly $4.50 dollars/bucks/usd/euros/rubles/pounds"
     {
-      re: /(?:^|\s)(?:by|for|at|each|price:?|cost:?|costs?|costing|worth|around|round|about|approx(?:imately)?|roughly|nearly|almost|like|maybe|up\s+to|at\s+least|over|under)\s*([$€£¥₽₹₩])?\s*(\d+(?:[.,]\d{1,2})?)\s*(dollars?|dollards?|bucks?|usd|euros?|eur|rubles?|rub|pounds?|gbp)?(?:\s+each)?(?=$|\s|[,;.)])/i,
+      re: /(?:^|\s)(?:(?:(?:should|will|would|might|could|may)\s+be|is|are|was|goes\s+for)\s+)?(?:by|for|at|each|price:?|cost:?|costs?|costing|worth|around|round|about|approx(?:imately)?|roughly|nearly|almost|like|maybe|up\s+to|at\s+least|over|under)\s*([$€£¥₽₹₩])?\s*(\d+(?:[.,]\d{1,2})?)\s*(dollars?|dollards?|bucks?|usd|euros?|eur|rubles?|rub|pounds?|gbp)?(?:\s+each)?(?=$|\s|[,;.)])/i,
       symIdx: 1, numIdx: 2, wordIdx: 3,
       requireCurrencyUnlessPriceBoard: true,
     },
-    // EN: "4 dollars", "4.50 bucks", "4 euros" (without preposition)
+    // EN: "(should be / is) 4 dollars", "55 usd", "4.50 bucks", "4 euros" (without connector preposition)
     {
-      re: /(?:^|\s)(\d+(?:[.,]\d{1,2})?)\s*(dollars?|dollards?|bucks?|usd|euros?|eur|rubles?|rub|pounds?|gbp)(?:\s+each)?(?=$|\s|[,;.)])/i,
+      re: /(?:^|\s)(?:(?:(?:should|will|would|might|could|may)\s+be|is|are|was)\s+)?(\d+(?:[.,]\d{1,2})?)\s*(dollars?|dollards?|bucks?|usd|euros?|eur|rubles?|rub|pounds?|gbp)(?:\s+each)?(?=$|\s|[,;.)])/i,
       symIdx: -1, numIdx: 1, wordIdx: 2,
     },
-    // RU: "по/за/цена/около/примерно/стоит 4 доллара / 120 рублей / 5 евро"
+    // RU: "(будет / стоит) по/за/цена/около/примерно 4 доллара / 120 рублей / 5 евро"
     {
-      re: /(?:^|\s)(?:по|за|цена:?|стоит|около|примерно|приблизительно|где-то|до|от)\s*([$€£¥₽])?\s*(\d+(?:[.,]\d{1,2})?)\s*(доллар(?:а|ов|ами)?|бакс(?:а|ов)?|рубл(?:ей|я|ь)?|руб\.?|р\.?|евро|usd|eur|rub)?(?=$|\s|[,;.)])/i,
+      re: /(?:^|\s)(?:(?:будет|будут|может\s+быть|выходит|выйдет)\s+)?(?:по|за|цена:?|стоит|стоят|около|примерно|приблизительно|где-то|до|от)\s*([$€£¥₽])?\s*(\d+(?:[.,]\d{1,2})?)\s*(доллар(?:а|ов|ами)?|бакс(?:а|ов)?|рубл(?:ей|я|ь)?|руб\.?|р\.?|евро|usd|eur|rub)?(?=$|\s|[,;.)])/i,
       symIdx: 1, numIdx: 2, wordIdx: 3,
       requireCurrencyUnlessPriceBoard: true,
     },
@@ -431,6 +498,24 @@ export function cleanAndMergeBatchItems(rawItems, defaultBoardType = 'grocery') 
       itemPrice: finalPrice,
       itemCurrency: finalCurrency,
     };
+
+    // Back-patch an earlier item in the same batch when a follow-up sentence specifies its price/qty
+    // (e.g. "Buy milk, bread, eggs, and soap. Soap should be around twelve dollars." -> updates Soap to $12)
+    const currKey = String(nextEntry.title || '').trim().toLowerCase();
+    const existingSameIdx = currKey
+      ? merged.findIndex((m) => String(m?.title || '').trim().toLowerCase() === currKey)
+      : -1;
+    if (existingSameIdx >= 0 && (Number(nextEntry.itemPrice) > 0 || Number(nextEntry.itemQuantity) > 1)) {
+      const target = merged[existingSameIdx];
+      if (Number(nextEntry.itemPrice) > 0 && !(Number(target.itemPrice) > 0)) {
+        target.itemPrice = nextEntry.itemPrice;
+        if (nextEntry.itemCurrency && !target.itemCurrency) target.itemCurrency = nextEntry.itemCurrency;
+      }
+      if (Number(nextEntry.itemQuantity) > 1 && !(Number(target.itemQuantity) > 1)) {
+        target.itemQuantity = nextEntry.itemQuantity;
+      }
+      continue;
+    }
 
     // Collapse verbal self-corrections / refinements: e.g. "Add milk, organic milk $15" -> "Organic milk" ($15)
     const prev = merged[merged.length - 1];
@@ -888,10 +973,34 @@ export function parseVoiceCommand(rawText, options = {}) {
     }
   }
 
-  // 2. If not explicitly triggered, check if user is already on a Grocery / Quick List / Packing board
+  // 2. If not explicitly triggered, check for natural shopping-verb intent across all 10 languages
+  //    (e.g. "Buy milk, bread, eggs, two packs of coffee, and soap. Soap should be around twelve dollars.")
+  const hasExplicitSingleTaskPrefix = /^(?:(?:create|add|new|make)\s+(?:a\s+|an\s+|the\s+)?task|remind\s+me|(?:создать|добавить|новая)\s+задач[ау]|напомни(?:ть)?)/i.test(body);
+  if (!explicitListTriggered && !hasExplicitSingleTaskPrefix) {
+    const shoppingIntentRe = /^(?:(?:(?:i|we)\s+need\s+to|need\s+to|please|go|let's|надо|нужно|необходимо|пожалуйста)\s+)?(?:buy|shop\s+for|grab|pick\s+up|purchase|купи(?:ть)?|взять|возьми(?:те)?|закупить|comprar|kaufen|einkaufen|acheter|comprare|买|购买|買う|사기|사다|खरीदना|खरीदें)\s+(.+)$/i;
+    const shopMatch = body.match(shoppingIntentRe);
+    if (shopMatch && shopMatch[1] && shopMatch[1].trim().length > 0) {
+      const shopBody = shopMatch[1].trim();
+      const candidateItems = splitVoiceListItems(shopBody);
+      const hasScheduleKeywords = /\b(?:at\s+\d|tomorrow|today|priority|alarm|remind\s+me|завтра|сегодня|приоритет|будильник)\b/i.test(shopBody);
+      const hasMultiItems = candidateItems.length >= 2;
+      const hasGroceryQtyOrPrice = /\b(?:packs?|bottles?|cans?|boxes?|bags?|dollars?|bucks?|пач(?:ки|ек|ка)|доллар|рубл)\b|[$€£₽]/i.test(shopBody);
+      if (hasMultiItems || (hasGroceryQtyOrPrice && !hasScheduleKeywords)) {
+        explicitListTriggered = true;
+        mode = 'batch_list';
+        body = shopBody;
+        const matchedGrocery = findBoardByType(boards, ['grocery', 'shopping']);
+        if (matchedGrocery) {
+          targetBoard = matchedGrocery;
+        }
+      }
+    }
+  }
+
+  // 2b. Check if user is already on a Grocery / Quick List / Packing board
   const activeType = String(activeBoard.type || 'standard').toLowerCase();
   const isActiveBatchBoard = ['grocery', 'shopping', 'simple_list', 'quick_list', 'packing'].includes(activeType);
-  if (!explicitListTriggered && isActiveBatchBoard && !/^(?:task|create task|задача|создать задачу)\b/i.test(body)) {
+  if (!explicitListTriggered && isActiveBatchBoard && !hasExplicitSingleTaskPrefix) {
     mode = 'batch_list';
     targetBoard = activeBoard;
   }
@@ -958,6 +1067,24 @@ export function parseVoiceCommand(rawText, options = {}) {
         isQuickListItem: isQuickList,
       };
 
+      // Back-patch an earlier item in the same batch when a follow-up sentence specifies its price/qty
+      // (e.g. "Buy milk, bread, eggs, and soap. Soap should be around twelve dollars.")
+      const currKey = String(nextEntry.title || '').trim().toLowerCase();
+      const existingSameIdx = currKey
+        ? items.findIndex((it) => String(it?.title || '').trim().toLowerCase() === currKey)
+        : -1;
+      if (existingSameIdx >= 0 && (Number(nextEntry.itemPrice) > 0 || Number(nextEntry.itemQuantity) > 1)) {
+        const target = items[existingSameIdx];
+        if (Number(nextEntry.itemPrice) > 0 && !(Number(target.itemPrice) > 0)) {
+          target.itemPrice = nextEntry.itemPrice;
+          if (nextEntry.itemCurrency && !target.itemCurrency) target.itemCurrency = nextEntry.itemCurrency;
+        }
+        if (Number(nextEntry.itemQuantity) > 1 && !(Number(target.itemQuantity) > 1)) {
+          target.itemQuantity = nextEntry.itemQuantity;
+        }
+        continue;
+      }
+
       const prev = items[items.length - 1];
       if (prev && isRefinementOfPreviousItem(prev, nextEntry, hadExplicitCorrection)) {
         items[items.length - 1] = nextEntry;
@@ -984,26 +1111,22 @@ export function parseVoiceCommand(rawText, options = {}) {
   // 4. Single Task Mode — normalize spoken numbers & extract structured + natural slots
   let working = normalizeSpokenNumbers(body);
 
-  // Strip leading task prefixes across all 10 languages
+  // Strip leading task prefixes across all 10 languages (including "Add a task", "Create a task")
   working = working
-    .replace(/^(?:(?:create|add|new)\s+)?task\s*[:,-]?\s*/i, '')
+    .replace(/^(?:(?:create|add|new|make)\s+(?:a\s+|an\s+|the\s+)?)?task\s*[:,-]?\s*/i, '')
     .replace(/^remind\s+me\s+(?:to\s+)?/i, '')
-    .replace(/^(?:(?:создать|добавить|новая)\s+)?задач[ау]\s*[:,-]?\s*/i, '')
+    .replace(/^(?:(?:создать|добавить|добавь|новая|новую)\s+)?задач[ау]\s*[:,-]?\s*/i, '')
     .replace(/^напомни(?:ть)?\s*(?:мне\s+)?/i, '')
-    .replace(/^(?:tarea|aufgabe|tâche|attività|任务|タスク|할\s*일|कार्य)\s*[:：,-]?\s*/i, '')
+    .replace(/^(?:(?:crear|añadir)\s+(?:una\s+)?)?tarea\s*[:,-]?\s*/i, '')
+    .replace(/^(?:(?:neue\s+)?aufgabe|tâche|attività|任务|タスク|할\s*일|कार्य)\s*[:：,-]?\s*/i, '')
     .trim();
 
-  // Extract explicit board override: "board Payments", "доска Платежи"
+  // Extract explicit or natural board override: "to my Payments board", "on Work board", "board Payments", "доска Платежи"
   let resolvedBoard = targetBoard;
-  const boardMatch = working.match(
-    /(?:^|[\s,])(?:board\s*:?\s*|on\s+board\s+|доск[ауе]\s*:?\s*|на\s+доск[уе]\s+)([A-Za-zА-Яа-яЁё0-9 _-]{2,24})(?=$|[\s,.;!?])/i
-  );
-  if (boardMatch) {
-    const candidate = findBoardByNameFuzzy(boards, boardMatch[1]);
-    if (candidate) {
-      resolvedBoard = candidate;
-      working = working.replace(boardMatch[0], ' ');
-    }
+  const boardOverrideRes = extractBoardOverride(working, boards);
+  if (boardOverrideRes.board) {
+    resolvedBoard = boardOverrideRes.board;
+    working = boardOverrideRes.text;
   }
 
   // Extract Priority across all 10 languages
@@ -1106,6 +1229,9 @@ export function parseVoiceCommand(rawText, options = {}) {
     itemPrice = priceRes.itemPrice;
     itemCurrency = priceRes.itemCurrency;
     itemQuantity = priceRes.itemQuantity;
+    if (priceRes.itemPrice > 0 && priceRes.title) {
+      working = priceRes.title;
+    }
   }
 
   const finalTitle = capitalizeFirst(cleanResidualPunctuation(working)) || capitalizeFirst(trimmedRaw);

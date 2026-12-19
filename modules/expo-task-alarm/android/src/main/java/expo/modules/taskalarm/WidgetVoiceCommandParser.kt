@@ -223,8 +223,29 @@ object WidgetVoiceCommandParser {
             }
         }
 
+        // 1b. Detect natural shopping-verb intent across languages ("Buy milk, bread, eggs, two packs of coffee, and soap...")
+        val hasSingleTaskPrefix = Regex("""^(?:(?:create|add|new|make)\s+(?:a\s+|an\s+|the\s+)?task|remind\s+me|(?:создать|добавить|новая)\s+задач[ау]|напомни(?:ть)?)""", RegexOption.IGNORE_CASE).containsMatchIn(working)
+        if (!isBatchList && !hasSingleTaskPrefix) {
+            val shopRe = Regex("""^(?:(?:(?:i|we)\s+need\s+to|need\s+to|please|go|let's|надо|нужно|пожалуйста)\s+)?(?:buy|shop\s+for|grab|pick\s+up|purchase|купи(?:ть)?|взять|возьми(?:те)?|comprar|kaufen|einkaufen|acheter|comprare|买|购买|買う|사기|खरीदना)\s+(.+)$""", RegexOption.IGNORE_CASE)
+            val shopM = shopRe.find(working)
+            if (shopM != null && shopM.groupValues[1].isNotBlank()) {
+                val shopBody = shopM.groupValues[1].trim()
+                val looksMulti = Regex("""[,;、，?!]|\b(?:and|next|also)\b|(?<![А-Яа-яЁё])(?:и|далее|ещ[её])(?![А-Яа-яЁё])""", RegexOption.IGNORE_CASE).containsMatchIn(shopBody)
+                if (looksMulti) {
+                    isBatchList = true
+                    working = shopBody
+                    val grocBoard = snapshot.boards.firstOrNull { it.type.equals("grocery", true) || it.type.equals("shopping", true) }
+                    if (grocBoard != null) {
+                        targetBoardId = grocBoard.id
+                        targetBoardName = grocBoard.name
+                        targetBoardType = grocBoard.type
+                    }
+                }
+            }
+        }
+
         // Also treat comma/"and"/"и"-separated phrases on an active Grocery or Quick List board as batch items
-        if (!isBatchList && TaskWidgetDataStore.isInteractiveListType(targetBoardType)) {
+        if (!isBatchList && !hasSingleTaskPrefix && TaskWidgetDataStore.isInteractiveListType(targetBoardType)) {
             if (Regex("""[,;、，?!]|\b(?:and|next)\b|(?<![А-Яа-яЁё])(?:и|далее)(?![А-Яа-яЁё])""", RegexOption.IGNORE_CASE).containsMatchIn(working)) {
                 isBatchList = true
             }
@@ -245,17 +266,32 @@ object WidgetVoiceCommandParser {
 
             val mergedItems = ArrayList<WidgetParsedVoiceTask>()
             for (chunk in chunks) {
-                val normalizedPrice = chunk
-                    .replace(Regex("""(?:by|for|at|around|round|about|approx(?:imately)?|roughly|costs?)\s*([$€£¥₽₹₩])\s*(\d+(?:[.,]\d{1,2})?)""", RegexOption.IGNORE_CASE), "$1$2")
-                    .replace(Regex("""(?:by|for|at|around|round|about|approx(?:imately)?|roughly|costs?)\s+(\d+(?:[.,]\d{1,2})?)\s*(?:dollars?|dollards?|bucks?|usd)""", RegexOption.IGNORE_CASE), "$$1")
-                    .replace(Regex("""(?:по|за|около|примерно|стоит)\s+(\d+(?:[.,]\d{1,2})?)\s*(?:доллар(?:а|ов)?|бакс(?:а|ов)?)""", RegexOption.IGNORE_CASE), "$$1")
-                    .replace(Regex("""(?:по|за|около|примерно|стоит)\s+(\d+(?:[.,]\d{1,2})?)\s*(?:рубл(?:ей|я|ь)?|руб\.?)""", RegexOption.IGNORE_CASE), "$1₽")
+                val numNormChunk = chunk
+                    .replace(Regex("""\b(?:two|couple)\b""", RegexOption.IGNORE_CASE), "2")
+                    .replace(Regex("""\bthree\b""", RegexOption.IGNORE_CASE), "3")
+                    .replace(Regex("""\bfour\b""", RegexOption.IGNORE_CASE), "4")
+                    .replace(Regex("""\bfive\b""", RegexOption.IGNORE_CASE), "5")
+                    .replace(Regex("""\bsix\b""", RegexOption.IGNORE_CASE), "6")
+                    .replace(Regex("""\bseven\b""", RegexOption.IGNORE_CASE), "7")
+                    .replace(Regex("""\beight\b""", RegexOption.IGNORE_CASE), "8")
+                    .replace(Regex("""\bnine\b""", RegexOption.IGNORE_CASE), "9")
+                    .replace(Regex("""\bten\b""", RegexOption.IGNORE_CASE), "10")
+                    .replace(Regex("""\btwelve\b""", RegexOption.IGNORE_CASE), "12")
+                    .replace(Regex("""\bfifteen\b""", RegexOption.IGNORE_CASE), "15")
+                    .replace(Regex("""\btwenty\b""", RegexOption.IGNORE_CASE), "20")
+                    .replace(Regex("""\bthirty\b""", RegexOption.IGNORE_CASE), "30")
+                val normalizedPrice = numNormChunk
+                    .replace(Regex("""(?:(?:should|will|would|might|could)\s+be\s+|is\s+|are\s+)?(?:by|for|at|around|round|about|approx(?:imately)?|roughly|costs?)\s*([$€£¥₽₹₩])\s*(\d+(?:[.,]\d{1,2})?)""", RegexOption.IGNORE_CASE), "$1$2")
+                    .replace(Regex("""(?:(?:should|will|would|might|could)\s+be\s+|is\s+|are\s+)?(?:by|for|at|around|round|about|approx(?:imately)?|roughly|costs?)\s+(\d+(?:[.,]\d{1,2})?)\s*(?:dollars?|dollards?|bucks?|usd)""", RegexOption.IGNORE_CASE), "$$1")
+                    .replace(Regex("""(?:будет\s+)?(?:по|за|около|примерно|стоит)\s+(\d+(?:[.,]\d{1,2})?)\s*(?:доллар(?:а|ов)?|бакс(?:а|ов)?)""", RegexOption.IGNORE_CASE), "$$1")
+                    .replace(Regex("""(?:будет\s+)?(?:по|за|около|примерно|стоит)\s+(\d+(?:[.,]\d{1,2})?)\s*(?:рубл(?:ей|я|ь)?|руб\.?)""", RegexOption.IGNORE_CASE), "$1₽")
                     .replace(approxBarePriceOnlyRe, "$$1")
+                    .replace(Regex("""\b(\d+)\s+(?:packs?|bottles?|cans?|boxes?|bags?)\s+of\s+""", RegexOption.IGNORE_CASE), "$1x ")
                     .replace(Regex("""\s{2,}"""), " ")
                     .trim()
 
                 // Merge standalone price chunks ("$7", "$15", "Round $30", "Around 30", "$100") onto the previous item!
-                if (priceOnlyRe.matches(chunk) || priceOnlyRe.matches(normalizedPrice) || approxBarePriceOnlyRe.matches(chunk)) {
+                if (priceOnlyRe.matches(numNormChunk) || priceOnlyRe.matches(normalizedPrice) || approxBarePriceOnlyRe.matches(numNormChunk)) {
                     if (mergedItems.isNotEmpty()) {
                         val lastIdx = mergedItems.lastIndex
                         val prev = mergedItems[lastIdx]
@@ -279,15 +315,25 @@ object WidgetVoiceCommandParser {
                     boardType = targetBoardType
                 )
 
+                // Back-patch same item price mentioned in follow-up sentence ("...and soap. Soap should be around twelve dollars.")
+                val currBaseName = titled.lowercase(Locale.US).replace(Regex("""[$€£¥₽]\s*\d+(?:[.,]\d{1,2})?"""), "").trim()
+                val nextPriceVal = TaskWidgetDataStore.extractWidgetTaskPrice(titled, targetBoardType)
+                val sameIdx = if (currBaseName.isNotEmpty() && nextPriceVal > 0.0) {
+                    mergedItems.indexOfFirst { it.title.lowercase(Locale.US).trim() == currBaseName && TaskWidgetDataStore.extractWidgetTaskPrice(it.title, targetBoardType) <= 0.0 }
+                } else -1
+                if (sameIdx >= 0) {
+                    mergedItems[sameIdx] = newItem
+                    continue
+                }
+
                 // Collapse verbal self-corrections: e.g. "Add milk, organic milk $15" -> "Organic milk $15"
                 if (mergedItems.isNotEmpty()) {
                     val lastIdx = mergedItems.lastIndex
                     val prev = mergedItems[lastIdx]
                     val prevPrice = TaskWidgetDataStore.extractWidgetTaskPrice(prev.title, targetBoardType)
-                    val nextPrice = TaskWidgetDataStore.extractWidgetTaskPrice(titled, targetBoardType)
                     val prevWords = prev.title.lowercase(Locale.US).split(Regex("""\s+""")).filter { it.isNotBlank() }
-                    val nextWords = titled.lowercase(Locale.US).replace(Regex("""[$€£¥₽]\s*\d+(?:[.,]\d{1,2})?"""), "").trim().split(Regex("""\s+""")).filter { it.isNotBlank() }
-                    if (prevPrice <= 0.0 && nextPrice > 0.0 && prevWords.isNotEmpty() && nextWords.size > prevWords.size && prevWords.all { nextWords.contains(it) }) {
+                    val nextWords = currBaseName.split(Regex("""\s+""")).filter { it.isNotBlank() }
+                    if (prevPrice <= 0.0 && nextPriceVal > 0.0 && prevWords.isNotEmpty() && nextWords.size > prevWords.size && prevWords.all { nextWords.contains(it) }) {
                         mergedItems[lastIdx] = newItem
                         continue
                     }
@@ -297,14 +343,55 @@ object WidgetVoiceCommandParser {
             return WidgetVoiceParseResult(mergedItems, targetBoardId, targetBoardName, targetBoardType, usedAi = false)
         }
 
-        // 2. Single Task Mode — strip leading "task:", "задача:", etc.
+        // 2. Single Task Mode — strip leading "Add a task", "task:", "задача:", etc.
         working = working
-            .replace(Regex("""^(?:(?:create|add|new)\s+)?task\s*[:,-]?\s*""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""^(?:(?:create|add|new|make)\s+(?:a\s+|an\s+|the\s+)?)?task\s*[:,-]?\s*""", RegexOption.IGNORE_CASE), "")
             .replace(Regex("""^remind\s+me\s+(?:to\s+)?""", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("""^(?:(?:создать|добавить|новая)\s+)?задач[ау]\s*[:,-]?\s*""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""^(?:(?:создать|добавить|добавь|новая)\s+)?задач[ау]\s*[:,-]?\s*""", RegexOption.IGNORE_CASE), "")
             .replace(Regex("""^напомни(?:ть)?\s*(?:мне\s+)?""", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("""^(?:tarea|aufgabe|tâche|attività|任务|タスク|할\s*일|कार्य)\s*[:：,-]?\s*""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""^(?:(?:crear|añadir)\s+(?:una\s+)?)?tarea\s*[:,-]?\s*""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""^(?:aufgabe|tâche|attività|任务|タスク|할\s*일|कार्य)\s*[:：,-]?\s*""", RegexOption.IGNORE_CASE), "")
             .trim()
+
+        // 2b. Natural board routing ("to my Payments board", "on Work board", "в доску Платежи")
+        val boardPatterns = listOf(
+            Regex("""(?:^|[\s,])(?:(?:to|on|in|into|for|under)\s+)?(?:(?:my|the|this|our)\s+)?([A-Za-zА-Яа-яЁё0-9 _&-]{2,28}?)\s+(?:board|list)(?=$|[\s,.:;!?])""", RegexOption.IGNORE_CASE),
+            Regex("""(?:^|[\s,])(?:(?:on|in|to|into)\s+)?(?:(?:my|the|this)\s+)?(?:board|list)\s*:?\s*([A-Za-zА-Яа-яЁё0-9 _&-]{2,28}?)(?=$|[\s,.:;!?])""", RegexOption.IGNORE_CASE),
+            Regex("""(?:^|[\s,])(?:(?:в|на)\s+)?(?:(?:мою|мой|эту)\s+)?(?:доск[ауе]|список)\s*:?\s*([A-Za-zА-Яа-яЁё0-9 _&-]{2,28}?)(?=$|[\s,.:;!?])""", RegexOption.IGNORE_CASE)
+        )
+        var boardMatched = false
+        for (bre in boardPatterns) {
+            val bm = bre.find(working)
+            if (bm != null) {
+                val q = bm.groupValues[1].trim().lowercase(Locale.US)
+                val hit = snapshot.boards.firstOrNull {
+                    it.name.equals(q, true) || it.name.lowercase(Locale.US).startsWith(q) ||
+                        (q.startsWith("payment") && it.type.equals("expenses", true))
+                }
+                if (hit != null) {
+                    targetBoardId = hit.id
+                    targetBoardName = hit.name
+                    targetBoardType = hit.type
+                    working = working.removeRange(bm.range)
+                    boardMatched = true
+                    break
+                }
+            }
+        }
+        if (!boardMatched) {
+            for (b in snapshot.boards.sortedByDescending { it.name.length }) {
+                if (b.name.length < 2) continue
+                val directRe = Regex("""(?:^|[\s,])(?:(?:to|on|in|into|for|в|на)\s+)(?:(?:my|the|this|мою|мой)\s+)?${Regex.escape(b.name)}(?=$|[\s,.;!?])""", RegexOption.IGNORE_CASE)
+                val dm = directRe.find(working)
+                if (dm != null) {
+                    targetBoardId = b.id
+                    targetBoardName = b.name
+                    targetBoardType = b.type
+                    working = working.removeRange(dm.range)
+                    break
+                }
+            }
+        }
 
         // Priority
         var priority = "none"

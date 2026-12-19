@@ -8,11 +8,38 @@ import {
   StyleSheet,
   Platform,
   Keyboard,
+  Animated,
+  Easing,
+  LayoutAnimation,
+  UIManager,
+  AccessibilityInfo,
 } from 'react-native';
 import Svg, { Path, Circle, Rect, Polyline } from 'react-native-svg';
 import { useTranslation } from 'react-i18next';
 import { HapticHelper } from '../utils/hapticHelper';
 import { A11yHelper } from '../utils/a11yHelper';
+
+const USE_NATIVE_DRIVER = Platform.OS !== 'web';
+let quickListReduceMotionEnabled = false;
+try {
+  AccessibilityInfo?.isReduceMotionEnabled?.().then((val) => {
+    quickListReduceMotionEnabled = Boolean(val);
+  }).catch(() => {});
+  AccessibilityInfo?.addEventListener?.('reduceMotionChanged', (val) => {
+    quickListReduceMotionEnabled = Boolean(val);
+  });
+} catch (e) {}
+
+export const QUICK_LIST_ANIMATION_CONFIG = {
+  enterDurationMs: 220,
+  exitDurationMs: 240,
+  checkPopScale: 1.18,
+  checkPopUpMs: 110,
+  checkPopDownMs: 150,
+  exitEndScale: 0.96,
+  exitTranslateY: -8,
+  easingCurve: Easing.bezier(0.25, 0.1, 0.25, 1),
+};
 
 const IconCircle = ({ color = '#999', size = 20 }) => (
   <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2">
@@ -92,6 +119,7 @@ const QuickListRow = React.memo(({
   isSelected = false,
   isEditing = false,
   shouldAutoFocus = false,
+  animateEnter = false,
   inputRefCallback,
   onRowLayout,
   onFocusItem,
@@ -110,6 +138,26 @@ const QuickListRow = React.memo(({
   const lastSavedRef = useRef(item.taskname || '');
   const debounceRef = useRef(null);
   const isCompleted = Boolean(item.completed);
+
+  // Board-matching enter, exit collapse, and checkmark pop animations
+  const shouldPlayEnter = Boolean(animateEnter && !quickListReduceMotionEnabled);
+  const enterAnim = useRef(new Animated.Value(shouldPlayEnter ? 0 : 1)).current;
+  const exitAnim = useRef(new Animated.Value(1)).current;
+  const checkScaleAnim = useRef(new Animated.Value(1)).current;
+  const collapseHeightAnim = useRef(new Animated.Value(1)).current;
+  const rowHeightRef = useRef(46);
+  const [isCollapsing, setIsCollapsing] = useState(false);
+  const isDeletingRef = useRef(false);
+
+  useEffect(() => {
+    if (!shouldPlayEnter) return;
+    Animated.timing(enterAnim, {
+      toValue: 1,
+      duration: QUICK_LIST_ANIMATION_CONFIG.enterDurationMs,
+      easing: QUICK_LIST_ANIMATION_CONFIG.easingCurve,
+      useNativeDriver: USE_NATIVE_DRIVER,
+    }).start();
+  }, [shouldPlayEnter, enterAnim]);
 
   useEffect(() => {
     const incoming = item.taskname || '';
@@ -138,6 +186,7 @@ const QuickListRow = React.memo(({
   };
 
   const handleBlur = () => {
+    if (isDeletingRef.current) return;
     if (debounceRef.current) {
       clearTimeout(debounceRef.current);
       debounceRef.current = null;
@@ -175,8 +224,69 @@ const QuickListRow = React.memo(({
     // and never creates a new task or jumps to the bottom.
   };
 
+  const handleAnimatedDelete = () => {
+    if (isDeletingRef.current) return;
+    isDeletingRef.current = true;
+    if (debounceRef.current) {
+      clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
+    HapticHelper.trigger('light');
+    if (onEndEdit) onEndEdit(itemId);
+
+    if (quickListReduceMotionEnabled) {
+      onDelete(itemId);
+      return;
+    }
+
+    const measuredH = Math.max(44, rowHeightRef.current || 46);
+    collapseHeightAnim.setValue(measuredH);
+    setIsCollapsing(true);
+
+    Animated.parallel([
+      Animated.timing(exitAnim, {
+        toValue: 0,
+        duration: QUICK_LIST_ANIMATION_CONFIG.exitDurationMs - 20,
+        easing: QUICK_LIST_ANIMATION_CONFIG.easingCurve,
+        useNativeDriver: USE_NATIVE_DRIVER,
+      }),
+      Animated.timing(collapseHeightAnim, {
+        toValue: 0,
+        duration: QUICK_LIST_ANIMATION_CONFIG.exitDurationMs,
+        easing: QUICK_LIST_ANIMATION_CONFIG.easingCurve,
+        useNativeDriver: false,
+      }),
+    ]).start(() => {
+      onDelete(itemId);
+    });
+  };
+
+  const handleAnimatedToggle = () => {
+    const next = !isCompleted;
+    HapticHelper.trigger(next ? 'success' : 'light');
+    A11yHelper.announce(next ? 'Item completed' : 'Item uncompleted');
+    if (!quickListReduceMotionEnabled) {
+      checkScaleAnim.stopAnimation();
+      Animated.sequence([
+        Animated.timing(checkScaleAnim, {
+          toValue: QUICK_LIST_ANIMATION_CONFIG.checkPopScale,
+          duration: QUICK_LIST_ANIMATION_CONFIG.checkPopUpMs,
+          easing: QUICK_LIST_ANIMATION_CONFIG.easingCurve,
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }),
+        Animated.timing(checkScaleAnim, {
+          toValue: 1,
+          duration: QUICK_LIST_ANIMATION_CONFIG.checkPopDownMs,
+          easing: QUICK_LIST_ANIMATION_CONFIG.easingCurve,
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }),
+      ]).start();
+    }
+    onToggle(itemId, next);
+  };
+
   const handleLongPress = () => {
-    if (!onLongPressItem) return;
+    if (!onLongPressItem || isDeletingRef.current) return;
     if (debounceRef.current) {
       clearTimeout(debounceRef.current);
       debounceRef.current = null;
@@ -195,6 +305,36 @@ const QuickListRow = React.memo(({
     onToggleSelectItem(rawItemId);
   };
 
+  const rowAnimatedStyle = {
+    opacity: Animated.multiply(enterAnim, exitAnim),
+    transform: [
+      {
+        translateY: Animated.add(
+          enterAnim.interpolate({
+            inputRange: [0, 1],
+            outputRange: [-10, 0],
+          }),
+          exitAnim.interpolate({
+            inputRange: [0, 1],
+            outputRange: [QUICK_LIST_ANIMATION_CONFIG.exitTranslateY, 0],
+          })
+        ),
+      },
+      {
+        scale: Animated.multiply(
+          enterAnim.interpolate({
+            inputRange: [0, 1],
+            outputRange: [0.97, 1],
+          }),
+          exitAnim.interpolate({
+            inputRange: [0, 1],
+            outputRange: [QUICK_LIST_ANIMATION_CONFIG.exitEndScale, 1],
+          })
+        ),
+      },
+    ],
+  };
+
   if (isSelectionMode) {
     return (
       <TouchableOpacity
@@ -205,7 +345,9 @@ const QuickListRow = React.memo(({
         accessibilityLabel={`${draftText || placeholder}${isSelected ? ', selected' : ''}`}
         activeOpacity={0.75}
         onPress={handleRowSelectionPress}
-        onLayout={() => {
+        onLayout={(e) => {
+          const h = e?.nativeEvent?.layout?.height;
+          if (h > 20 && !isCollapsing) rowHeightRef.current = h;
           if (onRowLayout) onRowLayout(itemId);
         }}
         style={[
@@ -241,114 +383,114 @@ const QuickListRow = React.memo(({
   }
 
   return (
-    <View
-      testID={`quick_list_item_${itemId}`}
-      onLayout={() => {
-        if (onRowLayout) onRowLayout(itemId);
-      }}
-      onContextMenu={(e) => {
-        if (e && e.preventDefault) e.preventDefault();
-        handleLongPress();
-      }}
-      style={[
-        styles.itemRow,
-        { borderBottomColor: colors.borderColor || colors.outlineVariant },
-      ]}
+    <Animated.View
+      style={isCollapsing ? { height: collapseHeightAnim, overflow: 'hidden' } : undefined}
     >
-      <TouchableOpacity
-        testID={`quick_list_check_${itemId}`}
-        accessible={true}
-        accessibilityRole="checkbox"
-        accessibilityState={{ checked: isCompleted }}
-        accessibilityLabel={isCompleted ? 'Mark item incomplete' : 'Mark item complete'}
-        delayLongPress={300}
-        onLongPress={handleLongPress}
-        onPress={() => {
-          const next = !isCompleted;
-          HapticHelper.trigger(next ? 'success' : 'light');
-          A11yHelper.announce(next ? 'Item completed' : 'Item uncompleted');
-          onToggle(itemId, next);
+      <Animated.View
+        testID={`quick_list_item_${itemId}`}
+        onLayout={(e) => {
+          const h = e?.nativeEvent?.layout?.height;
+          if (h > 20 && !isCollapsing) rowHeightRef.current = h;
+          if (onRowLayout) onRowLayout(itemId);
         }}
-        style={styles.checkBtn}
-        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        onContextMenu={(e) => {
+          if (e && e.preventDefault) e.preventDefault();
+          handleLongPress();
+        }}
+        style={[
+          styles.itemRow,
+          { borderBottomColor: colors.borderColor || colors.outlineVariant },
+          rowAnimatedStyle,
+        ]}
       >
-        {isCompleted ? (
-          <IconCheckCircle color={accentColor} size={21} />
-        ) : (
-          <IconCircle color={colors.onSurfaceVariant || colors.textSecondary} size={21} />
-        )}
-      </TouchableOpacity>
-
-      {isEditing ? (
-        <TextInput
-          ref={(node) => inputRefCallback(itemId, node)}
-          testID={`quick_list_input_${itemId}`}
-          accessible={true}
-          accessibilityRole="text"
-          accessibilityLabel={draftText || placeholder}
-          autoFocus={shouldAutoFocus}
-          style={[
-            styles.itemInput,
-            { color: colors.textPrimary },
-            isCompleted && styles.itemInputCompleted,
-          ]}
-          value={draftText}
-          onChangeText={handleChangeText}
-          onFocus={() => {
-            if (onFocusItem) onFocusItem(itemId);
-          }}
-          onBlur={handleBlur}
-          onSubmitEditing={handleSubmit}
-          placeholder={placeholder}
-          placeholderTextColor={colors.onSurfaceVariant || colors.textSecondary}
-          returnKeyType="done"
-          blurOnSubmit={true}
-        />
-      ) : (
         <TouchableOpacity
-          testID={`quick_list_text_${itemId}`}
+          testID={`quick_list_check_${itemId}`}
           accessible={true}
-          accessibilityRole="button"
-          accessibilityLabel={draftText || placeholder}
-          accessibilityHint="Tap to edit, long press to select items"
-          activeOpacity={0.7}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: isCompleted }}
+          accessibilityLabel={isCompleted ? 'Mark item incomplete' : 'Mark item complete'}
           delayLongPress={300}
-          onPress={() => {
-            if (onStartEdit) onStartEdit(itemId);
-          }}
           onLongPress={handleLongPress}
-          style={styles.itemTextTouchable}
+          onPress={handleAnimatedToggle}
+          style={styles.checkBtn}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >
-          <Text
+          <Animated.View style={{ transform: [{ scale: checkScaleAnim }] }}>
+            {isCompleted ? (
+              <IconCheckCircle color={accentColor} size={21} />
+            ) : (
+              <IconCircle color={colors.onSurfaceVariant || colors.textSecondary} size={21} />
+            )}
+          </Animated.View>
+        </TouchableOpacity>
+
+        {isEditing ? (
+          <TextInput
+            ref={(node) => inputRefCallback(itemId, node)}
+            testID={`quick_list_input_${itemId}`}
+            accessible={true}
+            accessibilityRole="text"
+            accessibilityLabel={draftText || placeholder}
+            autoFocus={shouldAutoFocus}
             style={[
-              styles.itemText,
-              { color: draftText ? colors.textPrimary : (colors.onSurfaceVariant || colors.textSecondary) },
+              styles.itemInput,
+              { color: colors.textPrimary },
               isCompleted && styles.itemInputCompleted,
             ]}
+            value={draftText}
+            onChangeText={handleChangeText}
+            onFocus={() => {
+              if (onFocusItem) onFocusItem(itemId);
+            }}
+            onBlur={handleBlur}
+            onSubmitEditing={handleSubmit}
+            placeholder={placeholder}
+            placeholderTextColor={colors.onSurfaceVariant || colors.textSecondary}
+            returnKeyType="done"
+            blurOnSubmit={true}
+          />
+        ) : (
+          <TouchableOpacity
+            testID={`quick_list_text_${itemId}`}
+            accessible={true}
+            accessibilityRole="button"
+            accessibilityLabel={draftText || placeholder}
+            accessibilityHint="Tap to edit, long press to select items"
+            activeOpacity={0.7}
+            delayLongPress={300}
+            onPress={() => {
+              if (onStartEdit) onStartEdit(itemId);
+            }}
+            onLongPress={handleLongPress}
+            style={styles.itemTextTouchable}
           >
-            {draftText || placeholder}
-          </Text>
-        </TouchableOpacity>
-      )}
+            <Text
+              style={[
+                styles.itemText,
+                { color: draftText ? colors.textPrimary : (colors.onSurfaceVariant || colors.textSecondary) },
+                isCompleted && styles.itemInputCompleted,
+              ]}
+            >
+              {draftText || placeholder}
+            </Text>
+          </TouchableOpacity>
+        )}
 
-      <TouchableOpacity
-        testID={`quick_list_delete_${itemId}`}
-        accessible={true}
-        accessibilityRole="button"
-        accessibilityLabel="Delete item"
-        delayLongPress={300}
-        onLongPress={handleLongPress}
-        onPress={() => {
-          if (debounceRef.current) clearTimeout(debounceRef.current);
-          HapticHelper.trigger('light');
-          onDelete(itemId);
-        }}
-        style={styles.deleteBtn}
-        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-      >
-        <IconClose color={colors.onSurfaceVariant || colors.textSecondary} size={18} />
-      </TouchableOpacity>
-    </View>
+        <TouchableOpacity
+          testID={`quick_list_delete_${itemId}`}
+          accessible={true}
+          accessibilityRole="button"
+          accessibilityLabel="Delete item"
+          delayLongPress={300}
+          onLongPress={handleLongPress}
+          onPress={handleAnimatedDelete}
+          style={styles.deleteBtn}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        >
+          <IconClose color={colors.onSurfaceVariant || colors.textSecondary} size={18} />
+        </TouchableOpacity>
+      </Animated.View>
+    </Animated.View>
   );
 });
 
@@ -370,6 +512,8 @@ export default function QuickListBoard({
 }) {
   const { t } = useTranslation();
   const [editingItemId, setEditingItemId] = useState(null);
+  const [autoFocusItemId, setAutoFocusItemId] = useState(null);
+  const enteringIdsRef = useRef(new Set());
   const inputRefs = useRef(new Map());
   const laidOutRowsRef = useRef(new Set());
   const contentSizeReadyForIdRef = useRef(null);
@@ -511,6 +655,10 @@ export default function QuickListBoard({
       }
     });
     const hideSub = Keyboard.addListener('keyboardDidHide', () => {
+      // Do not interrupt a brand-new item that is in the middle of its post-layout focus handoff
+      if (pendingFocusIdRef.current && Date.now() < suppressFocusBounceUntilRef.current) {
+        return;
+      }
       // Prevent Android rootViewRequestFocus() from bouncing focus to the first item when keyboard closes
       suppressFocusBounceUntilRef.current = Date.now() + 400;
       pendingFocusIdRef.current = null;
@@ -518,6 +666,7 @@ export default function QuickListBoard({
       const activeId = focusedItemIdRef.current;
       focusedItemIdRef.current = null;
       setEditingItemId(null);
+      setAutoFocusItemId(null);
       if (activeId) {
         const activeNode = inputRefs.current.get(String(activeId));
         if (activeNode && typeof activeNode.blur === 'function') {
@@ -567,6 +716,8 @@ export default function QuickListBoard({
       pendingScrollToEndRef.current = false;
     }
     focusedItemIdRef.current = idStr;
+    // Keep this row locked in TextInput editing mode so typing its first character never unmounts the input!
+    setEditingItemId(idStr);
   }, [commitPendingNewItemFocus]);
 
   const handleAddNewItem = useCallback(() => {
@@ -582,6 +733,8 @@ export default function QuickListBoard({
           clearTimeout(emptyBlurTimersRef.current.get(lastId));
           emptyBlurTimersRef.current.delete(lastId);
         }
+        setEditingItemId(lastId);
+        setAutoFocusItemId(null);
         pendingFocusIdRef.current = lastId;
         focusedItemIdRef.current = lastId;
         suppressFocusBounceUntilRef.current = Date.now() + 450;
@@ -597,6 +750,13 @@ export default function QuickListBoard({
     const createdId = onAddItem();
     if (createdId) {
       const idStr = String(createdId);
+      enteringIdsRef.current.add(idStr);
+      setTimeout(() => {
+        enteringIdsRef.current.delete(idStr);
+      }, 450);
+      // Lock editingItemId immediately so saving the first typed symbol never unmounts TextInput & closes keyboard!
+      setEditingItemId(idStr);
+      setAutoFocusItemId(null);
       pendingFocusIdRef.current = idStr;
       focusedItemIdRef.current = idStr;
       suppressFocusBounceUntilRef.current = Date.now() + 500;
@@ -649,6 +809,7 @@ export default function QuickListBoard({
   useEffect(() => {
     if (isSelectionMode) {
       setEditingItemId(null);
+      setAutoFocusItemId(null);
       focusedItemIdRef.current = null;
       pendingFocusIdRef.current = null;
       try { Keyboard?.dismiss?.(); } catch (e) {}
@@ -657,17 +818,21 @@ export default function QuickListBoard({
 
   const handleStartEdit = useCallback((itemId) => {
     if (isSelectionMode) return;
-    setEditingItemId(String(itemId));
+    const idStr = String(itemId);
+    setEditingItemId(idStr);
+    setAutoFocusItemId(idStr);
   }, [isSelectionMode]);
 
   const handleEndEdit = useCallback((itemId) => {
     const idStr = String(itemId);
     setEditingItemId((prev) => (prev === idStr ? null : prev));
+    setAutoFocusItemId((prev) => (prev === idStr ? null : prev));
   }, []);
 
   const handleLongPressItem = useCallback((rawItemId) => {
     if (!onToggleSelect) return;
     setEditingItemId(null);
+    setAutoFocusItemId(null);
     focusedItemIdRef.current = null;
     pendingFocusIdRef.current = null;
     try { Keyboard?.dismiss?.(); } catch (e) {}
@@ -683,6 +848,14 @@ export default function QuickListBoard({
   const handleClearCompleted = useCallback(() => {
     if (completedItems.length === 0) return;
     HapticHelper.trigger('medium');
+    if (Platform.OS !== 'web' && !quickListReduceMotionEnabled) {
+      try {
+        if (UIManager.setLayoutAnimationEnabledExperimental) {
+          UIManager.setLayoutAnimationEnabledExperimental(true);
+        }
+        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+      } catch (e) {}
+    }
     const ids = completedItems.map(it => it.id || it._id).filter(Boolean);
     onClearCompleted(ids);
   }, [completedItems, onClearCompleted]);
@@ -807,7 +980,8 @@ export default function QuickListBoard({
             );
             const isDraftEmpty = !String(item.taskname || '').trim();
             const isRowEditing = !isSelectionMode && (editingItemId === itemId || isDraftEmpty);
-            const shouldAutoFocus = editingItemId === itemId && pendingFocusIdRef.current !== itemId;
+            const shouldAutoFocus = autoFocusItemId === itemId && pendingFocusIdRef.current !== itemId;
+            const shouldAnimateEnter = enteringIdsRef.current.has(itemId);
             return (
               <QuickListRow
                 key={itemId}
@@ -819,6 +993,7 @@ export default function QuickListBoard({
                 isSelected={isSelected}
                 isEditing={isRowEditing}
                 shouldAutoFocus={shouldAutoFocus}
+                animateEnter={shouldAnimateEnter}
                 inputRefCallback={registerInputRef}
                 onRowLayout={handleRowLayout}
                 onFocusItem={handleFocusItem}

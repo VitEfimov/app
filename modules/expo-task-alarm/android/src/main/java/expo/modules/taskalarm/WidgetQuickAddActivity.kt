@@ -783,9 +783,18 @@ class WidgetQuickAddActivity : Activity() {
             if (!isVoiceListening || isFinishing || isDestroyed) return
             destroyVoiceRecognizerOnly()
             try {
-                val recognizer = SpeechRecognizer.createSpeechRecognizer(this@WidgetQuickAddActivity)
+                val useOnDevice = VoiceNoteManager.isOnDeviceSpeechAvailable(this@WidgetQuickAddActivity)
+                val recognizer = if (useOnDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    SpeechRecognizer.createOnDeviceSpeechRecognizer(this@WidgetQuickAddActivity)
+                } else {
+                    SpeechRecognizer.createSpeechRecognizer(this@WidgetQuickAddActivity)
+                }
                 speechRecognizer = recognizer
-                val recIntent = buildRecognizerIntent()
+                val recIntent = buildRecognizerIntent().apply {
+                    if (useOnDevice) {
+                        putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                    }
+                }
 
                 recognizer.setRecognitionListener(object : RecognitionListener {
                     override fun onReadyForSpeech(params: Bundle?) {

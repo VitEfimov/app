@@ -8,17 +8,20 @@ import com.google.mlkit.genai.prompt.Generation
 import com.google.mlkit.genai.prompt.TextPart
 import com.google.mlkit.genai.prompt.generateContentRequest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * On-device Gemini Nano bridge powered by Android AICore + ML Kit GenAI Prompt API ($0, 0 MB APK model).
- * Safely guards Android < 8.0 (API 26) and unsupported devices so it NEVER crashes on devices without AICore.
+ * Safely guards Android < 8.0 (API 26), concurrent requests, timeouts, OOM/resource limits, and download errors.
  */
 object OnDeviceAiParser {
   private const val TAG = "OnDeviceAiParser"
+  private val isGenerating = AtomicBoolean(false)
 
   fun getStatus(): Map<String, Any?> {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
@@ -125,6 +128,16 @@ object OnDeviceAiParser {
         "reason" to "Empty prompt"
       )
     }
+    if (!isGenerating.compareAndSet(false, true)) {
+      return mapOf(
+        "ok" to false,
+        "text" to "",
+        "elapsedMs" to 0L,
+        "status" to "busy",
+        "errorCode" to "busy",
+        "reason" to "Another on-device AI request is already running"
+      )
+    }
     val safeTimeout = timeoutMs.coerceIn(1500L, 15000L)
     return try {
       runBlocking {
@@ -143,6 +156,7 @@ object OnDeviceAiParser {
                 "text" to "",
                 "elapsedMs" to (System.currentTimeMillis() - startedAt),
                 "status" to mapped,
+                "errorCode" to mapped,
                 "reason" to "Gemini Nano status is $mapped"
               )
             }
@@ -160,6 +174,7 @@ object OnDeviceAiParser {
               "text" to outText,
               "elapsedMs" to elapsed,
               "status" to "available",
+              "errorCode" to if (outText.isEmpty()) "empty_response" else "",
               "reason" to if (outText.isEmpty()) "Empty model response" else ""
             )
           } finally {
@@ -167,6 +182,26 @@ object OnDeviceAiParser {
           }
         }
       }
+    } catch (e: TimeoutCancellationException) {
+      Log.w(TAG, "Gemini Nano timed out after ${safeTimeout}ms")
+      mapOf(
+        "ok" to false,
+        "text" to "",
+        "elapsedMs" to (System.currentTimeMillis() - startedAt),
+        "status" to "timeout",
+        "errorCode" to "timeout",
+        "reason" to "On-device AI timed out after ${safeTimeout}ms"
+      )
+    } catch (e: OutOfMemoryError) {
+      Log.w(TAG, "Gemini Nano OOM / resource limit: ${e.message}")
+      mapOf(
+        "ok" to false,
+        "text" to "",
+        "elapsedMs" to (System.currentTimeMillis() - startedAt),
+        "status" to "low_memory",
+        "errorCode" to "low_memory",
+        "reason" to "Insufficient device memory for Gemini Nano"
+      )
     } catch (e: Throwable) {
       Log.w(TAG, "Gemini Nano generateText error: ${e.message}")
       mapOf(
@@ -174,8 +209,11 @@ object OnDeviceAiParser {
         "text" to "",
         "elapsedMs" to (System.currentTimeMillis() - startedAt),
         "status" to "unavailable",
+        "errorCode" to "generation_error",
         "reason" to (e.message ?: "Generation failed")
       )
+    } finally {
+      isGenerating.set(false)
     }
   }
 }

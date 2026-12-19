@@ -18,6 +18,7 @@ import { useTheme } from '../styles/ThemeContext';
 import {
   createStandaloneDictationSession,
   requestMicrophonePermissionAsync,
+  isOnDeviceSpeechAvailableAsync,
 } from '../utils/voiceRecorderHelper';
 import {
   startVoiceNoteCapture,
@@ -145,6 +146,9 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
   const [isGeminiDownloading, setIsGeminiDownloading] = useState(false);
   const [isAiParsing, setIsAiParsing] = useState(false);
   const [aiParsedResult, setAiParsedResult] = useState(null);
+  const [onDeviceOsSpeechAvailable, setOnDeviceOsSpeechAvailable] = useState(false);
+  const [offlineOnlyMode, setOfflineOnlyMode] = useState(false);
+  const [draftOverrides, setDraftOverrides] = useState({});
 
   const [transcript, setTranscript] = useState('');
   const [isListening, setIsListening] = useState(false);
@@ -201,12 +205,14 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
     if (isVisible) {
       refreshWhisperStatus(whisperModelKey);
       refreshGeminiStatus();
+      isOnDeviceSpeechAvailableAsync().then((avail) => setOnDeviceOsSpeechAvailable(Boolean(avail))).catch(() => {});
     } else {
       if (aiDebounceRef.current) clearTimeout(aiDebounceRef.current);
       stopDictation({ cancelWhisper: true });
       setTranscript('');
       setAiParsedResult(null);
       setRemovedTempIds({});
+      setDraftOverrides({});
       setStatusMessage('');
       setSttElapsedMs(0);
       setDetectedLangLabel('');
@@ -270,8 +276,38 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
   const parsedResult = aiParsedResult || fallbackParsedResult;
 
   const activeDraftTasks = useMemo(() => {
-    return (parsedResult?.tasks || []).filter((item) => !removedTempIds[item.tempId]);
-  }, [parsedResult, removedTempIds]);
+    return (parsedResult?.tasks || [])
+      .filter((item) => !removedTempIds[item.tempId])
+      .map((item) => (draftOverrides[item.tempId] ? { ...item, ...draftOverrides[item.tempId] } : item));
+  }, [parsedResult, removedTempIds, draftOverrides]);
+
+  const handleCycleDraftBoard = useCallback((tempId, currentBoardId) => {
+    if (!Array.isArray(boards) || boards.length <= 1) return;
+    const idx = boards.findIndex((b) => b && String(b.id || b._id) === String(currentBoardId));
+    const nextBoard = boards[(idx + 1) % boards.length];
+    if (!nextBoard) return;
+    const bId = String(nextBoard.id || nextBoard._id);
+    const bType = String(nextBoard.type || 'standard').toLowerCase();
+    setDraftOverrides((prev) => ({
+      ...prev,
+      [tempId]: {
+        ...(prev[tempId] || {}),
+        boardId: bId,
+        boardName: nextBoard.name || 'Main',
+        boardType: bType,
+        isQuickListItem: bType === 'simple_list' || bType === 'quick_list',
+      },
+    }));
+  }, [boards]);
+
+  const handleCycleDraftPriority = useCallback((tempId, currentPriority) => {
+    const order = ['none', 'low', 'medium', 'high'];
+    const next = order[(order.indexOf(currentPriority || 'none') + 1) % order.length];
+    setDraftOverrides((prev) => ({
+      ...prev,
+      [tempId]: { ...(prev[tempId] || {}), priority: next },
+    }));
+  }, []);
 
   const batchTotalAmount = useMemo(() => {
     return activeDraftTasks.reduce((sum, item) => {
@@ -413,6 +449,7 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
     const session = createStandaloneDictationSession({
       language: primaryBcp,
       secondaryLanguage: secondaryBcp,
+      offlineOnly: offlineOnlyMode,
       onTranscript: (evt) => {
         if (!evt) return;
         const spoken = String(evt.text || '').trim();
@@ -425,6 +462,9 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
       },
       onMetering: (level) => {
         setMeterLevel(Math.max(0.15, Math.min(1, Number(level) || 0.2)));
+      },
+      onError: (_code, msg) => {
+        if (msg) setStatusMessage(msg);
       },
     });
 
@@ -455,6 +495,7 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
     normalizedPrimary,
     normalizedSecondary,
     activeBoardObj?.type,
+    offlineOnlyMode,
   ]);
 
   const handleSelectExample = useCallback((exampleText) => {
@@ -555,17 +596,39 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
                 style={[
                   styles.statusBadge,
                   {
-                    backgroundColor: useWhisperActive ? '#10B98120' : surfaceBg,
-                    borderColor: useWhisperActive ? '#10B981' : borderCol,
+                    backgroundColor: (useWhisperActive || onDeviceOsSpeechAvailable) ? '#10B98120' : '#F59E0B1A',
+                    borderColor: (useWhisperActive || onDeviceOsSpeechAvailable) ? '#10B981' : '#F59E0B',
                   },
                 ]}
               >
-                <Text style={[styles.statusBadgeText, { color: useWhisperActive ? '#10B981' : colors.textPrimary }]}>
+                <Text style={[styles.statusBadgeText, { color: (useWhisperActive || onDeviceOsSpeechAvailable) ? '#10B981' : '#D97706' }]}>
                   {useWhisperActive
                     ? `● ${t('Whisper Offline') || 'Whisper Offline'}`
-                    : `● ${t('OS Voice') || 'OS Voice'}`}
+                    : onDeviceOsSpeechAvailable
+                    ? '● OS Offline'
+                    : '● OS Voice (Cloud)'}
                 </Text>
               </View>
+
+              <TouchableOpacity
+                testID="voice_offline_only_btn"
+                accessible={true}
+                accessibilityRole="switch"
+                accessibilityState={{ checked: offlineOnlyMode }}
+                accessibilityLabel="Offline-only privacy mode"
+                onPress={() => setOfflineOnlyMode((v) => !v)}
+                style={[
+                  styles.statusBadge,
+                  {
+                    backgroundColor: offlineOnlyMode ? '#10B98120' : surfaceBg,
+                    borderColor: offlineOnlyMode ? '#10B981' : borderCol,
+                  },
+                ]}
+              >
+                <Text style={[styles.statusBadgeText, { color: offlineOnlyMode ? '#10B981' : colors.textSecondary }]}>
+                  {offlineOnlyMode ? '🔒 Offline Only' : '🔓 Auto'}
+                </Text>
+              </TouchableOpacity>
 
               {/* AI Parser Status (Gemini Nano primary, Smart Parser fallback) */}
               <View
@@ -886,10 +949,17 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
               >
                 <Text style={[styles.singleTitle, { color: colors.textPrimary }]}>{item.title}</Text>
                 <View style={styles.chipWrap}>
-                  <View style={[styles.metaChip, { backgroundColor: `${boardColor}22`, borderColor: boardColor }]}>
+                  <TouchableOpacity
+                    testID="voice_preview_board_chip"
+                    accessible={true}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Target board ${item.boardName}, tap to change`}
+                    onPress={() => handleCycleDraftBoard(item.tempId, item.boardId)}
+                    style={[styles.metaChip, { backgroundColor: `${boardColor}22`, borderColor: boardColor }]}
+                  >
                     <View style={[styles.boardDot, { backgroundColor: boardColor }]} />
-                    <Text style={[styles.metaChipText, { color: colors.textPrimary }]}>{item.boardName}</Text>
-                  </View>
+                    <Text style={[styles.metaChipText, { color: colors.textPrimary }]}>{item.boardName} ▾</Text>
+                  </TouchableOpacity>
                   {item.dateKey && (
                     <View style={[styles.metaChip, { backgroundColor: surfaceBg, borderColor: borderCol }]}>
                       <Text style={[styles.metaChipText, { color: colors.textPrimary }]}>
@@ -902,21 +972,37 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
                       <Text style={[styles.metaChipText, { color: colors.textPrimary }]}>🕒 {item.time}</Text>
                     </View>
                   )}
-                  {item.priority && item.priority !== 'none' && (
-                    <View
+                  <TouchableOpacity
+                    testID="voice_preview_priority_chip"
+                    accessible={true}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Priority ${item.priority || 'none'}, tap to change`}
+                    onPress={() => handleCycleDraftPriority(item.tempId, item.priority)}
+                    style={[
+                      styles.metaChip,
+                      {
+                        backgroundColor: item.priority && item.priority !== 'none'
+                          ? `${PRIORITY_COLORS[item.priority]}22`
+                          : surfaceBg,
+                        borderColor: item.priority && item.priority !== 'none'
+                          ? PRIORITY_COLORS[item.priority]
+                          : borderCol,
+                      },
+                    ]}
+                  >
+                    <Text
                       style={[
-                        styles.metaChip,
+                        styles.metaChipText,
                         {
-                          backgroundColor: `${PRIORITY_COLORS[item.priority]}22`,
-                          borderColor: PRIORITY_COLORS[item.priority],
+                          color: item.priority && item.priority !== 'none'
+                            ? PRIORITY_COLORS[item.priority]
+                            : colors.textSecondary,
                         },
                       ]}
                     >
-                      <Text style={[styles.metaChipText, { color: PRIORITY_COLORS[item.priority] }]}>
-                        ● {item.priority.toUpperCase()}
-                      </Text>
-                    </View>
-                  )}
+                      ● {(item.priority || 'none').toUpperCase()}
+                    </Text>
+                  </TouchableOpacity>
                   {item.isAlarm && (
                     <View style={[styles.metaChip, { backgroundColor: '#EF444422', borderColor: '#EF4444' }]}>
                       <Text style={[styles.metaChipText, { color: '#EF4444' }]}>⏰ {t('Alarm') || 'Alarm'}</Text>

@@ -2999,4 +2999,159 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
     assert.strictEqual(snap.checks.notifications.activeReminderTasks, 1);
     assert.strictEqual(snap.checks.notifications.missingNotifId, 0);
   });
+
+  test('QUICK-LIST-KEYBOARD-STAY-OPEN-AND-ANIMATIONS-01: Quick List keeps TextInput/keyboard mounted when typing first character on new items and animates add/remove/check like BoardScreen', () => {
+    const qlSrc = fs.readFileSync(path.resolve('src/components/QuickListBoard.js'), 'utf8');
+
+    // 1. handleAddNewItem and handleFocusItem must lock editingItemId so typing the first character
+    //    (which turns isDraftEmpty false after 300ms debounce) NEVER unmounts TextInput and closes the keyboard!
+    assert.match(
+      qlSrc,
+      /const createdId = onAddItem\(\);[\s\S]{0,350}setEditingItemId\(idStr\)/,
+      'handleAddNewItem must lock editingItemId on newly created Quick List item'
+    );
+    assert.match(
+      qlSrc,
+      /focusedItemIdRef\.current = idStr;[\s\S]{0,160}setEditingItemId\(idStr\)/,
+      'handleFocusItem must keep editingItemId synced with focused TextInput'
+    );
+    assert.match(
+      qlSrc,
+      /if\s*\(pendingFocusIdRef\.current\s*&&\s*Date\.now\(\)\s*<\s*suppressFocusBounceUntilRef\.current\)\s*\{\s*return;\s*\}/,
+      'keyboardDidHide must not cancel focus handoff of a newly added Quick List item'
+    );
+
+    // 2. Smooth board-matching animations for add (enter), remove (collapse + fade/scale/translate), and check pop
+    assert.match(qlSrc, /export const QUICK_LIST_ANIMATION_CONFIG\s*=/, 'QuickListBoard must define QUICK_LIST_ANIMATION_CONFIG');
+    assert.match(qlSrc, /handleAnimatedDelete/, 'QuickListRow must animate height collapse + fade/scale before deleting');
+    assert.match(qlSrc, /collapseHeightAnim/, 'QuickListRow must smoothly collapse height on remove so items below glide up');
+    assert.match(qlSrc, /handleAnimatedToggle/, 'QuickListRow must animate checkmark pop on toggle');
+    assert.match(qlSrc, /enteringIdsRef/, 'QuickListBoard must animate newly added rows without delaying initial board render');
+    assert.match(qlSrc, /LayoutAnimation\.configureNext/, 'QuickListBoard Clear Completed must animate remaining rows smoothly');
+  });
+
+  test('VOICE-BOARDS-COMMAND-AB-OFFLINE-PRIVACY-AND-10LANG-01: Command A/B board recognition, 10-language golden suite, offline-only privacy, API 34+, Gemini Nano guards, field editing, and dedup widget sync', async () => {
+    const voiceMod = loadModule(path.resolve('src/utils/voiceCommandParser.js'));
+    const golden = JSON.parse(
+      fs.readFileSync(path.resolve('tests/fixtures/voice_parser_golden_cases.json'), 'utf8')
+    );
+    const fixedNow = new Date(golden.fixedNowIso);
+
+    // 1. Run ALL shared golden test cases (Command A, Command B, and all 10 languages independently!)
+    for (const tc of golden.cases) {
+      const parsed = voiceMod.parseVoiceCommand(tc.input, {
+        boards: golden.boards,
+        activeBoardId: tc.activeBoardId,
+        now: fixedNow,
+      });
+      assert.strictEqual(parsed.mode, tc.expected.mode, `[${tc.id}] mode mismatch`);
+      if (tc.expected.targetBoardId) {
+        assert.strictEqual(parsed.targetBoardId, tc.expected.targetBoardId, `[${tc.id}] targetBoardId mismatch`);
+      }
+      if (tc.expected.mode === 'single_task') {
+        assert.strictEqual(parsed.tasks.length, 1, `[${tc.id}] expected 1 task`);
+        const task = parsed.tasks[0];
+        if (tc.expected.title) assert.strictEqual(task.title, tc.expected.title, `[${tc.id}] title mismatch`);
+        if (tc.expected.dateKey) assert.strictEqual(task.dateKey, tc.expected.dateKey, `[${tc.id}] dateKey mismatch`);
+        if (tc.expected.time) assert.strictEqual(task.time, tc.expected.time, `[${tc.id}] time mismatch`);
+        if (tc.expected.priority) assert.strictEqual(task.priority, tc.expected.priority, `[${tc.id}] priority mismatch`);
+        if (tc.expected.reminder) assert.strictEqual(task.reminder, tc.expected.reminder, `[${tc.id}] reminder mismatch`);
+        if (tc.expected.itemPrice !== undefined) assert.strictEqual(task.itemPrice, tc.expected.itemPrice, `[${tc.id}] itemPrice mismatch`);
+        if (tc.expected.itemCurrency) assert.strictEqual(task.itemCurrency, tc.expected.itemCurrency, `[${tc.id}] itemCurrency mismatch`);
+      } else if (tc.expected.items) {
+        const actualItems = JSON.parse(
+          JSON.stringify(
+            parsed.tasks.map((t) => ({
+              title: t.title,
+              itemQuantity: t.itemQuantity || 1,
+              itemPrice: t.itemPrice ?? null,
+            }))
+          )
+        );
+        assert.deepStrictEqual(actualItems, tc.expected.items, `[${tc.id}] batch items mismatch`);
+      }
+    }
+
+    // 2. Kotlin parser parity checks (board routing, shopping intent, "packs of", spoken numbers, same-item price back-patch)
+    const widgetVoiceKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/WidgetVoiceCommandParser.kt'),
+      'utf8'
+    );
+    assert.match(widgetVoiceKt, /shopRe = Regex/, 'Kotlin widget parser must recognize shopping-verb intent');
+    assert.match(widgetVoiceKt, /boardPatterns = listOf/, 'Kotlin widget parser must recognize natural board routing');
+    assert.match(widgetVoiceKt, /sameIdx = if/, 'Kotlin widget parser must back-patch follow-up item prices');
+
+    // 3. Priority 1.1 & 1.2: Offline privacy (createOnDeviceSpeechRecognizer, offlineOnly, explicit Cloud label, API 34+)
+    const voiceNoteKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/VoiceNoteManager.kt'),
+      'utf8'
+    );
+    assert.match(voiceNoteKt, /isOnDeviceRecognitionAvailable/, 'VoiceNoteManager must check on-device speech availability');
+    assert.match(voiceNoteKt, /createOnDeviceSpeechRecognizer/, 'VoiceNoteManager must use on-device SpeechRecognizer when available');
+    assert.match(voiceNoteKt, /OFFLINE_UNAVAILABLE/, 'VoiceNoteManager must refuse silent cloud fallback when offlineOnly=true');
+    assert.match(voiceNoteKt, /Build\.VERSION_CODES\.UPSIDE_DOWN_CAKE/, 'Language detection must guard on Android 14+ (API 34+)');
+    assert.match(voiceNoteKt, /MAX_RECORDING_DURATION_MS/, 'VoiceNoteManager must enforce recording safety duration cap');
+
+    const modalSrc = fs.readFileSync(path.resolve('src/components/VoiceCreateModal.js'), 'utf8');
+    assert.match(modalSrc, /OS Voice \(Cloud\)/, 'VoiceCreateModal must clearly identify cloud fallback');
+    assert.match(modalSrc, /testID="voice_offline_only_btn"/, 'VoiceCreateModal must provide Offline-Only privacy switch');
+    assert.match(modalSrc, /testID="voice_preview_board_chip"/, 'VoiceCreateModal must allow inline board correction before saving');
+    assert.match(modalSrc, /testID="voice_preview_priority_chip"/, 'VoiceCreateModal must allow inline priority correction before saving');
+
+    // 4. Priority 1.3: Gemini Nano concurrency guard, timeout & OOM handling
+    const aiKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/OnDeviceAiParser.kt'),
+      'utf8'
+    );
+    assert.match(aiKt, /AtomicBoolean\(false\)/, 'OnDeviceAiParser must prevent concurrent overlapping AICore calls');
+    assert.match(aiKt, /catch \(e: TimeoutCancellationException\)/, 'OnDeviceAiParser must classify timeouts cleanly');
+    assert.match(aiKt, /catch \(e: OutOfMemoryError\)/, 'OnDeviceAiParser must guard OOM/resource limits');
+
+    // 5. Priority 2.6: Widget sync deduplication & timestamp conflict resolution
+    let pendingActions = [
+      { actionId: 'act_1', type: 'CREATE_TASK', taskId: 'w_dup_1', title: 'Milk 12', boardId: 'groc_1', boardType: 'grocery', dateKey: '2026-12-19' },
+      { actionId: 'act_1', type: 'CREATE_TASK', taskId: 'w_dup_1', title: 'Milk 12', boardId: 'groc_1', boardType: 'grocery', dateKey: '2026-12-19' },
+      { actionId: 'act_stale', type: 'TOGGLE_TASK', taskId: 'existing_1', completed: true, timestamp: Date.parse('2026-12-19T10:00:00Z') },
+    ];
+    const widgetSyncMod = loadModule(path.resolve('src/utils/widgetSync.js'), {
+      'react-native': { Platform: { OS: 'android' } },
+      '../../modules/expo-task-alarm': {
+        syncWidgetData: () => true,
+        getPendingWidgetActions: () => pendingActions,
+        clearPendingWidgetActions: () => { pendingActions = []; },
+        getPendingWidgetLaunchAction: () => null,
+        getActiveWidgetCounts: () => ({ schedule: 1, month: 1, compact: 1, total: 3 }),
+        requestPinWidget: async () => true,
+        addWidgetActionListener: () => ({ remove: () => {} }),
+        setSavedAppLanguage: () => {},
+      },
+      '../features/taskSlice': {
+        flushPendingTaskSaves: async () => {},
+        addTask: (p) => ({ type: 'addTask', payload: p }),
+        deleteTask: (p) => ({ type: 'deleteTask', payload: p }),
+      },
+    });
+    const dispatched = [];
+    const mockStore = {
+      getState: () => ({
+        taskReducer: {
+          tasks: [{ id: 'existing_1', taskname: 'Updated in app', completed: false, lastUpdatedDate: '2026-12-19T12:00:00Z' }],
+        },
+        userReducer: { boards: golden.boards },
+        themeReducer: {},
+      }),
+    };
+    const count = await widgetSyncMod.consumePendingWidgetActionsAsync(
+      mockStore,
+      (action) => dispatched.push(action),
+      (p) => ({ type: 'updateTask', payload: p }),
+      async () => {},
+      (p) => ({ type: 'addTask', payload: p }),
+      (p) => ({ type: 'deleteTask', payload: p })
+    );
+    assert.strictEqual(count, 1, 'Duplicate actionId must be deduplicated and stale widget toggle must not overwrite newer app edit');
+    assert.strictEqual(dispatched.length, 1);
+    assert.strictEqual(dispatched[0].payload.task.taskname, 'Milk');
+    assert.strictEqual(dispatched[0].payload.task.itemPrice, 12);
+  });
 });

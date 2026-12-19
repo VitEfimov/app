@@ -791,9 +791,18 @@ class ExpoTaskAlarmModule : Module() {
       return@AsyncFunction getOrCreateVoiceNoteManager(context).cancelCapture()
     }
 
-    AsyncFunction("startSpeechRecognition") { languageTag: String?, secondaryLanguageTag: String? ->
+    AsyncFunction("isOnDeviceSpeechAvailable") {
       val context = appContext.reactContext ?: return@AsyncFunction false
-      return@AsyncFunction getOrCreateVoiceNoteManager(context).startStandaloneSpeech(languageTag, secondaryLanguageTag)
+      return@AsyncFunction VoiceNoteManager.isOnDeviceSpeechAvailable(context)
+    }
+
+    AsyncFunction("startSpeechRecognition") { languageTag: String?, secondaryLanguageTag: String?, offlineOnly: Boolean? ->
+      val context = appContext.reactContext ?: return@AsyncFunction false
+      return@AsyncFunction getOrCreateVoiceNoteManager(context).startStandaloneSpeech(
+        languageTag,
+        secondaryLanguageTag,
+        offlineOnly ?: false
+      )
     }
 
     AsyncFunction("stopSpeechRecognition") {

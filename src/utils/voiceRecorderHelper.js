@@ -10,8 +10,11 @@ import {
   cancelVoiceNoteCapture as nativeCancelVoiceNoteCapture,
   startSpeechRecognition as nativeStartSpeechRecognition,
   stopSpeechRecognition as nativeStopSpeechRecognition,
+  isOnDeviceSpeechAvailableAsync,
   addVoiceNoteListener,
 } from '../../modules/expo-task-alarm';
+
+export { isOnDeviceSpeechAvailableAsync };
 
 export const DEFAULT_WAVEFORM_BARS = 36;
 
@@ -420,7 +423,15 @@ export function createVoiceRecorderSession({
 /**
  * Standalone live speech-to-text session for dictating directly into task notes.
  */
-export function createStandaloneDictationSession({ language = 'en-US', secondaryLanguage = '', onTranscript, onMetering } = {}) {
+export function createStandaloneDictationSession({
+  language = 'en-US',
+  secondaryLanguage = '',
+  offlineOnly = false,
+  onTranscript,
+  onMetering,
+  onSpeechMode,
+  onError,
+} = {}) {
   let nativeSub = null;
   let webSpeech = null;
   let usingNative = false;
@@ -446,9 +457,13 @@ export function createStandaloneDictationSession({ language = 'en-US', secondary
             });
           } else if (evt.type === 'metering' && onMetering) {
             onMetering(evt.level || 0.2);
+          } else if (evt.type === 'speech_mode' && onSpeechMode) {
+            onSpeechMode(evt.mode || 'cloud');
+          } else if (evt.type === 'speech_error' && onError) {
+            onError(evt.code || 'SPEECH_ERROR', evt.message || 'Speech recognition error');
           }
         });
-        const ok = await nativeStartSpeechRecognition(language, secondaryLanguage || undefined);
+        const ok = await nativeStartSpeechRecognition(language, secondaryLanguage || undefined, Boolean(offlineOnly));
         if (ok) {
           usingNative = true;
           return true;
@@ -457,8 +472,19 @@ export function createStandaloneDictationSession({ language = 'en-US', secondary
           nativeSub.remove();
           nativeSub = null;
         }
+        if (offlineOnly) {
+          return false;
+        }
       }
 
+      if (offlineOnly) {
+        if (onError) {
+          onError('OFFLINE_UNAVAILABLE', 'Offline-Only mode is active and no on-device speech recognizer is available.');
+        }
+        return false;
+      }
+
+      if (onSpeechMode) onSpeechMode('cloud');
       webSpeech = createWebSpeechRecognizer(language, (tEvt) => {
         if (onTranscript) onTranscript(tEvt);
       });
