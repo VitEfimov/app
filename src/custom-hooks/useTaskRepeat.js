@@ -257,3 +257,5 @@ export const useTaskRepeat = () => {
 
     return { generateRepeatingTasks };
 };
+
+export default useTaskRepeat;

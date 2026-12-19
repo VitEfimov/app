@@ -178,16 +178,39 @@ function findBoardByNameFuzzy(boards, rawQuery) {
   return hit || null;
 }
 
-// Conversational fillers & misheard grocery-list preambles to strip from dictated list chunks (EN & RU)
-const LIST_FILLER_PREFIX_RE = /^(?:(?:what\s+else|anything\s+else|let(?:'s|\s+me)\s+see|oh\s+and|oh|um+|uh+|hmm+|well|okay|ok|so|maybe|also\s+need|we\s+need|i\s+need|need\s+to\s+buy|need|and\s+also|что\s+ещ[её]|дай\s+подумать|давай\s+посмотрим|ещ[её]\s+нужно|надо\s+купить|нужно\s+купить|ну|так|эм+|ладно|хорошо)[\s,.:;!?-]*)+/i;
+// Conversational fillers, leading action verbs & misheard grocery-list preambles to strip from dictated list chunks (EN & RU)
+const LIST_FILLER_PREFIX_RE = /^(?:(?:what\s+else|anything\s+else|let(?:'s|\s+me)\s+see|oh\s+and|oh|um+|uh+|hmm+|well|okay|ok|so|maybe|also\s+need|we\s+need|i\s+need|need\s+to\s+buy|need|and\s+also|don't\s+forget(?:\s+to\s+(?:buy|get|add))?|add(?:\s+to\s+(?:the\s+|this\s+|my\s+)?(?:list|cart))?|put|buy|get|grab|pick\s+up|include|sorry|actually|i\s+mean|make\s+that|wait|no(?=\s*[,.:;!?-])|что\s+ещ[её]|дай\s+подумать|давай\s+посмотрим|ещ[её]\s+нужно|надо\s+купить|нужно\s+купить|не\s+забудь(?:\s+купить)?|добавь(?:те)?|добавить|купи(?:ть)?|возьми(?:те)?|взять|точнее|вернее|в\s+смысле|подожди|нет(?=\s*[,.:;!?-])|ну|так|эм+|ладно|хорошо)(?:[\s,.:;!?-]+|$))+/i;
+const LIST_SELF_CORRECTION_RE = /^(?:(?:no(?=\s*[,.:;!?-])|nope|sorry|actually|i\s+mean|make\s+that|wait|нет(?=\s*[,.:;!?-])|точнее|вернее|в\s+смысле|подожди)(?:[\s,.:;!?-]+|$))/i;
 const LIST_FILLER_SUFFIX_RE = /(?:[\s,.:;!?-]+(?:separately|separate|in\s+total|total|each|please|thanks|thank\s+you|that's\s+all|that's\s+it|отдельно|всего|итого|пожалуйста|вс[её]))+$/i;
-const LIST_ONLY_NOISE_RE = /^(?:(?:add\s+to|at|to|in|put\s+in|create|make|new|open)\s+)?(?:(?:this|the|my|our)\s+)?(?:grocery|shopping|quick|notes?|packing|travel)\s*(?:list)?$|^(?:(?:добавить|добавь|создать|сделать|в|на|открыть)\s+)?(?:(?:в|на)\s+)?(?:(?:этот|мой|наш)\s+)?(?:список\s+покупок|покупки|продукты|быстрый\s+список|список\s+вещей)$|^(?:what\s+else|anything\s+else|let(?:'s|\s+me)\s+see|separately|separate|nothing\s+else|that's\s+all|that's\s+it|um+|uh+|hmm+|ok|okay|please|thanks|что\s+ещ[её]|отдельно|вс[её]|ну|так)$/i;
+const LIST_ONLY_NOISE_RE = /^(?:(?:add\s+to|at|to|in|put\s+in|create|make|new|open)\s+)?(?:(?:this|the|my|our)\s+)?(?:grocery|shopping|quick|notes?|packing|travel)\s*(?:list)?$|^(?:(?:добавить|добавь|создать|сделать|в|на|открыть)\s+)?(?:(?:в|на)\s+)?(?:(?:этот|мой|наш)\s+)?(?:список\s+покупок|покупки|продукты|быстрый\s+список|список\s+вещей)$|^(?:what\s+else|anything\s+else|let(?:'s|\s+me)\s+see|separately|separate|nothing\s+else|that's\s+all|that's\s+it|um+|uh+|hmm+|ok|okay|please|thanks|add|buy|get|что\s+ещ[её]|отдельно|вс[её]|ну|так)$/i;
+// Standalone price-connector words that ASR/Gemini Nano may emit as a bogus title alongside a numeric itemPrice (e.g. "Toys. Round $30." -> {title: "Round", itemPrice: 30})
+const PRICE_CONNECTOR_ONLY_RE = /^(?:around|round|about|approx(?:imately)?|roughly|nearly|almost|like|maybe|by|for|at|each|price|cost|costs|costing|worth|up\s+to|at\s+least|over|under|total|separately|separate|около|примерно|приблизительно|где-то|стоит|по|за|цена|до|от|отдельно)$/i;
 
 function stripListFillers(chunk) {
   let out = cleanResidualPunctuation(chunk);
   out = out.replace(LIST_FILLER_PREFIX_RE, '').trim();
   out = out.replace(LIST_FILLER_SUFFIX_RE, '').trim();
   return cleanResidualPunctuation(out);
+}
+
+function isRefinementOfPreviousItem(prev, curr, hasExplicitCorrection = false) {
+  if (!prev || !curr) return false;
+  // Never drop an earlier item that already has its own price or explicit multi-quantity
+  if (Number(prev.itemPrice) > 0 || Number(prev.itemQuantity) > 1) return false;
+  // Require either a price on the refined item or an explicit verbal self-correction ("no, ...", "sorry, ...")
+  if (!(Number(curr.itemPrice) > 0) && !hasExplicitCorrection) return false;
+
+  const prevNorm = String(prev.title || '').trim().toLowerCase();
+  const currNorm = String(curr.title || '').trim().toLowerCase();
+  if (!prevNorm || !currNorm || prevNorm === currNorm) return false;
+  if (currNorm.length <= prevNorm.length) return false;
+
+  const prevWords = prevNorm.split(/\s+/).filter(Boolean);
+  const currWords = currNorm.split(/\s+/).filter(Boolean);
+  if (prevWords.length === 0 || currWords.length <= prevWords.length) return false;
+
+  // e.g. prev = "milk", curr = "organic milk" -> all words of prev appear as whole words in curr
+  return prevWords.every((w) => currWords.includes(w));
 }
 
 /**
@@ -231,22 +254,24 @@ function parseSpokenPriceAndQty(itemText, boardType) {
     }
   }
 
-  // 2. Spoken price connectors: "by 4 dollars", "for 4 dollars", "at $4", "4 bucks", "по 4 доллара", "за 120 рублей", "по 5 евро"
+  // 2. Spoken price connectors: "by 4 dollars", "for 4 dollars", "around $30", "round $30", "about 30", "по 4 доллара", "около 30", "примерно 300 рублей"
   const spokenPricePatterns = [
-    // EN: "by/for/at/$ 4.50 dollars/bucks/euros/rubles/pounds"
+    // EN: "by/for/at/around/round/about/roughly/costs $4.50 dollars/bucks/euros/rubles/pounds"
     {
-      re: /(?:^|\s)(?:by|for|at|each|price:?|cost:?)\s*([$€£¥₽₹₩])?\s*(\d+(?:[.,]\d{1,2})?)\s*(dollars?|dollards?|bucks?|usd|euros?|eur|rubles?|rub|pounds?|gbp)?(?:\s+each)?(?=$|\s|[,;.)])/i,
+      re: /(?:^|\s)(?:by|for|at|each|price:?|cost:?|costs?|costing|worth|around|round|about|approx(?:imately)?|roughly|nearly|almost|like|maybe|up\s+to|at\s+least|over|under)\s*([$€£¥₽₹₩])?\s*(\d+(?:[.,]\d{1,2})?)\s*(dollars?|dollards?|bucks?|usd|euros?|eur|rubles?|rub|pounds?|gbp)?(?:\s+each)?(?=$|\s|[,;.)])/i,
       symIdx: 1, numIdx: 2, wordIdx: 3,
+      requireCurrencyUnlessPriceBoard: true,
     },
     // EN: "4 dollars", "4.50 bucks", "4 euros" (without preposition)
     {
       re: /(?:^|\s)(\d+(?:[.,]\d{1,2})?)\s*(dollars?|dollards?|bucks?|usd|euros?|eur|rubles?|rub|pounds?|gbp)(?:\s+each)?(?=$|\s|[,;.)])/i,
       symIdx: -1, numIdx: 1, wordIdx: 2,
     },
-    // RU: "по/за/цена 4 доллара / 120 рублей / 5 евро"
+    // RU: "по/за/цена/около/примерно/стоит 4 доллара / 120 рублей / 5 евро"
     {
-      re: /(?:^|\s)(?:по|за|цена:?)\s*([$€£¥₽])?\s*(\d+(?:[.,]\d{1,2})?)\s*(доллар(?:а|ов|ами)?|бакс(?:а|ов)?|рубл(?:ей|я|ь)?|руб\.?|р\.?|евро|usd|eur|rub)?(?=$|\s|[,;.)])/i,
+      re: /(?:^|\s)(?:по|за|цена:?|стоит|около|примерно|приблизительно|где-то|до|от)\s*([$€£¥₽])?\s*(\d+(?:[.,]\d{1,2})?)\s*(доллар(?:а|ов|ами)?|бакс(?:а|ов)?|рубл(?:ей|я|ь)?|руб\.?|р\.?|евро|usd|eur|rub)?(?=$|\s|[,;.)])/i,
       symIdx: 1, numIdx: 2, wordIdx: 3,
+      requireCurrencyUnlessPriceBoard: true,
     },
     // RU: "120 рублей", "4 доллара", "5 евро" (without preposition)
     {
@@ -273,10 +298,13 @@ function parseSpokenPriceAndQty(itemText, boardType) {
     const m = working.match(pat.re);
     if (m) {
       const numVal = parseFloat(String(m[pat.numIdx]).replace(',', '.'));
+      const sym = pat.symIdx > 0 ? m[pat.symIdx] : '';
+      const word = pat.wordIdx > 0 ? m[pat.wordIdx] : '';
+      if (pat.requireCurrencyUnlessPriceBoard && !sym && !word && !isPriceBoard) {
+        continue;
+      }
       if (Number.isFinite(numVal) && numVal > 0) {
         price = numVal;
-        const sym = pat.symIdx > 0 ? m[pat.symIdx] : '';
-        const word = pat.wordIdx > 0 ? m[pat.wordIdx] : '';
         currency = mapWordToCurrency(sym, word);
         working = working.replace(m[0], ' ').replace(/\s{2,}/g, ' ').trim();
         break;
@@ -311,10 +339,11 @@ function parseSpokenPriceAndQty(itemText, boardType) {
 
   working = stripListFillers(working);
   const hasRealLetters = /[A-Za-zА-Яа-яЁёÀ-ÖØ-öø-ÿ\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF\u0900-\u097F]/.test(working);
-  const isModifierOnly = !hasRealLetters && (price !== undefined || hasExplicitQuantity);
+  const isConnectorOnlyWithPrice = Boolean(working) && PRICE_CONNECTOR_ONLY_RE.test(working) && (price !== undefined || hasExplicitQuantity);
+  const isModifierOnly = (!hasRealLetters || isConnectorOnlyWithPrice) && (price !== undefined || hasExplicitQuantity);
   const isNoiseOnly = !isModifierOnly && (!working || LIST_ONLY_NOISE_RE.test(working));
 
-  const cleanTitle = hasRealLetters ? capitalizeFirst(working) : '';
+  const cleanTitle = hasRealLetters && !isConnectorOnlyWithPrice ? capitalizeFirst(working) : '';
   return {
     title: cleanTitle || (isModifierOnly || isNoiseOnly ? '' : capitalizeFirst(cleanResidualPunctuation(itemText))),
     itemQuantity: quantity,
@@ -339,7 +368,7 @@ export function splitVoiceListItems(listBody) {
   safe = safe.replace(/(\d+)\s+рубл(?:ей|я|ь)\s+и\s+(\d+)\s+копе(?:ек|йки|йка)/gi, '$1.$2 рублей');
 
   const rawChunks = safe
-    .split(/\s*(?:[,;、，；\n?!]+|(?<!\d)\.(?!\d)|\b(?:and|next|also|plus|y|und|et|e|poi|auch)\b|(?<![А-Яа-яЁё])(?:и|далее|ещ[её]|плюс|потом)(?![А-Яа-яЁё])|(?:和|还有|以及|そして|また|그리고|और))\s*/i)
+    .split(/\s*(?:[,;、，；\n?!]+|\.(?!\d)|\b(?:and|next|also|plus|y|und|et|e|poi|auch)\b|(?<![А-Яа-яЁё])(?:и|далее|ещ[её]|плюс|потом)(?![А-Яа-яЁё])|(?:和|还有|以及|そして|また|그리고|और))\s*/i)
     .map((c) => stripListFillers(c))
     .filter((c) => c.length > 0 && !LIST_ONLY_NOISE_RE.test(c));
 
@@ -358,18 +387,22 @@ export function cleanAndMergeBatchItems(rawItems, defaultBoardType = 'grocery') 
     if (!item || typeof item !== 'object') continue;
     const bType = String(item.boardType || defaultBoardType || 'grocery').toLowerCase();
     const rawTitle = String(item.title || '').trim();
+    const hadExplicitCorrection = LIST_SELF_CORRECTION_RE.test(rawTitle);
     const cleanedTitle = stripListFillers(rawTitle);
-    if (!cleanedTitle && !(Number(item.itemPrice) > 0)) continue;
-    if (cleanedTitle && LIST_ONLY_NOISE_RE.test(cleanedTitle) && !(Number(item.itemPrice) > 0)) continue;
+    const itemHasPrice = Number(item.itemPrice) > 0;
+    if (!cleanedTitle && !itemHasPrice) continue;
+    if (cleanedTitle && LIST_ONLY_NOISE_RE.test(cleanedTitle) && !itemHasPrice) continue;
 
-    // Detect if this item's title is ONLY a price or quantity (e.g. "$7", "$100", "2 packs", "$100 separately")
+    // Detect if this item's title is ONLY a price, quantity, or price-connector word
+    // (e.g. "$7", "$100", "2 packs", "$100 separately", or Gemini Nano emitting {"title":"Round","itemPrice":30})
     const reParsed = parseSpokenPriceAndQty(cleanedTitle || rawTitle, bType);
-    const itemHasRealTitle = Boolean(reParsed.title) && !reParsed.isModifierOnly && !reParsed.isNoiseOnly;
+    const isBarePriceConnector = Boolean(cleanedTitle) && PRICE_CONNECTOR_ONLY_RE.test(cleanedTitle) && itemHasPrice;
+    const itemHasRealTitle = Boolean(reParsed.title) && !reParsed.isModifierOnly && !reParsed.isNoiseOnly && !isBarePriceConnector;
 
-    if (!itemHasRealTitle && (reParsed.isModifierOnly || Number(item.itemPrice) > 0)) {
+    if (!itemHasRealTitle && (reParsed.isModifierOnly || isBarePriceConnector || itemHasPrice)) {
       const prev = merged[merged.length - 1];
       if (prev) {
-        const attachPrice = Number(item.itemPrice) > 0 ? Number(item.itemPrice) : reParsed.itemPrice;
+        const attachPrice = itemHasPrice ? Number(item.itemPrice) : reParsed.itemPrice;
         const attachCurrency = item.itemCurrency || reParsed.itemCurrency;
         if (attachPrice !== undefined && attachPrice > 0 && !(Number(prev.itemPrice) > 0)) {
           prev.itemPrice = attachPrice;
@@ -384,20 +417,29 @@ export function cleanAndMergeBatchItems(rawItems, defaultBoardType = 'grocery') 
 
     if (reParsed.isNoiseOnly) continue;
 
-    const finalPrice = Number(item.itemPrice) > 0 ? Number(item.itemPrice) : reParsed.itemPrice;
+    const finalPrice = itemHasPrice ? Number(item.itemPrice) : reParsed.itemPrice;
     const finalCurrency = item.itemCurrency || reParsed.itemCurrency;
     const finalQty =
       Number(item.itemQuantity) > 1
         ? Number(item.itemQuantity)
         : (reParsed.hasExplicitQuantity ? reParsed.itemQuantity : item.itemQuantity);
 
-    merged.push({
+    const nextEntry = {
       ...item,
       title: reParsed.title || capitalizeFirst(cleanedTitle),
       itemQuantity: finalQty,
       itemPrice: finalPrice,
       itemCurrency: finalCurrency,
-    });
+    };
+
+    // Collapse verbal self-corrections / refinements: e.g. "Add milk, organic milk $15" -> "Organic milk" ($15)
+    const prev = merged[merged.length - 1];
+    if (prev && isRefinementOfPreviousItem(prev, nextEntry, hadExplicitCorrection)) {
+      merged[merged.length - 1] = nextEntry;
+      continue;
+    }
+
+    merged.push(nextEntry);
   }
   return merged;
 }
@@ -861,14 +903,24 @@ export function parseVoiceCommand(rawText, options = {}) {
 
   // 3. Batch List Mode
   if (mode === 'batch_list') {
-    const chunks = splitVoiceListItems(body);
+    const rawSplit = body
+      .replace(/(\d+)\s+(?:dollars?|bucks?)\s+and\s+(\d+)\s+cents?/gi, '$1.$2 dollars')
+      .replace(/(\d+)\s+рубл(?:ей|я|ь)\s+и\s+(\d+)\s+копе(?:ек|йки|йка)/gi, '$1.$2 рублей')
+      .split(/\s*(?:[,;、，；\n?!]+|\.(?!\d)|\b(?:and|next|also|plus|y|und|et|e|poi|auch)\b|(?<![А-Яа-яЁё])(?:и|далее|ещ[её]|плюс|потом)(?![А-Яа-яЁё])|(?:和|还有|以及|そして|また|그리고|और))\s*/i)
+      .map((c) => cleanResidualPunctuation(c))
+      .filter((c) => c.length > 0);
+
     const items = [];
-    for (let idx = 0; idx < chunks.length; idx++) {
-      const chunk = chunks[idx];
+    for (let idx = 0; idx < rawSplit.length; idx++) {
+      const rawChunk = rawSplit[idx];
+      const hadExplicitCorrection = LIST_SELF_CORRECTION_RE.test(rawChunk);
+      const chunk = stripListFillers(rawChunk);
+      if (!chunk || LIST_ONLY_NOISE_RE.test(chunk)) continue;
+
       const parsedItem = parseSpokenPriceAndQty(chunk, targetBoardType);
       if (parsedItem.isNoiseOnly) continue;
 
-      // If Whisper paused between an item and its price ("Mandarin, $7" or "Meat, $100 separately"),
+      // If Whisper paused between an item and its price ("Mandarin, $7", "Toys. Round $30.", "Meat, $100 separately"),
       // merge this standalone price/quantity modifier onto the immediately preceding item!
       if (parsedItem.isModifierOnly) {
         const prev = items[items.length - 1];
@@ -887,7 +939,7 @@ export function parseVoiceCommand(rawText, options = {}) {
       }
 
       if (!parsedItem.title) continue;
-      items.push({
+      const nextEntry = {
         tempId: `vitem_${items.length}_${Date.now()}`,
         title: parsedItem.title,
         dateKey: isQuickList ? null : todayKey,
@@ -904,7 +956,15 @@ export function parseVoiceCommand(rawText, options = {}) {
         boardName: targetBoardName,
         boardType: targetBoardType,
         isQuickListItem: isQuickList,
-      });
+      };
+
+      const prev = items[items.length - 1];
+      if (prev && isRefinementOfPreviousItem(prev, nextEntry, hadExplicitCorrection)) {
+        items[items.length - 1] = nextEntry;
+        continue;
+      }
+
+      items.push(nextEntry);
     }
 
     const elapsed = (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) - startedAt;

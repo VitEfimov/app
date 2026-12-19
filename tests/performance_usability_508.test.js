@@ -2778,4 +2778,225 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
     const formatted = formatMultipleItemsForShare(sampleItems, { board: quickBoard, boards: [quickBoard] });
     assert.strictEqual(formatted, '• Packing Notes:\n✓ Passport\n○ Chargers', 'Quick List share output must render clean checklist lines with board header');
   });
+
+  test('VOICE-GROCERY-APPROX-SELF-CORRECTION-AND-WHISPER-01: Collapses verbal self-corrections ("Add milk, organic milk $15"), merges approximate prices ("Toys. Round $30."), strips grocery trailing price ("Soap 12"), and upgrades Whisper accuracy', () => {
+    const voiceMod = loadModule(path.resolve('src/utils/voiceCommandParser.js'));
+    const aiMod = loadModule(path.resolve('src/utils/onDeviceAiParser.js'), {
+      '../../modules/expo-task-alarm': {
+        getOnDeviceAiStatusAsync: async () => ({ status: 'available' }),
+        downloadOnDeviceAiModelAsync: async () => ({ ok: true }),
+        generateOnDeviceAiTextAsync: async () => ({ ok: false }),
+      },
+    });
+    const whisperMod = loadModule(path.resolve('src/utils/whisperEngine.js'), {
+      'react-native': { Platform: { OS: 'android' } },
+      'expo-file-system': { documentDirectory: '/mock/' },
+    });
+    const widgetSyncMod = loadModule(path.resolve('src/utils/widgetSync.js'), {
+      '../../modules/expo-task-alarm': {
+        syncWidgetData: () => true,
+        getPendingWidgetActions: () => [],
+        clearPendingWidgetActions: () => {},
+        getPendingWidgetLaunchAction: () => null,
+        getActiveWidgetCounts: () => ({ schedule: 1, month: 1, compact: 1, total: 3 }),
+        requestPinWidget: async () => true,
+        addWidgetActionListener: () => ({ remove: () => {} }),
+        setSavedAppLanguage: () => {},
+      },
+    });
+
+    const boards = [
+      { id: 'main', name: 'Main', type: 'standard' },
+      { id: 'groc_1', name: 'Gr', type: 'grocery' },
+    ];
+    const fixedNow = new Date(2026, 11, 18, 23, 35, 0);
+
+    // 1. Rules parser on exact screenshot failure transcript:
+    //    "Soap 12, Add milk, organic milk $15, toys. Round $30. Artichokes $10"
+    const res = voiceMod.parseVoiceCommand(
+      'Soap 12, Add milk, organic milk $15, toys. Round $30. Artichokes $10',
+      { boards, activeBoardId: 'groc_1', now: fixedNow }
+    );
+    assert.strictEqual(res.mode, 'batch_list');
+    assert.deepStrictEqual(
+      JSON.parse(JSON.stringify(res.tasks.map((t) => ({ title: t.title, price: t.itemPrice })))),
+      [
+        { title: 'Soap', price: 12 },
+        { title: 'Organic milk', price: 15 },
+        { title: 'Toys', price: 30 },
+        { title: 'Artichokes', price: 10 },
+      ],
+      'Rules parser must produce exactly Soap $12, Organic milk $15, Toys $30, Artichokes $10'
+    );
+
+    // 2. Priced previous item ("Milk $4, organic milk $15") must NOT be collapsed!
+    const bothMilks = voiceMod.parseVoiceCommand('Milk $4, organic milk $15', {
+      boards,
+      activeBoardId: 'groc_1',
+      now: fixedNow,
+    });
+    assert.strictEqual(bothMilks.tasks.length, 2, 'Two priced milk variants must remain separate');
+    assert.strictEqual(bothMilks.tasks[0].title, 'Milk');
+    assert.strictEqual(bothMilks.tasks[1].title, 'Organic milk');
+
+    // 3. Adjective "Round bread $4" must NOT strip "Round" when followed by a noun!
+    const roundBread = voiceMod.parseVoiceCommand('Round bread $4, toys around $30', {
+      boards,
+      activeBoardId: 'groc_1',
+      now: fixedNow,
+    });
+    assert.deepStrictEqual(
+      JSON.parse(JSON.stringify(roundBread.tasks.map((t) => ({ title: t.title, price: t.itemPrice })))),
+      [
+        { title: 'Round bread', price: 4 },
+        { title: 'Toys', price: 30 },
+      ]
+    );
+
+    // 4. Gemini Nano post-processor catches split {"title":"Add milk"}, {"title":"Toys"}, {"title":"Round","itemPrice":30}
+    const aiNormalized = aiMod.normalizeAiParsedResult(
+      {
+        mode: 'batch_list',
+        targetBoardId: 'groc_1',
+        tasks: [
+          { title: 'Soap 12', boardId: 'groc_1', itemPrice: 12, itemCurrency: 'USD' },
+          { title: 'Add milk', boardId: 'groc_1', itemPrice: null },
+          { title: 'Organic milk', boardId: 'groc_1', itemPrice: 15, itemCurrency: 'USD' },
+          { title: 'Toys', boardId: 'groc_1', itemPrice: null },
+          { title: 'Round', boardId: 'groc_1', itemPrice: 30, itemCurrency: 'USD' },
+          { title: 'Artichokes', boardId: 'groc_1', itemPrice: 10, itemCurrency: 'USD' },
+        ],
+      },
+      'Soap 12, Add milk, organic milk $15, toys. Round $30. Artichokes $10',
+      { boards, activeBoardId: 'groc_1', now: fixedNow }
+    );
+    assert.deepStrictEqual(
+      JSON.parse(JSON.stringify(aiNormalized.tasks.map((t) => ({ title: t.title, price: t.itemPrice })))),
+      [
+        { title: 'Soap', price: 12 },
+        { title: 'Organic milk', price: 15 },
+        { title: 'Toys', price: 30 },
+        { title: 'Artichokes', price: 10 },
+      ],
+      'Gemini Nano normalization must clean Soap 12, drop unpriced Add milk refinement, and merge Round $30 onto Toys'
+    );
+
+    // 5. Widget-created "Soap 12" on grocery board extracts price=12 and cleans display title to "Soap"
+    const soapWidgetTask = widgetSyncMod.buildTaskFromWidgetCreateAction(
+      { taskId: 'w_soap', title: 'Soap 12', boardId: 'groc_1', boardType: 'grocery', dateKey: '2026-12-18' },
+      { boards, todayKey: '2026-12-18' }
+    );
+    assert.strictEqual(soapWidgetTask.taskname, 'Soap');
+    assert.strictEqual(soapWidgetTask.itemPrice, 12);
+
+    // 6. Whisper upgrades: small model available, grocery-context prompt biasing, and beamSize >= 3
+    assert.strictEqual(whisperMod.WHISPER_MODELS.small.fileName, 'ggml-small-q5_1.bin');
+    const grocPrompt = whisperMod.buildWhisperInitialPrompt('en', 'ru', 'grocery');
+    assert.ok(grocPrompt.includes('artichokes') && grocPrompt.includes('артишоки'), 'Grocery Whisper prompt must bias produce & price vocabulary');
+    const whisperSrc = fs.readFileSync(path.resolve('src/utils/whisperEngine.js'), 'utf8');
+    assert.match(whisperSrc, /beamSize:\s*3/, 'Whisper transcription must use beam search (beamSize: 3) for higher accuracy');
+  });
+
+  test('INLINE-ADD-CRASH-AND-AST-IMPORT-AUDIT-01: Zero broken relative imports/exports across src (prevents Metro inlineRequires dependency-map shift) and HealthCheck skips past reminder triggers', async () => {
+    const babel = require('@babel/core');
+    const walk = (dir) => {
+      let out = [];
+      for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, ent.name);
+        if (ent.isDirectory()) out = out.concat(walk(full));
+        else if (/\.(js|jsx|ts|tsx)$/.test(ent.name)) out.push(full);
+      }
+      return out;
+    };
+
+    const exportCache = new Map();
+    const getExports = (filePath) => {
+      if (exportCache.has(filePath)) return exportCache.get(filePath);
+      const src = fs.readFileSync(filePath, 'utf8');
+      const names = new Set();
+      let hasDefault = false;
+      let wildcard = false;
+      try {
+        const ast = babel.parseSync(src, { filename: filePath, presets: ['babel-preset-expo'], sourceType: 'unambiguous' });
+        for (const node of ast.program.body) {
+          if (node.type === 'ExportDefaultDeclaration') hasDefault = true;
+          else if (node.type === 'ExportAllDeclaration') wildcard = true;
+          else if (node.type === 'ExportNamedDeclaration') {
+            if (node.declaration) {
+              if (node.declaration.id?.name) names.add(node.declaration.id.name);
+              for (const d of node.declaration.declarations || []) {
+                if (d.id?.name) names.add(d.id.name);
+                for (const p of d.id?.properties || []) {
+                  if (p.value?.name) names.add(p.value.name);
+                  else if (p.key?.name) names.add(p.key.name);
+                }
+              }
+            }
+            for (const s of node.specifiers || []) {
+              if (s.exported?.name) names.add(s.exported.name);
+            }
+          }
+        }
+      } catch (_) {
+        for (const m of src.matchAll(/export\s+(?:async\s+)?(?:function|const|let|var|class)\s+([A-Za-z0-9_$]+)/g)) names.add(m[1]);
+        hasDefault = /export\s+default\b/.test(src);
+        wildcard = /export\s+\*\s+from/.test(src);
+      }
+      const res = { names, hasDefault, wildcard };
+      exportCache.set(filePath, res);
+      return res;
+    };
+
+    const broken = [];
+    for (const file of walk(path.resolve('src'))) {
+      const src = fs.readFileSync(file, 'utf8');
+      const ast = babel.parseSync(src, { filename: file, presets: ['babel-preset-expo'], sourceType: 'unambiguous' });
+      for (const node of ast.program.body) {
+        if (node.type !== 'ImportDeclaration') continue;
+        const mod = node.source.value;
+        if (!mod.startsWith('.')) continue;
+        const base = path.resolve(path.dirname(file), mod);
+        const resolved = [base, `${base}.js`, `${base}.jsx`, `${base}.ts`, `${base}.tsx`, path.join(base, 'index.js'), path.join(base, 'index.ts')]
+          .find((c) => fs.existsSync(c) && fs.statSync(c).isFile());
+        if (!resolved) {
+          broken.push(`MISSING_FILE: ${path.relative(process.cwd(), file)} -> ${mod}`);
+          continue;
+        }
+        if (!/\.(js|jsx|ts|tsx)$/.test(resolved)) continue;
+        const ex = getExports(resolved);
+        if (ex.wildcard) continue;
+        for (const s of node.specifiers) {
+          if (s.type === 'ImportDefaultSpecifier' && !ex.hasDefault) {
+            broken.push(`MISSING_DEFAULT: ${path.relative(process.cwd(), resolved)} <- ${path.relative(process.cwd(), file)}`);
+          } else if (s.type === 'ImportSpecifier' && !ex.names.has(s.imported.name)) {
+            broken.push(`MISSING_EXPORT: ${s.imported.name} in ${path.relative(process.cwd(), resolved)} <- ${path.relative(process.cwd(), file)}`);
+          }
+        }
+      }
+    }
+    assert.deepStrictEqual(broken, [], `Broken relative imports/exports detected:\n${broken.join('\n')}`);
+
+    // HealthCheck must not mark tasks whose reminder trigger already passed ("1 day before" on today, or "08:05" at 08:46) as Degraded
+    const hcMod = loadModule(path.resolve('src/utils/backgroundHealthChecker.js'));
+    const snap = await hcMod.runBackgroundHealthCheckAsync({
+      source: 'test',
+      now: new Date(2026, 11, 18, 8, 46, 0),
+      tasks: [
+        { id: 't_past_time', taskname: 'Wakeup', dateString: '2026-12-18', time: '08:05', reminder: '15 min before', isAlarm: true, completed: false, notificationId: [] },
+        { id: 't_day_before', taskname: 'Bill', dateString: '2026-12-18', time: null, reminder: '1 day before', completed: false, notificationId: [] },
+        { id: 't_future_ok', taskname: 'Dinner', dateString: '2026-12-18', time: '19:00', reminder: 'At time of task', completed: false, notificationId: ['n_1'] },
+      ],
+      boards: [{ id: 'main', name: 'Main', type: 'standard' }],
+      themeState: { autoTransferMode: 'none' },
+      autoHeal: false,
+      deps: {
+        getAllScheduledNotificationsAsync: async () => [{ identifier: 'n_1' }],
+        platformOS: 'android',
+        isTaskRegisteredAsync: async () => true,
+      },
+    });
+    assert.strictEqual(snap.status, 'healthy', 'HealthCheck must be healthy when only past-trigger tasks lack notificationId');
+    assert.strictEqual(snap.checks.notifications.activeReminderTasks, 1);
+    assert.strictEqual(snap.checks.notifications.missingNotifId, 0);
+  });
 });

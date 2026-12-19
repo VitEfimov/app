@@ -17,7 +17,6 @@ import { normalizeHabitSchedule } from '../utils/habitHelper';
 import { createStandaloneDictationSession, mergeTranscriptIntoNotes } from '../utils/voiceRecorderHelper';
 import { SecurityLockHelper } from '../utils/securityLockHelper';
 import { HapticHelper } from '../utils/hapticHelper';
-import { stopAllActiveVoicePlayback } from '../utils/audioPlaybackCoordinator';
 
 const INLINE_SPEECH_LOCALE_MAP = {
   en: 'en-US', ru: 'ru-RU', es: 'es-ES', de: 'de-DE', fr: 'fr-FR',
@@ -142,7 +141,6 @@ const InlineAddTask = React.memo(function InlineAddTask({ sectionId, isActive, o
   };
 
   const startInlineDictation = async (langOverride) => {
-    try { await stopAllActiveVoicePlayback(); } catch (e) {}
     preDictateNameRef.current = taskName || '';
     const targetCode = langOverride || effectiveDictationLangCode;
     const altCode = hasSecondaryDictationLang
@@ -362,6 +360,21 @@ const InlineAddTask = React.memo(function InlineAddTask({ sectionId, isActive, o
         itemPrice = parsedFromTitle.amount;
         if (parsedFromTitle.currency && !itemCurrency) {
           itemCurrency = parsedFromTitle.currency;
+        }
+        // On Grocery / Shopping boards, strip the extracted trailing price from the display title
+        // (e.g. "Soap 12" -> "Soap" with $12.00 badge) so the price isn't duplicated in the row.
+        if (boardType === 'grocery' || boardType === 'shopping') {
+          let stripped = finalTaskName
+            .replace(/(?:^|\s)[$€£¥₽₹₩]\s*\d+(?:[.,]\d{1,2})?\s*$/i, '')
+            .replace(/(?:^|\s)\d+(?:[.,]\d{1,2})?\s*[$€£¥₽₹₩]\s*$/i, '')
+            .trim();
+          const bareMatch = stripped.match(/^(.*\S)\s+(\d+(?:[.,]\d{1,2})?)\s*$/);
+          if (bareMatch && parseFloat(bareMatch[2].replace(',', '.')) === itemPrice) {
+            stripped = bareMatch[1].trim();
+          }
+          if (/[A-Za-zА-Яа-яЁёÀ-ÖØ-öø-ÿ\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF\u0900-\u097F]/.test(stripped)) {
+            finalTaskName = stripped;
+          }
         }
       }
     }

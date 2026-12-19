@@ -8,7 +8,7 @@ import { addTask } from '../../features/taskSlice';
 import { getBoardColor } from '../../utils/boardColors';
 import { useToast } from '../../styles/ToastContext';
 import { IconClock, IconCalendar, IconClose } from './CalendarIcons';
-import useTaskRepeat from '../../custom-hooks/useTaskRepeat';
+import { useTaskRepeat } from '../../custom-hooks/useTaskRepeat';
 
 export default function QuickAddTaskModal({
   isVisible,

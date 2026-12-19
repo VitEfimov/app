@@ -1715,11 +1715,7 @@ export async function scheduleExactTaskReminder(
     !targetDate.isValid() ||
     !targetDate.isAfter(dayjs())
   ) {
-    console.warn(
-      'Cannot schedule notification in the past.'
-    );
-    DevLogger.warn(`Cannot schedule notification in the past. Date: ${targetDate.format()}`);
-
+    DevLogger.info(`Skipped past reminder trigger for ${taskName}: ${targetDate.isValid() ? targetDate.format() : 'invalid'}`);
     return null;
   }
 
@@ -2033,6 +2029,8 @@ export async function cancelNotification(notificationIds, taskId = null) {
 export { schedulePomodoroAlarm, cancelPomodoroAlarm };
 
 export async function rescheduleAllActiveTasks(tasks, themeState, dispatch, updateTaskAction) {
+  const nowDayjs = dayjs();
+  const todayStr = nowDayjs.format('YYYY-MM-DD');
   for (const task of tasks) {
     if (task.completed) continue;
     await cancelNotification(task.notificationId, task.id);
@@ -2040,7 +2038,11 @@ export async function rescheduleAllActiveTasks(tasks, themeState, dispatch, upda
     const hasAdditionalReminders = Array.isArray(task.additionalReminders) && task.additionalReminders.length > 0;
     const hasReminder = (task.reminder && task.reminder !== 'None') || hasAdditionalReminders;
     const isKeepAllDay = !!task.keepNotificationAllDay;
-    if (hasReminder || isKeepAllDay) {
+    const hasFutureSnooze = Boolean(task.snoozedUntil && dayjs(task.snoozedUntil).isValid() && dayjs(task.snoozedUntil).isAfter(nowDayjs));
+    const taskDateRaw = task.dateString || task.completionDate;
+    const taskDateStr = taskDateRaw && dayjs(taskDateRaw).isValid() ? dayjs(taskDateRaw).format('YYYY-MM-DD') : '';
+    const isPastDay = Boolean(taskDateStr && taskDateStr < todayStr);
+    if ((hasReminder || isKeepAllDay) && (!isPastDay || isKeepAllDay || hasFutureSnooze)) {
       const notifIds = await scheduleTaskReminder(
         task.taskname,
         task.reminder,

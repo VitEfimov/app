@@ -736,8 +736,9 @@ export function buildTaskFromWidgetCreateAction(
   let itemPrice = Number(item?.itemPrice) > 0 ? Number(item.itemPrice) : undefined;
   let itemCurrency = item?.itemCurrency || undefined;
 
+  let finalCleanTitle = cleanTitle;
   if (!isQuickList && (itemPrice === undefined || !itemCurrency)) {
-    const parsedFromTitle = extractTaskAmountAndCurrency(cleanTitle, {
+    const parsedFromTitle = extractTaskAmountAndCurrency(finalCleanTitle, {
       allowBareTrailing: isPriceBoard,
       boardType,
     });
@@ -746,6 +747,21 @@ export function buildTaskFromWidgetCreateAction(
     }
     if (!itemCurrency && parsedFromTitle.currency) {
       itemCurrency = parsedFromTitle.currency;
+    }
+  }
+
+  // On Grocery / Shopping boards, strip extracted trailing price token from display title ("Soap 12" -> "Soap")
+  if (isGrocery && itemPrice > 0) {
+    let stripped = finalCleanTitle
+      .replace(/(?:^|\s)[$€£¥₽₹₩]\s*\d+(?:[.,]\d{1,2})?\s*$/i, '')
+      .replace(/(?:^|\s)\d+(?:[.,]\d{1,2})?\s*[$€£¥₽₹₩]\s*$/i, '')
+      .trim();
+    const bareMatch = stripped.match(/^(.*\S)\s+(\d+(?:[.,]\d{1,2})?)\s*$/);
+    if (bareMatch && parseFloat(bareMatch[2].replace(',', '.')) === itemPrice) {
+      stripped = bareMatch[1].trim();
+    }
+    if (/[A-Za-zА-Яа-яЁёÀ-ÖØ-öø-ÿ\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF\u0900-\u097F]/.test(stripped)) {
+      finalCleanTitle = stripped;
     }
   }
 
@@ -773,7 +789,7 @@ export function buildTaskFromWidgetCreateAction(
 
   return {
     id: newId,
-    taskname: cleanTitle,
+    taskname: finalCleanTitle,
     creationDate: nowIso,
     createdAt: nowIso,
     lastUpdatedDate: null,

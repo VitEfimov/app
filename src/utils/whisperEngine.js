@@ -10,6 +10,14 @@ export const WHISPER_MODELS = {
     minValidBytes: 25 * 1024 * 1024,
     url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin',
   },
+  small: {
+    key: 'small',
+    fileName: 'ggml-small-q5_1.bin',
+    label: 'Whisper Small (Best Accuracy)',
+    sizeLabel: '~190 MB',
+    minValidBytes: 90 * 1024 * 1024,
+    url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin',
+  },
   tiny: {
     key: 'tiny',
     fileName: 'ggml-tiny-q5_1.bin',
@@ -47,6 +55,11 @@ const WHISPER_PROMPT_HINTS = {
   hi: 'कार्य, तारीख, समय, प्राथमिकता, अलार्म, किराना सूची, दूध, पानी, पैक, रुपये।',
 };
 
+const WHISPER_GROCERY_HINTS = {
+  en: 'Grocery shopping list items with prices: organic milk $15, soap $12, toys around $30, artichokes $10, avocados, bread, eggs, cheese, apples, chicken, vegetables, fruit, water, coffee, wine, meat.',
+  ru: 'Список покупок с ценами: молоко 15, органическое молоко, мыло 12, игрушки около 30, артишоки 10, авокадо, хлеб, яйца, сыр, яблоки, курица, овощи, фрукты, вода, кофе, вино, мясо.',
+};
+
 export function normalizeBaseLang(langCode) {
   const base = String(langCode || 'en').trim().toLowerCase().split(/[-_]/)[0];
   return WHISPER_PROMPT_HINTS[base] ? base : 'en';
@@ -58,12 +71,17 @@ export function resolveBcp47ForLang(langCode) {
   return found?.bcp47 || 'en-US';
 }
 
-export function buildWhisperInitialPrompt(primaryLanguage = 'en', secondaryLanguage = '') {
+export function buildWhisperInitialPrompt(primaryLanguage = 'en', secondaryLanguage = '', boardType = '') {
   const p = normalizeBaseLang(primaryLanguage);
   const s = secondaryLanguage ? normalizeBaseLang(secondaryLanguage) : '';
   const parts = [WHISPER_PROMPT_HINTS[p]];
   if (s && s !== p) {
     parts.push(WHISPER_PROMPT_HINTS[s]);
+  }
+  const normalizedType = String(boardType || '').toLowerCase();
+  if (normalizedType === 'grocery' || normalizedType === 'shopping') {
+    if (WHISPER_GROCERY_HINTS[p]) parts.push(WHISPER_GROCERY_HINTS[p]);
+    if (s && s !== p && WHISPER_GROCERY_HINTS[s]) parts.push(WHISPER_GROCERY_HINTS[s]);
   }
   return parts.join(' ');
 }
@@ -206,6 +224,7 @@ export async function transcribeAudioWithWhisperAsync(
     language = 'auto',
     primaryLanguage = 'en',
     secondaryLanguage = '',
+    boardType = '',
     initialPrompt = null,
   } = {}
 ) {
@@ -237,7 +256,7 @@ export async function transcribeAudioWithWhisperAsync(
   }
 
   const effectivePrompt =
-    initialPrompt || buildWhisperInitialPrompt(primaryLanguage, secondaryLanguage);
+    initialPrompt || buildWhisperInitialPrompt(primaryLanguage, secondaryLanguage, boardType);
 
   let ctx = null;
   try {
@@ -248,7 +267,9 @@ export async function transcribeAudioWithWhisperAsync(
       language: language || 'auto',
       prompt: effectivePrompt,
       maxThreads: 4,
-      beamSize: 1,
+      beamSize: 3,
+      bestOf: 2,
+      temperature: 0.0,
     });
     const res = await promise;
     const rawText = String(res?.result || '').replace(/\[[^\]]*\]/g, ' ').replace(/\s{2,}/g, ' ').trim();

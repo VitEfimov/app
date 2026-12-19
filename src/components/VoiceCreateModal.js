@@ -316,6 +316,10 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
     setVoiceLangCode(next.code);
   }, [voiceLangCode]);
 
+  const activeBoardObj = useMemo(() => {
+    return boards.find((b) => b && String(b.id || b._id) === String(activeBoardId)) || null;
+  }, [boards, activeBoardId]);
+
   const handleToggleMic = useCallback(async () => {
     // 1. Stop active Whisper 16 kHz WAV capture -> transcribe offline across all 10 languages
     if (isListening && isWhisperRecordingRef.current) {
@@ -340,6 +344,7 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
           language: voiceLangCode,
           primaryLanguage: normalizedPrimary,
           secondaryLanguage: normalizedSecondary,
+          boardType: activeBoardObj?.type || '',
         });
         if (res.ok && res.text) {
           const base = baseTextBeforeMicRef.current;
@@ -449,6 +454,7 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
     voiceLangCode,
     normalizedPrimary,
     normalizedSecondary,
+    activeBoardObj?.type,
   ]);
 
   const handleSelectExample = useCallback((exampleText) => {
@@ -612,7 +618,7 @@ const VoiceCreateModal = React.memo(function VoiceCreateModal({
                     accessibilityRole="button"
                     accessibilityLabel="Switch Whisper model size"
                     onPress={() => {
-                      const next = whisperModelKey === 'base' ? 'tiny' : 'base';
+                      const next = whisperModelKey === 'base' ? 'small' : whisperModelKey === 'small' ? 'tiny' : 'base';
                       setWhisperModelKey(next);
                       refreshWhisperStatus(next);
                     }}

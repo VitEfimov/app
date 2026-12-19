@@ -125,41 +125,92 @@ export async function runBackgroundHealthCheckAsync({
       }
 
       // Check upcoming/today tasks within the active 7-day OS scheduling horizon
-      // (skipping far-future recurring instances > 7 days out, today's tasks whose time already passed,
+      // (skipping far-future recurring instances > 7 days out, tasks whose trigger time already passed,
+      // e.g. 08:05 AM checked at 08:46 AM or "1 day before" on today's date,
       // and no-time tasks carrying only a time-relative reminder that intentionally doesn't fire at 9:00 AM)
       if (dateStr && dateStr >= todayStr && dateStr <= horizonStr) {
         const reminderStr = typeof t.reminder === 'string' ? t.reminder.trim() : '';
+        const extraReminders = Array.isArray(t.additionalReminders)
+          ? t.additionalReminders.filter((r) => typeof r === 'string' && r.trim() && r.trim() !== 'None')
+          : [];
+        const allRems = [
+          ...(reminderStr && reminderStr !== 'None' ? [reminderStr] : []),
+          ...extraReminders,
+        ];
         const hasTaskTime = Boolean(t.time && String(t.time).trim() && String(t.time).trim() !== '--:--');
-        const isDayBasedRem =
-          reminderStr.toLowerCase() === 'day of' ||
-          /\b(?:day|days|week|weeks)\s+before\b/i.test(reminderStr);
-        const hasActiveReminder = Boolean(
-          t.isAlarm ||
-          t.keepNotificationAllDay ||
-          (reminderStr && reminderStr !== 'None' && (hasTaskTime || isDayBasedRem))
-        );
-        if (hasActiveReminder) {
-          let isAlreadyPastToday = false;
-          if (dateStr === todayStr && t.time && typeof t.time === 'string') {
-            const timeParts = t.time.replace(/(am|pm)/i, '').trim().split(':');
-            let hh = parseInt(timeParts[0], 10);
-            const mm = parseInt(timeParts[1], 10) || 0;
-            if (!isNaN(hh)) {
-              if (/pm/i.test(t.time) && hh < 12) hh += 12;
-              if (/am/i.test(t.time) && hh === 12) hh = 0;
-              if (hh * 60 + mm <= nowMinutesOfDay) {
-                isAlreadyPastToday = true;
+
+        let baseTrigger = dayjs(`${dateStr}T09:00:00`);
+        if (hasTaskTime) {
+          const timeParts = String(t.time).replace(/(am|pm)/i, '').trim().split(':');
+          let hh = parseInt(timeParts[0], 10);
+          const mm = parseInt(timeParts[1], 10) || 0;
+          if (!isNaN(hh)) {
+            if (/pm/i.test(t.time) && hh < 12) hh += 12;
+            if (/am/i.test(t.time) && hh === 12) hh = 0;
+            baseTrigger = dayjs(`${dateStr}T${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:00`);
+          }
+        }
+
+        let hasFutureExpectedTrigger = false;
+        if (t.keepNotificationAllDay) {
+          hasFutureExpectedTrigger = true;
+        } else if (t.isAlarm && (!hasTaskTime || baseTrigger.isAfter(nowDayjs))) {
+          hasFutureExpectedTrigger = true;
+        } else if (allRems.length > 0) {
+          for (let rIdx = 0; rIdx < allRems.length; rIdx++) {
+            const rem = allRems[rIdx].trim();
+            const low = rem.toLowerCase();
+            if (/^snoozed\s+\d+\s*min$/i.test(rem)) {
+              const snoozeUntil = t.snoozedUntil ? dayjs(t.snoozedUntil) : null;
+              if (snoozeUntil && snoozeUntil.isValid() && snoozeUntil.isAfter(nowDayjs)) {
+                hasFutureExpectedTrigger = true;
+                break;
               }
+              continue;
+            }
+            const dayMatch = rem.match(/^(\d+)\s*(day|days|week|weeks)\s+before$/i);
+            if (dayMatch) {
+              const qty = parseInt(dayMatch[1], 10);
+              const unit = dayMatch[2].toLowerCase().startsWith('w') ? 'week' : 'day';
+              if (baseTrigger.subtract(qty, unit).isAfter(nowDayjs)) {
+                hasFutureExpectedTrigger = true;
+                break;
+              }
+              continue;
+            }
+            if (low === 'day of') {
+              if (baseTrigger.isAfter(nowDayjs)) {
+                hasFutureExpectedTrigger = true;
+                break;
+              }
+              continue;
+            }
+            if (!hasTaskTime) continue;
+            const timeOffMatch = rem.match(/^(\d+)\s*(min|mins|minute|minutes|hr|hrs|hour|hours)\s+before$/i);
+            if (timeOffMatch) {
+              const qty = parseInt(timeOffMatch[1], 10);
+              const unit = timeOffMatch[2].toLowerCase().startsWith('h') ? 'hour' : 'minute';
+              if (baseTrigger.subtract(qty, unit).isAfter(nowDayjs)) {
+                hasFutureExpectedTrigger = true;
+                break;
+              }
+              continue;
+            }
+            // "At time of task", "Escalating Reminder", "Nag Mode (Every 10 min)", etc.
+            if (baseTrigger.isAfter(nowDayjs)) {
+              hasFutureExpectedTrigger = true;
+              break;
             }
           }
-          if (!isAlreadyPastToday) {
-            activeReminderTasks++;
-            const hasNotifId = Array.isArray(t.notificationId)
-              ? t.notificationId.length > 0
-              : Boolean(t.notificationId);
-            if (!hasNotifId) {
-              activeTasksMissingNotifId++;
-            }
+        }
+
+        if (hasFutureExpectedTrigger) {
+          activeReminderTasks++;
+          const hasNotifId = Array.isArray(t.notificationId)
+            ? t.notificationId.length > 0
+            : Boolean(t.notificationId);
+          if (!hasNotifId) {
+            activeTasksMissingNotifId++;
           }
         }
       }
