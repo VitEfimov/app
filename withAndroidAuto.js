@@ -23,6 +23,8 @@ import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.Row
 import androidx.car.app.model.Template
 import androidx.car.app.validation.HostValidator
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 
 class TaskFlowCarService : CarAppService() {
     companion object {
@@ -37,11 +39,21 @@ class TaskFlowCarService : CarAppService() {
 
     override fun onCreateSession(): Session {
         isCarConnected = true
-        return object : Session() {
+        val session = object : Session() {
             override fun onCreateScreen(intent: Intent): Screen {
                 return TaskFlowCarScreen(carContext)
             }
         }
+        session.lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onCreate(owner: LifecycleOwner) {
+                isCarConnected = true
+            }
+
+            override fun onDestroy(owner: LifecycleOwner) {
+                isCarConnected = false
+            }
+        })
+        return session
     }
 
     override fun onDestroy() {

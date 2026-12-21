@@ -3179,10 +3179,12 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
       path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/PomodoroAlarmReceiver.kt'),
       'utf8'
     );
-    const carServiceKt = fs.readFileSync(
-      path.resolve('android/app/src/main/java/com/vitvalef/taskcalendar/TaskFlowCarService.kt'),
+    const withAndroidAutoJs = fs.readFileSync(
+      path.resolve('withAndroidAuto.js'),
       'utf8'
     );
+    const carServicePath = path.resolve('android/app/src/main/java/com/vitvalef/taskcalendar/TaskFlowCarService.kt');
+    const carServiceKt = fs.existsSync(carServicePath) ? fs.readFileSync(carServicePath, 'utf8') : null;
     const alarmTs = fs.readFileSync(
       path.resolve('modules/expo-task-alarm/index.ts'),
       'utf8'
@@ -3207,9 +3209,13 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
     assert.match(pomodoroKt, /AlarmAudioManager\.playCarNotificationChime\(context,\s*null\)/, 'PomodoroAlarmReceiver must play car chime when connected to Android Auto');
     assert.match(alarmTs, /export function duckAudioForNotification\(soundName\?: string\): boolean/, 'TS wrapper must forward optional soundName to duckAudioForNotification');
 
-    // 4. TaskFlowCarService must clear isCarConnected on Session lifecycle destroy
-    assert.match(carServiceKt, /DefaultLifecycleObserver/, 'TaskFlowCarService must observe Session lifecycle');
-    assert.match(carServiceKt, /override fun onDestroy\(owner: LifecycleOwner\)\s*\{\s*isCarConnected = false/, 'TaskFlowCarService must clear isCarConnected when Android Auto session disconnects');
+    // 4. TaskFlowCarService (in tracked withAndroidAuto.js plugin + generated android/ file if present) must clear isCarConnected on Session lifecycle destroy
+    assert.match(withAndroidAutoJs, /DefaultLifecycleObserver/, 'withAndroidAuto.js must observe Session lifecycle');
+    assert.match(withAndroidAutoJs, /override fun onDestroy\(owner: LifecycleOwner\)\s*\{\s*isCarConnected = false/, 'withAndroidAuto.js must clear isCarConnected when Android Auto session disconnects');
+    if (carServiceKt !== null) {
+      assert.match(carServiceKt, /DefaultLifecycleObserver/, 'TaskFlowCarService must observe Session lifecycle');
+      assert.match(carServiceKt, /override fun onDestroy\(owner: LifecycleOwner\)\s*\{\s*isCarConnected = false/, 'TaskFlowCarService must clear isCarConnected when Android Auto session disconnects');
+    }
 
     // 5. JS Redux default, V2 migration, Settings toggle, and iOS CarPlay permissions + interruptionLevel
     assert.match(themeSliceSrc, /androidAutoEnabled:\s*loaded\?\.androidAutoMuteMigratedV2 === true \? Boolean\(loaded\.androidAutoEnabled\) : false/, 'themeSlice initialState must default androidAutoEnabled to false and migrate legacy true');
