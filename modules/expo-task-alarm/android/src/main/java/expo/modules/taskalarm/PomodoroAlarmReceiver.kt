@@ -53,7 +53,11 @@ class PomodoroAlarmReceiver : BroadcastReceiver() {
         notification.flags = notification.flags or android.app.Notification.FLAG_INSISTENT
 
         if (!CarUtils.shouldMuteForCar(context)) {
-            AlarmAudioManager.duckAudioTemporarily(context, 4000L)
+            if (CarUtils.isConnectedToCar(context)) {
+                AlarmAudioManager.playCarNotificationChime(context, null)
+            } else {
+                AlarmAudioManager.duckAudioTemporarily(context, 4000L)
+            }
         }
 
         try {

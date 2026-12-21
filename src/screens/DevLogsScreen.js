@@ -984,11 +984,15 @@ export default function DevLogsScreen({ navigation }) {
               <View style={styles.infoRow}>
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.infoKey, { color: colors.textPrimary }]}>Android Auto / Car Connection</Text>
-                  <Text style={{ fontSize: 11, color: colors.textSecondary }}>Auto-silences sounds while driving</Text>
+                  <Text style={{ fontSize: 11, color: colors.textSecondary }}>
+                    {themeState?.androidAutoEnabled ? 'Mutes sounds while driving (enabled in Settings)' : 'Plays alarms & notifications over car speakers'}
+                  </Text>
                 </View>
                 <View style={[styles.tag, { backgroundColor: systemDiag?.isCarConnected ? 'rgba(24, 144, 255, 0.15)' : 'rgba(128, 128, 128, 0.15)' }]}>
                   <Text style={{ fontSize: 11, fontWeight: 'bold', color: systemDiag?.isCarConnected ? '#1890ff' : colors.textSecondary }}>
-                    {systemDiag?.isCarConnected ? 'Connected (Muted)' : 'Disconnected (Normal)'}
+                    {systemDiag?.isCarConnected
+                      ? (themeState?.androidAutoEnabled ? 'Connected (Muted)' : 'Connected (Audible)')
+                      : 'Disconnected (Normal)'}
                   </Text>
                 </View>
               </View>

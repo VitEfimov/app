@@ -41,6 +41,17 @@ function transpileEsmToCjs(code) {
     namedExports.push(fn);
     return `function ${fn}`;
   });
+  out = out.replace(/export\s+(?:const|let|var)\s+\{([\s\S]*?)\}\s*=/g, (_, list) => {
+    list
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .forEach((item) => {
+        const parts = item.split(':');
+        namedExports.push((parts[1] || parts[0]).trim());
+      });
+    return `const {${list}} =`;
+  });
   out = out.replace(/export\s+(?:const|let|var)\s+([A-Za-z0-9_$]+)/g, (_, v) => {
     namedExports.push(v);
     return `const ${v}`;
@@ -3153,5 +3164,86 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
     assert.strictEqual(dispatched.length, 1);
     assert.strictEqual(dispatched[0].payload.task.taskname, 'Milk');
     assert.strictEqual(dispatched[0].payload.task.itemPrice, 12);
+  });
+
+  test('ANDROID-AUTO-AND-CARPLAY-AUDIO-01: Alarms and notifications sound audibly on Android Auto and CarPlay by default, route via USAGE_ASSISTANCE_NAVIGATION_GUIDANCE in car, migrate legacy mute=true to false, and clear car session on disconnect', () => {
+    const alarmAudioKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/AlarmAudioManager.kt'),
+      'utf8'
+    );
+    const alarmModuleKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/ExpoTaskAlarmModule.kt'),
+      'utf8'
+    );
+    const pomodoroKt = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/android/src/main/java/expo/modules/taskalarm/PomodoroAlarmReceiver.kt'),
+      'utf8'
+    );
+    const carServiceKt = fs.readFileSync(
+      path.resolve('android/app/src/main/java/com/vitvalef/taskcalendar/TaskFlowCarService.kt'),
+      'utf8'
+    );
+    const alarmTs = fs.readFileSync(
+      path.resolve('modules/expo-task-alarm/index.ts'),
+      'utf8'
+    );
+    const themeSliceSrc = fs.readFileSync(path.resolve('src/features/themeSlice.js'), 'utf8');
+    const settingsSrc = fs.readFileSync(path.resolve('src/screens/SettingsScreen.js'), 'utf8');
+    const notifSrc = fs.readFileSync(path.resolve('src/utils/notifications.js'), 'utf8');
+
+    // 1. Native Android Auto mute defaults to false via V2 key (auto-migrates legacy true installs)
+    assert.match(alarmAudioKt, /PREF_MUTE_KEY\s*=\s*"androidAutoMuteV2"/, 'CarUtils must use V2 mute key to migrate legacy default');
+    assert.match(alarmAudioKt, /prefs\.getBoolean\(PREF_MUTE_KEY,\s*false\)/, 'CarUtils must default Android Auto mute to false');
+    assert.match(alarmModuleKt, /Function\("getSavedAndroidAutoMute"\)[\s\S]{0,120}return@Function false/, 'ExpoTaskAlarmModule getSavedAndroidAutoMute fallback must be false');
+
+    // 2. Car audio routing uses USAGE_ASSISTANCE_NAVIGATION_GUIDANCE when connected to car (keeping USAGE_ALARM off-car)
+    assert.match(alarmAudioKt, /fun resolveAudioUsage\(context: Context\): Int/, 'AlarmAudioManager must resolve car vs phone audio usage');
+    assert.match(alarmAudioKt, /AudioAttributes\.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE/, 'AlarmAudioManager must route car audio over USAGE_ASSISTANCE_NAVIGATION_GUIDANCE');
+    assert.match(alarmAudioKt, /AudioAttributes\.USAGE_ALARM/, 'AlarmAudioManager must preserve USAGE_ALARM when off-car');
+    assert.match(alarmAudioKt, /fun playCarNotificationChime\(context: Context,\s*soundName: String\? = null\)/, 'AlarmAudioManager must play car-routed notification chimes');
+
+    // 3. Regular notifications & Pomodoro trigger car-routed chimes when connected to Android Auto and unmuted
+    assert.match(alarmModuleKt, /Function\("duckAudioForNotification"\)\s*\{\s*soundName:\s*String\?\s*->[\s\S]{0,260}AlarmAudioManager\.playCarNotificationChime\(context,\s*soundName\)/, 'duckAudioForNotification must play car chime over Android Auto speakers');
+    assert.match(pomodoroKt, /AlarmAudioManager\.playCarNotificationChime\(context,\s*null\)/, 'PomodoroAlarmReceiver must play car chime when connected to Android Auto');
+    assert.match(alarmTs, /export function duckAudioForNotification\(soundName\?: string\): boolean/, 'TS wrapper must forward optional soundName to duckAudioForNotification');
+
+    // 4. TaskFlowCarService must clear isCarConnected on Session lifecycle destroy
+    assert.match(carServiceKt, /DefaultLifecycleObserver/, 'TaskFlowCarService must observe Session lifecycle');
+    assert.match(carServiceKt, /override fun onDestroy\(owner: LifecycleOwner\)\s*\{\s*isCarConnected = false/, 'TaskFlowCarService must clear isCarConnected when Android Auto session disconnects');
+
+    // 5. JS Redux default, V2 migration, Settings toggle, and iOS CarPlay permissions + interruptionLevel
+    assert.match(themeSliceSrc, /androidAutoEnabled:\s*loaded\?\.androidAutoMuteMigratedV2 === true \? Boolean\(loaded\.androidAutoEnabled\) : false/, 'themeSlice initialState must default androidAutoEnabled to false and migrate legacy true');
+    assert.match(themeSliceSrc, /hasV2AutoMuteFlag\s*=\s*action\.payload\?\.androidAutoMuteMigratedV2 === true/, 'hydrateThemeState must migrate legacy androidAutoEnabled=true to false once');
+    assert.match(settingsSrc, /value=\{Boolean\(theme\.androidAutoEnabled\)\}/, 'SettingsScreen Mute on Android Auto switch must reflect Boolean(theme.androidAutoEnabled)');
+    assert.doesNotMatch(settingsSrc, /value=\{theme\.androidAutoEnabled !== false\}/, 'SettingsScreen must not default Android Auto mute switch to ON');
+    assert.match(notifSrc, /const isAndroidAutoMuteEnabled = themeState\.androidAutoEnabled === true;/, 'notifications.js must only silence for car when user explicitly enabled Mute on Android Auto');
+    assert.match(notifSrc, /allowDisplayInCarPlay:\s*true/, 'notifications.js must request iOS CarPlay notification display/audio permission');
+    assert.match(notifSrc, /interruptionLevel:\s*isAlarm \? 'timeSensitive' : 'active'/, 'notifications.js must set iOS interruptionLevel for audible CarPlay alerts');
+    assert.match(notifSrc, /duckAudioForNotification\(notifSoundName\)/, 'addNotificationReceivedListener must pass notification soundName to duckAudioForNotification');
+
+    // 6. Behavioral test of themeSlice reducer migration
+    const themeMod = loadModule(path.resolve('src/features/themeSlice.js'), {
+      '../utils/cryptoStorage': { CryptoStorage: { getItemSync: () => null, setItem: async () => {} } },
+      '../utils/cryptoStorage.js': { CryptoStorage: { getItemSync: () => null, setItem: async () => {} } },
+      '../../modules/expo-task-alarm': {
+        getSavedThemeMode: () => null,
+        setSavedThemeMode: () => {},
+        setSavedAndroidAutoMute: () => {},
+      },
+    });
+    const reducer = themeMod.default;
+    const initState = reducer(undefined, { type: '@@INIT' });
+    assert.strictEqual(initState.androidAutoEnabled, false, 'Fresh state must have Mute on Android Auto OFF (audible)');
+
+    // Legacy persisted payload without androidAutoMuteMigratedV2 migrates from true -> false
+    const migrated = reducer(initState, themeMod.hydrateThemeState({ androidAutoEnabled: true }));
+    assert.strictEqual(migrated.androidAutoEnabled, false, 'Legacy persisted androidAutoEnabled=true must migrate to false');
+    assert.strictEqual(migrated.androidAutoMuteMigratedV2, true, 'Migration flag must be recorded');
+
+    // Explicit user opt-in persists across future hydrations
+    const optedIn = reducer(migrated, themeMod.setAndroidAutoEnabled(true));
+    assert.strictEqual(optedIn.androidAutoEnabled, true, 'User opt-in mute must enable androidAutoEnabled');
+    const rehydrated = reducer(initState, themeMod.hydrateThemeState({ androidAutoEnabled: true, androidAutoMuteMigratedV2: true }));
+    assert.strictEqual(rehydrated.androidAutoEnabled, true, 'V2 opted-in mute must be preserved after reload');
   });
 });

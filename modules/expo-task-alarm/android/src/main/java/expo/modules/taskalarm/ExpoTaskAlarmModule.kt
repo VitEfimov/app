@@ -145,14 +145,18 @@ class ExpoTaskAlarmModule : Module() {
     }
 
     Function("getSavedAndroidAutoMute") {
-      val context = appContext.reactContext ?: return@Function true
+      val context = appContext.reactContext ?: return@Function false
       return@Function CarUtils.isAndroidAutoMuteEnabled(context)
     }
 
-    Function("duckAudioForNotification") {
+    Function("duckAudioForNotification") { soundName: String? ->
       val context = appContext.reactContext ?: return@Function false
       if (!CarUtils.shouldMuteForCar(context)) {
-        AlarmAudioManager.duckAudioTemporarily(context, 3500L)
+        if (CarUtils.isConnectedToCar(context)) {
+          AlarmAudioManager.playCarNotificationChime(context, soundName)
+        } else {
+          AlarmAudioManager.duckAudioTemporarily(context, 3500L)
+        }
       }
       return@Function true
     }

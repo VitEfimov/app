@@ -99,12 +99,16 @@ export function setSavedAndroidAutoMute(enabled: boolean): boolean {
   }
 }
 
-export function duckAudioForNotification(): boolean {
+export function duckAudioForNotification(soundName?: string): boolean {
   if (!ExpoTaskAlarm || typeof ExpoTaskAlarm.duckAudioForNotification !== 'function') return false;
   try {
-    return ExpoTaskAlarm.duckAudioForNotification();
+    return ExpoTaskAlarm.duckAudioForNotification(soundName || '');
   } catch (e) {
-    return false;
+    try {
+      return ExpoTaskAlarm.duckAudioForNotification();
+    } catch (fallbackErr) {
+      return false;
+    }
   }
 }
 

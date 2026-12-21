@@ -1240,10 +1240,21 @@ export async function registerForPushNotificationsAsync(themeState = {}) {
     await Notifications.getPermissionsAsync();
 
   let finalStatus = permission.status;
+  const needsCarPlayUpgrade =
+    Platform.OS === 'ios' &&
+    finalStatus === 'granted' &&
+    permission?.ios?.allowsDisplayInCarPlay === false;
 
-  if (finalStatus !== 'granted') {
+  if (finalStatus !== 'granted' || needsCarPlayUpgrade) {
     const requested =
-      await Notifications.requestPermissionsAsync();
+      await Notifications.requestPermissionsAsync({
+        ios: {
+          allowAlert: true,
+          allowBadge: true,
+          allowSound: true,
+          allowDisplayInCarPlay: true,
+        },
+      });
 
     finalStatus = requested.status;
   }
@@ -1744,12 +1755,14 @@ export async function scheduleExactTaskReminder(
     // Ensure channels exist before scheduling
     await configureAndroidNotificationChannels(notificationSound, alarmSound, vibrationEnabled);
 
-    // Sync "Mute on Android Auto" preference to native SharedPreferences so TaskAlarmReceiver respects it
+    // Sync "Mute on Android Auto" preference to native SharedPreferences so TaskAlarmReceiver respects it.
+    // Defaults to false so notifications and alarms play audibly on Android Auto unless user explicitly mutes.
+    const isAndroidAutoMuteEnabled = themeState.androidAutoEnabled === true;
     if (Platform.OS === 'android' && typeof setSavedAndroidAutoMute === 'function') {
-      setSavedAndroidAutoMute(themeState.androidAutoEnabled !== false);
+      setSavedAndroidAutoMute(isAndroidAutoMuteEnabled);
     }
 
-    const isCar = (Platform.OS === 'android' && themeState.androidAutoEnabled !== false)
+    const isCar = (Platform.OS === 'android' && isAndroidAutoMuteEnabled)
       ? await isCarConnected()
       : false;
 
@@ -1826,6 +1839,8 @@ export async function scheduleExactTaskReminder(
 
         sound: isCar ? null : (activeSound || 'default'),
 
+        interruptionLevel: isAlarm ? 'timeSensitive' : 'active',
+
         priority:
           Notifications.AndroidNotificationPriority.MAX,
 
@@ -1836,6 +1851,7 @@ export async function scheduleExactTaskReminder(
           boardId: advancedOptions?.boardId || null,
           boardName: boardTitle || null,
           isAlarm,
+          soundName: activeSound || sound || null,
           reminderType,
           reminderOffsetLabel: advancedOptions?.reminderOffsetLabel || null,
           baseTaskName,
@@ -2587,9 +2603,10 @@ export async function updateRecurringAutomations(themeState, tasks = [], isPremi
               title: tNotif('Good Morning!', { lng: lang }),
               body: bodyText,
               sound: notificationSound || 'default',
+              interruptionLevel: 'active',
               priority: Notifications.AndroidNotificationPriority.MAX,
               categoryIdentifier: 'task_automation',
-              data: { isAutomation: true, automationType: 'morning', daySlot: i },
+              data: { isAutomation: true, automationType: 'morning', daySlot: i, soundName: notificationSound || null },
             },
             trigger: buildDateTrigger(triggerDate.toDate(), channelId),
           });
@@ -2629,9 +2646,10 @@ export async function updateRecurringAutomations(themeState, tasks = [], isPremi
               title: tNotif('Daily Summary', { lng: lang }),
               body: bodyText,
               sound: notificationSound || 'default',
+              interruptionLevel: 'active',
               priority: Notifications.AndroidNotificationPriority.MAX,
               categoryIdentifier: 'task_automation',
-              data: { isAutomation: true, automationType: 'summary', daySlot: i },
+              data: { isAutomation: true, automationType: 'summary', daySlot: i, soundName: notificationSound || null },
             },
             trigger: buildDateTrigger(triggerDate.toDate(), channelId),
           });
@@ -2671,9 +2689,10 @@ export async function updateRecurringAutomations(themeState, tasks = [], isPremi
               title: tNotif('Evening Review', { lng: lang }),
               body: bodyText,
               sound: notificationSound || 'default',
+              interruptionLevel: 'active',
               priority: Notifications.AndroidNotificationPriority.MAX,
               categoryIdentifier: 'task_automation',
-              data: { isAutomation: true, automationType: 'evening', daySlot: i },
+              data: { isAutomation: true, automationType: 'evening', daySlot: i, soundName: notificationSound || null },
             },
             trigger: buildDateTrigger(triggerDate.toDate(), channelId),
           });
@@ -2897,7 +2916,10 @@ export function attachNotificationDiagnostics() {
         if (Platform.OS === 'android' && typeof duckAudioForNotification === 'function') {
           const isPersistentSilent = !!(notification?.request?.content?.data?.keepNotificationAllDay);
           if (!isPersistentSilent) {
-            try { duckAudioForNotification(); } catch (e) {}
+            const notifSoundName =
+              notification?.request?.content?.data?.soundName ||
+              (typeof notification?.request?.content?.sound === 'string' ? notification.request.content.sound : '');
+            try { duckAudioForNotification(notifSoundName); } catch (e) {}
           }
         }
         DevLogger.success(

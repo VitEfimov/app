@@ -1972,11 +1972,11 @@ export default function SettingsScreen({ navigation }) {
               </Text>
             </View>
             <Switch
-              value={theme.androidAutoEnabled !== false}
+              value={Boolean(theme.androidAutoEnabled)}
               onValueChange={(val) => dispatch(setAndroidAutoEnabled(val))}
               trackColor={{ true: primaryAccent, false: colors.borderColor }}
               accessibilityRole="switch"
-              accessibilityState={{ checked: theme.androidAutoEnabled !== false }}
+              accessibilityState={{ checked: Boolean(theme.androidAutoEnabled) }}
               accessibilityLabel={t('Mute on Android Auto') || 'Mute on Android Auto'}
               accessibilityHint={t('Silence alarm and notification sounds while connected to car') || 'Silence alarm and notification sounds while connected to car'}
             />

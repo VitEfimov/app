@@ -144,7 +144,10 @@ const initialState = {
   alarmSound: loaded?.alarmSound || 'bass_alarm.mp3',
   notificationSound: loaded?.notificationSound || 'notification.wav',
   vibrationEnabled: loaded?.vibrationEnabled !== undefined ? loaded.vibrationEnabled : true,
-  androidAutoEnabled: loaded?.androidAutoEnabled !== undefined ? loaded.androidAutoEnabled : true,
+  // Default false so notifications & alarms play audibly over Android Auto / CarPlay unless user opts in to mute.
+  // One-time V2 migration resets legacy persisted `true` defaults from older builds to `false`.
+  androidAutoEnabled: loaded?.androidAutoMuteMigratedV2 === true ? Boolean(loaded.androidAutoEnabled) : false,
+  androidAutoMuteMigratedV2: true,
   
   // Security
   appPin: loaded?.appPin || null,
@@ -207,10 +210,17 @@ const themeSlice = createSlice({
           try { window.localStorage.setItem('app_theme_mode', action.payload.themeMode); } catch (e) {}
         }
       }
-      if (action.payload?.androidAutoEnabled !== undefined) {
-        try { setNativeAndroidAutoMute(action.payload.androidAutoEnabled); } catch (e) {}
-      }
-      const next = { ...state, ...action.payload, calendarAlarmsEnabled: false, calendarPushEnabled: false };
+      const hasV2AutoMuteFlag = action.payload?.androidAutoMuteMigratedV2 === true;
+      const resolvedAndroidAutoMute = hasV2AutoMuteFlag ? Boolean(action.payload.androidAutoEnabled) : false;
+      try { setNativeAndroidAutoMute(resolvedAndroidAutoMute); } catch (e) {}
+      const next = {
+        ...state,
+        ...action.payload,
+        calendarAlarmsEnabled: false,
+        calendarPushEnabled: false,
+        androidAutoEnabled: resolvedAndroidAutoMute,
+        androidAutoMuteMigratedV2: true,
+      };
       if (!Array.isArray(next.selectedCalendarIds) || (next.selectedCalendarIds.length === 0 && next.selectedCalendarId)) {
         next.selectedCalendarIds = next.selectedCalendarId ? [String(next.selectedCalendarId)] : [];
       }
@@ -373,8 +383,9 @@ const themeSlice = createSlice({
       state.showRecurringTasksOnBoard = action.payload;
     },
     setAndroidAutoEnabled: (state, action) => {
-      state.androidAutoEnabled = action.payload;
-      try { setNativeAndroidAutoMute(action.payload); } catch (e) {}
+      state.androidAutoEnabled = Boolean(action.payload);
+      state.androidAutoMuteMigratedV2 = true;
+      try { setNativeAndroidAutoMute(Boolean(action.payload)); } catch (e) {}
     },
     setDefaultReminderEnabled: (state, action) => {
       state.defaultReminderEnabled = action.payload;

@@ -15,19 +15,24 @@ import android.os.Looper
 import android.os.PowerManager
 
 object CarUtils {
+    private const val PREF_MUTE_KEY = "androidAutoMuteV2"
+
     fun isAndroidAutoMuteEnabled(context: Context): Boolean {
         return try {
             val prefs = context.getSharedPreferences("taskflow_theme", Context.MODE_PRIVATE)
-            prefs.getBoolean("androidAutoEnabled", true)
+            prefs.getBoolean(PREF_MUTE_KEY, false)
         } catch (e: Exception) {
-            true
+            false
         }
     }
 
     fun setAndroidAutoMuteEnabled(context: Context, enabled: Boolean) {
         try {
             val prefs = context.getSharedPreferences("taskflow_theme", Context.MODE_PRIVATE)
-            prefs.edit().putBoolean("androidAutoEnabled", enabled).apply()
+            prefs.edit()
+                .putBoolean(PREF_MUTE_KEY, enabled)
+                .putBoolean("androidAutoEnabled", enabled)
+                .apply()
         } catch (e: Exception) {}
     }
 
@@ -71,16 +76,35 @@ object CarUtils {
 object AlarmAudioManager {
     private var focusRequest: AudioFocusRequest? = null
     private var mediaPlayer: MediaPlayer? = null
+    private var carChimePlayer: MediaPlayer? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var duckReleaseRunnable: Runnable? = null
+    private var carChimeReleaseRunnable: Runnable? = null
+    private var lastCarChimeAtMs: Long = 0L
 
-    fun getSoundUri(context: Context, soundName: String?): Uri {
-        if (!soundName.isNullOrEmpty()) {
+    /**
+     * Route audio over Android Auto car speakers (navigation guidance channel) when connected
+     * to a car, while preserving USAGE_ALARM on the phone so alarms bypass phone silent mode.
+     */
+    fun resolveAudioUsage(context: Context): Int {
+        return if (CarUtils.isConnectedToCar(context)) {
+            AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE
+        } else {
+            AudioAttributes.USAGE_ALARM
+        }
+    }
+
+    fun getSoundUri(context: Context, soundName: String?, preferNotification: Boolean = false): Uri {
+        if (!soundName.isNullOrEmpty() && soundName != "default") {
             val cleanName = soundName.replace(".mp3", "").replace(".wav", "").lowercase()
             val resId = context.resources.getIdentifier(cleanName, "raw", context.packageName)
             if (resId != 0) {
                 return Uri.parse("android.resource://${context.packageName}/$resId")
             }
+        }
+        if (preferNotification) {
+            val defaultNotif = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            if (defaultNotif != null) return defaultNotif
         }
         val defaultAlarm = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
         if (defaultAlarm != null) return defaultAlarm
@@ -99,18 +123,21 @@ object AlarmAudioManager {
     }
 
     /**
-     * Start continuous looping alarm sound with USAGE_ALARM stream and duck background media
-     * (Amazon Music, YouTube, Spotify, etc.).
+     * Start continuous looping alarm sound with USAGE_ALARM stream (or
+     * USAGE_ASSISTANCE_NAVIGATION_GUIDANCE when connected to Android Auto so alarm audio
+     * projects over car speakers) and duck background media (Amazon Music, YouTube, Spotify, etc.).
      */
     @Synchronized
     fun startAlarmSound(context: Context, soundName: String? = null) {
         duckReleaseRunnable?.let { mainHandler.removeCallbacks(it) }
         duckReleaseRunnable = null
+        stopCarNotificationChime(context, retainFocus = true)
         requestAlarmFocus(context)
         try {
             stopAlarmSound(context, retainFocus = true)
             val appCtx = context.applicationContext ?: context
-            val uri = getSoundUri(appCtx, soundName)
+            val uri = getSoundUri(appCtx, soundName, preferNotification = false)
+            val usage = resolveAudioUsage(appCtx)
             val player = MediaPlayer().apply {
                 setDataSource(appCtx, uri)
                 try {
@@ -119,7 +146,7 @@ object AlarmAudioManager {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                     setAudioAttributes(
                         AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setUsage(usage)
                             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                             .build()
                     )
@@ -134,6 +161,84 @@ object AlarmAudioManager {
             mediaPlayer = player
         } catch (e: Exception) {
             e.printStackTrace()
+        }
+    }
+
+    /**
+     * Play a single non-looping notification chime over Android Auto car speakers
+     * (USAGE_ASSISTANCE_NAVIGATION_GUIDANCE + AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK) so
+     * regular notifications are clearly audible while driving and car music ducks cleanly.
+     */
+    @Synchronized
+    fun playCarNotificationChime(context: Context, soundName: String? = null) {
+        if (isPlaying()) return
+        val now = System.currentTimeMillis()
+        if (now - lastCarChimeAtMs < 1200L) return
+        lastCarChimeAtMs = now
+
+        val appCtx = context.applicationContext ?: context
+        duckReleaseRunnable?.let { mainHandler.removeCallbacks(it) }
+        duckReleaseRunnable = null
+        stopCarNotificationChime(appCtx, retainFocus = true)
+        requestAlarmFocus(appCtx)
+
+        try {
+            val uri = getSoundUri(appCtx, soundName, preferNotification = true)
+            val player = MediaPlayer().apply {
+                setDataSource(appCtx, uri)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    setAudioStreamType(AudioManager.STREAM_NOTIFICATION)
+                }
+                isLooping = false
+                setOnCompletionListener {
+                    stopCarNotificationChime(appCtx, retainFocus = false)
+                }
+                setOnErrorListener { _, _, _ ->
+                    stopCarNotificationChime(appCtx, retainFocus = false)
+                    true
+                }
+                prepare()
+                start()
+            }
+            carChimePlayer = player
+            val safetyRelease = Runnable {
+                stopCarNotificationChime(appCtx, retainFocus = false)
+            }
+            carChimeReleaseRunnable = safetyRelease
+            mainHandler.postDelayed(safetyRelease, 5000L)
+        } catch (e: Exception) {
+            e.printStackTrace()
+            stopCarNotificationChime(appCtx, retainFocus = false)
+        }
+    }
+
+    @Synchronized
+    fun stopCarNotificationChime(context: Context, retainFocus: Boolean = false) {
+        carChimeReleaseRunnable?.let { mainHandler.removeCallbacks(it) }
+        carChimeReleaseRunnable = null
+        try {
+            carChimePlayer?.let {
+                if (it.isPlaying) {
+                    it.stop()
+                }
+                it.reset()
+                it.release()
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        } finally {
+            carChimePlayer = null
+        }
+        if (!retainFocus && !isPlaying()) {
+            abandonAlarmFocus(context)
         }
     }
 
@@ -167,12 +272,13 @@ object AlarmAudioManager {
      */
     fun requestAlarmFocus(context: Context) {
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val usage = resolveAudioUsage(context)
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
                     .setAudioAttributes(
                         AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setUsage(usage)
                             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                             .build()
                     )
