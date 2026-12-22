@@ -3209,9 +3209,16 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
     assert.match(pomodoroKt, /AlarmAudioManager\.playCarNotificationChime\(context,\s*null\)/, 'PomodoroAlarmReceiver must play car chime when connected to Android Auto');
     assert.match(alarmTs, /export function duckAudioForNotification\(soundName\?: string\): boolean/, 'TS wrapper must forward optional soundName to duckAudioForNotification');
 
-    // 4. TaskFlowCarService (in tracked withAndroidAuto.js plugin + generated android/ file if present) must clear isCarConnected on Session lifecycle destroy
+    // 4. TaskFlowCarService (in tracked withAndroidAuto.js plugin + generated android/ file if present) must:
+    //    - declare ONLY <uses name="template"/> (NOT <uses name="notification"/> which causes "Cannot show messages while driving")
+    //    - declare androidx.car.app.minCarApiLevel so Android Auto Car App Host binds TaskFlowCarService
+    //    - clear isCarConnected on Session lifecycle destroy and render driving-safe task rows
+    assert.match(withAndroidAutoJs, /<uses name="template"\/>/, 'withAndroidAuto.js must declare template Car App descriptor');
+    assert.doesNotMatch(withAndroidAutoJs, /<uses name="notification"\/>/, 'withAndroidAuto.js must NOT declare messaging notification descriptor that causes "Cannot show messages while driving"');
+    assert.match(withAndroidAutoJs, /androidx\.car\.app\.minCarApiLevel/, 'withAndroidAuto.js must inject androidx.car.app.minCarApiLevel meta-data');
     assert.match(withAndroidAutoJs, /DefaultLifecycleObserver/, 'withAndroidAuto.js must observe Session lifecycle');
     assert.match(withAndroidAutoJs, /override fun onDestroy\(owner: LifecycleOwner\)\s*\{\s*isCarConnected = false/, 'withAndroidAuto.js must clear isCarConnected when Android Auto session disconnects');
+    assert.match(withAndroidAutoJs, /getSharedPreferences\("taskflow_widgets"/, 'TaskFlowCarScreen must read synced tasks for driving-safe display');
     if (carServiceKt !== null) {
       assert.match(carServiceKt, /DefaultLifecycleObserver/, 'TaskFlowCarService must observe Session lifecycle');
       assert.match(carServiceKt, /override fun onDestroy\(owner: LifecycleOwner\)\s*\{\s*isCarConnected = false/, 'TaskFlowCarService must clear isCarConnected when Android Auto session disconnects');

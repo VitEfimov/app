@@ -5,19 +5,20 @@ const path = require('path');
 const automotiveAppDescXml = `<?xml version="1.0" encoding="utf-8"?>
 <automotiveApp>
     <uses name="template"/>
-    <uses name="notification"/>
 </automotiveApp>
 `;
 
 function createCarServiceKotlin(packageName) {
   return `package ${packageName}
 
+import android.content.Context
 import android.content.Intent
 import androidx.car.app.CarAppService
 import androidx.car.app.CarContext
 import androidx.car.app.Screen
 import androidx.car.app.Session
 import androidx.car.app.model.Action
+import androidx.car.app.model.ActionStrip
 import androidx.car.app.model.ItemList
 import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.Row
@@ -25,6 +26,10 @@ import androidx.car.app.model.Template
 import androidx.car.app.validation.HostValidator
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class TaskFlowCarService : CarAppService() {
     companion object {
@@ -63,19 +68,102 @@ class TaskFlowCarService : CarAppService() {
 }
 
 class TaskFlowCarScreen(carContext: CarContext) : Screen(carContext) {
+    private fun loadTodayAndOverdueRows(): List<Pair<String, String>> {
+        val rows = mutableListOf<Pair<String, String>>()
+        try {
+            val prefs = carContext.getSharedPreferences("taskflow_widgets", Context.MODE_PRIVATE)
+            val raw = prefs.getString("widget_snapshot_json", null) ?: return rows
+            val root = JSONObject(raw)
+            val todayKey = root.optString("todayKey", "").ifBlank {
+                SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+            }
+            val tasks = root.optJSONArray("tasks") ?: return rows
+
+            val overdue = mutableListOf<Pair<String, String>>()
+            val today = mutableListOf<Pair<String, String>>()
+            val upcoming = mutableListOf<Pair<String, String>>()
+
+            for (i in 0 until tasks.length()) {
+                val t = tasks.optJSONObject(i) ?: continue
+                if (t.optBoolean("completed", false)) continue
+                val title = t.optString("title", "").trim()
+                if (title.isEmpty()) continue
+                val dateKey = t.optString("dateKey", "")
+                val timeLabel = t.optString("timeLabel", "").trim()
+                val boardName = t.optString("boardName", "").trim()
+                val metaParts = mutableListOf<String>()
+                if (timeLabel.isNotEmpty()) metaParts.add(timeLabel)
+                if (boardName.isNotEmpty()) metaParts.add(boardName)
+
+                when {
+                    dateKey.isNotEmpty() && dateKey < todayKey -> {
+                        val sub = if (metaParts.isNotEmpty()) "Overdue · " + metaParts.joinToString(" · ") else "Overdue"
+                        overdue.add(title to sub)
+                    }
+                    dateKey == todayKey || dateKey.isEmpty() -> {
+                        val sub = if (metaParts.isNotEmpty()) "Today · " + metaParts.joinToString(" · ") else "Due Today"
+                        today.add(title to sub)
+                    }
+                    else -> {
+                        val sub = if (metaParts.isNotEmpty()) "$dateKey · " + metaParts.joinToString(" · ") else dateKey
+                        upcoming.add(title to sub)
+                    }
+                }
+            }
+
+            // Cap at 6 rows to comply with Android Auto driving-safe list limits (works while driving & parked)
+            for (item in today) {
+                if (rows.size >= 6) break
+                rows.add(item)
+            }
+            for (item in overdue) {
+                if (rows.size >= 6) break
+                rows.add(item)
+            }
+            for (item in upcoming) {
+                if (rows.size >= 6) break
+                rows.add(item)
+            }
+        } catch (ignored: Throwable) {}
+        return rows
+    }
+
     override fun onGetTemplate(): Template {
         val listBuilder = ItemList.Builder()
-        listBuilder.addItem(
-            Row.Builder()
-                .setTitle("TaskCalendar Connected")
-                .addText("Open TaskCalendar on your phone for full task management features.")
-                .build()
-        )
+        val taskRows = loadTodayAndOverdueRows()
+
+        if (taskRows.isEmpty()) {
+            listBuilder.addItem(
+                Row.Builder()
+                    .setTitle("All caught up")
+                    .addText("No pending tasks for today")
+                    .build()
+            )
+        } else {
+            for ((title, subtitle) in taskRows) {
+                listBuilder.addItem(
+                    Row.Builder()
+                        .setTitle(title)
+                        .addText(subtitle)
+                        .build()
+                )
+            }
+        }
+
+        val actionStrip = ActionStrip.Builder()
+            .addAction(
+                Action.Builder()
+                    .setTitle("Refresh")
+                    .setOnClickListener { invalidate() }
+                    .build()
+            )
+            .build()
 
         return ListTemplate.Builder()
             .setSingleList(listBuilder.build())
             .setTitle("TaskCalendar")
             .setHeaderAction(Action.APP_ICON)
+            .setActionStrip(actionStrip)
             .build()
     }
 }
@@ -161,6 +249,20 @@ module.exports = function withAndroidAuto(config) {
           $: {
             'android:name': 'com.google.android.gms.car.application',
             'android:resource': '@xml/automotive_app_desc',
+          },
+        });
+      }
+
+      // Required by Android Auto Car App Host to bind TaskFlowCarService (otherwise Auto falls back to blocked messaging view)
+      const hasMinCarApiLevel = application['meta-data'].some(
+        (item) => item.$?.['android:name'] === 'androidx.car.app.minCarApiLevel'
+      );
+
+      if (!hasMinCarApiLevel) {
+        application['meta-data'].push({
+          $: {
+            'android:name': 'androidx.car.app.minCarApiLevel',
+            'android:value': '1',
           },
         });
       }
