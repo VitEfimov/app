@@ -3211,17 +3211,24 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
 
     // 4. TaskFlowCarService (in tracked withAndroidAuto.js plugin + generated android/ file if present) must:
     //    - declare ONLY <uses name="template"/> (NOT <uses name="notification"/> which causes "Cannot show messages while driving")
-    //    - declare androidx.car.app.minCarApiLevel so Android Auto Car App Host binds TaskFlowCarService
-    //    - clear isCarConnected on Session lifecycle destroy and render driving-safe task rows
+    //    - declare androidx.car.app.minCarApiLevel, upgrade to androidx.car.app:app:1.7.0 (Android 15+ fix), use category.IOT for ListTemplate, and keep ProGuard rules
+    //    - clear isCarConnected on Session lifecycle destroy, render driving-safe task rows, and log/fallback safely on errors
     assert.match(withAndroidAutoJs, /<uses name="template"\/>/, 'withAndroidAuto.js must declare template Car App descriptor');
     assert.doesNotMatch(withAndroidAutoJs, /<uses name="notification"\/>/, 'withAndroidAuto.js must NOT declare messaging notification descriptor that causes "Cannot show messages while driving"');
     assert.match(withAndroidAutoJs, /androidx\.car\.app\.minCarApiLevel/, 'withAndroidAuto.js must inject androidx.car.app.minCarApiLevel meta-data');
+    assert.match(withAndroidAutoJs, /androidx\.car\.app:app:1\.7\.0/, 'withAndroidAuto.js must use androidx.car.app 1.7.0+ for Android 15+ compatibility');
+    assert.match(withAndroidAutoJs, /androidx\.car\.app\.category\.IOT/, 'withAndroidAuto.js must use category.IOT for non-map ListTemplate');
+    assert.match(withAndroidAutoJs, /-keep class androidx\.car\.app\.\*\*/, 'withAndroidAuto.js must add ProGuard keep rules for androidx.car.app');
+    assert.match(withAndroidAutoJs, /class TaskFlowCarSession : Session\(\)/, 'withAndroidAuto.js must define named TaskFlowCarSession class');
+    assert.match(withAndroidAutoJs, /override fun onCreateSession\(sessionInfo: SessionInfo\): Session/, 'withAndroidAuto.js must override onCreateSession(SessionInfo)');
     assert.match(withAndroidAutoJs, /DefaultLifecycleObserver/, 'withAndroidAuto.js must observe Session lifecycle');
     assert.match(withAndroidAutoJs, /override fun onDestroy\(owner: LifecycleOwner\)\s*\{\s*isCarConnected = false/, 'withAndroidAuto.js must clear isCarConnected when Android Auto session disconnects');
     assert.match(withAndroidAutoJs, /getSharedPreferences\("taskflow_widgets"/, 'TaskFlowCarScreen must read synced tasks for driving-safe display');
+    assert.match(withAndroidAutoJs, /recordCarError/, 'TaskFlowCarService must capture any Car App exception into native crash logs');
     if (carServiceKt !== null) {
       assert.match(carServiceKt, /DefaultLifecycleObserver/, 'TaskFlowCarService must observe Session lifecycle');
       assert.match(carServiceKt, /override fun onDestroy\(owner: LifecycleOwner\)\s*\{\s*isCarConnected = false/, 'TaskFlowCarService must clear isCarConnected when Android Auto session disconnects');
+      assert.match(carServiceKt, /class TaskFlowCarSession : Session\(\)/, 'TaskFlowCarService must define named TaskFlowCarSession');
     }
 
     // 5. JS Redux default, V2 migration, Settings toggle, and iOS CarPlay permissions + interruptionLevel
