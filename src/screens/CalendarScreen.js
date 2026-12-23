@@ -21,6 +21,7 @@ import dayjs from 'dayjs';
 import { useTranslation } from 'react-i18next';
 import { getFirstDayOfWeek } from '../utils/filters';
 import { isQuickListBoardType } from '../utils/calendarSyncSchedule';
+import { suppressTabSwipe } from '../utils/tabSwipeCoordinator';
 import Modal from 'react-native-modal';
 import Svg, { Path, Circle, Rect, Line } from 'react-native-svg';
 
@@ -748,7 +749,10 @@ export default function CalendarScreen({ navigation, route }) {
       )}
 
       {/* Calendar Card (enclosed in clean white card matching Image 5) */}
-      <View style={[styles.calendarCard, { backgroundColor: colors.bgCard, borderColor: colors.borderColor }]}>
+      <View
+        onTouchStart={() => suppressTabSwipe(450)}
+        style={[styles.calendarCard, { backgroundColor: colors.bgCard, borderColor: colors.borderColor }]}
+      >
         <Calendar
           testID="task_calendar"
           key={`cal-${calendarMonth}-${colors.bgCard}-${isDark}-${i18n.language}`}

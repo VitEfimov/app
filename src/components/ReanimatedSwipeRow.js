@@ -12,6 +12,7 @@ import React, {
 } from 'react';
 import { Animated, Easing, Platform, View, StyleSheet, AccessibilityInfo } from 'react-native';
 import { PanGestureHandler, State } from 'react-native-gesture-handler';
+import { markTaskTouchStart, markTaskTouchEnd, suppressTabSwipe } from '../utils/tabSwipeCoordinator';
 
 const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 let osReduceMotionEnabled = false;
@@ -667,9 +668,35 @@ const ReanimatedSwipeRow = forwardRef(function ReanimatedSwipeRow(
     [dragX]
   );
 
+  const isTaskGestureClaimedRef = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      if (isTaskGestureClaimedRef.current) {
+        isTaskGestureClaimedRef.current = false;
+        markTaskTouchEnd(0);
+      }
+    };
+  }, []);
+
   const onHandlerStateChange = useCallback(
     (event) => {
       const { state, oldState, translationX, velocityX } = event.nativeEvent;
+
+      if (state === State.BEGAN || state === State.ACTIVE) {
+        if (!isTaskGestureClaimedRef.current) {
+          isTaskGestureClaimedRef.current = true;
+          markTaskTouchStart();
+        }
+        suppressTabSwipe(420);
+      } else if (state === State.END || state === State.CANCELLED || state === State.FAILED) {
+        if (isTaskGestureClaimedRef.current) {
+          isTaskGestureClaimedRef.current = false;
+          markTaskTouchEnd(380);
+        } else {
+          suppressTabSwipe(380);
+        }
+      }
 
       if (state === State.ACTIVE) {
         ensureMounted();
@@ -1018,6 +1045,7 @@ const ReanimatedSwipeRow = forwardRef(function ReanimatedSwipeRow(
   return (
     <Animated.View
       onLayout={handleRootLayout}
+      onTouchStart={() => suppressTabSwipe(420)}
       accessibilityActions={[
         { name: 'complete', label: 'Complete task' },
         { name: 'activate', label: 'Open task actions' },

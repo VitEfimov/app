@@ -1,10 +1,12 @@
-import React, { useContext, useState, useEffect } from 'react';
+import React, { useContext, useState, useEffect, useMemo } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Platform, Keyboard } from 'react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Svg, { Path, Circle, Rect, Line } from 'react-native-svg';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '../styles/ThemeContext';
 import { HapticHelper } from '../utils/hapticHelper';
+import { MAIN_TAB_ORDER, resolveTabSwipeTarget } from '../utils/tabSwipeCoordinator';
 
 const IconTasks = ({ color, size = 22 }) => (
   <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
@@ -92,17 +94,37 @@ export default function BottomMenu(props) {
     }
   };
 
+  const navBarSwipeGesture = useMemo(() => {
+    return Gesture.Pan()
+      .runOnJS(true)
+      .activeOffsetX([-20, 20])
+      .failOffsetY([-18, 18])
+      .onEnd((e) => {
+        const targetTab = resolveTabSwipeTarget(
+          currentRouteName,
+          e.translationX,
+          e.translationY,
+          e.velocityX,
+          MAIN_TAB_ORDER
+        );
+        if (targetTab) {
+          handlePress(targetTab);
+        }
+      });
+  }, [currentRouteName, navigation, onTabPress]);
+
 
   return (
-    <View style={[
-      styles.container, 
-      { 
-        minHeight: barMinHeight,
-        paddingBottom: bottomPadding,
-        backgroundColor: colors.bgCard || (isDark ? '#1F1E26' : '#FFFFFF'), 
-        borderTopColor: colors.borderColor || (isDark ? '#2E2D3A' : '#ECECEF') 
-      }
-    ]}>
+    <GestureDetector gesture={navBarSwipeGesture}>
+      <View style={[
+        styles.container, 
+        { 
+          minHeight: barMinHeight,
+          paddingBottom: bottomPadding,
+          backgroundColor: colors.bgCard || (isDark ? '#1F1E26' : '#FFFFFF'), 
+          borderTopColor: colors.borderColor || (isDark ? '#2E2D3A' : '#ECECEF') 
+        }
+      ]}>
       {tabs.map((tab) => {
         const isFocused = currentRouteName === tab.name;
         const color = isFocused ? colors.primary : colors.textSecondary;
@@ -135,7 +157,8 @@ export default function BottomMenu(props) {
           </TouchableOpacity>
         );
       })}
-    </View>
+      </View>
+    </GestureDetector>
   );
 }
 

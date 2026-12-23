@@ -14,6 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { getBoardColor } from '../utils/boardColors';
 import { A11yHelper } from '../utils/a11yHelper';
 import { HapticHelper } from '../utils/hapticHelper';
+import { setTaskFocusActive, setTaskSwipeOpen } from '../utils/tabSwipeCoordinator';
 import { extractTaskAmountFromTitle, formatCurrency, isPriceBoardType, resolveCurrencyCode, convertCurrency, getCachedTaskCurrency } from '../utils/currencyHelper';
 import { computeHabitStats, toggleHabitCompletionForDate } from '../utils/habitHelper';
 
@@ -241,6 +242,7 @@ export const closeOpenSwipeableRow = () => {
     } catch (e) {}
     activeOpenSwipeable = null;
   }
+  setTaskSwipeOpen(false);
 };
 
 function areTaskRowPropsEqual(prev, next) {
@@ -312,9 +314,18 @@ const TaskRowInner = React.memo(function TaskRowInner({ task, sectionId, hideDat
   }
 
   useEffect(() => {
+    const focusKey = `task_inline_edit_${taskIdKey || 'row'}`;
+    setTaskFocusActive(focusKey, Boolean(isEditing));
+    return () => {
+      setTaskFocusActive(focusKey, false);
+    };
+  }, [isEditing, taskIdKey]);
+
+  useEffect(() => {
     return () => {
       if (activeOpenSwipeable === swipeableRef.current) {
         activeOpenSwipeable = null;
+        setTaskSwipeOpen(false);
       }
     };
   }, []);
@@ -1222,10 +1233,12 @@ const TaskRowInner = React.memo(function TaskRowInner({ task, sectionId, hideDat
             } catch (e) {}
           }
           activeOpenSwipeable = swipeableRef.current;
+          setTaskSwipeOpen(true);
         }}
         onClose={() => {
           if (activeOpenSwipeable === swipeableRef.current) {
             activeOpenSwipeable = null;
+            setTaskSwipeOpen(false);
           }
         }}
       >

@@ -3266,4 +3266,54 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
     const rehydrated = reducer(initState, themeMod.hydrateThemeState({ androidAutoEnabled: true, androidAutoMuteMigratedV2: true }));
     assert.strictEqual(rehydrated.androidAutoEnabled, true, 'V2 opted-in mute must be preserved after reload');
   });
+
+  test('TAB-SWIPE-NAVIGATION-01: Left/right swipe switches between Board, Calendar, and Settings tabs only when not focused on or swiping tasks', () => {
+    const coord = loadModule(path.resolve('src/utils/tabSwipeCoordinator.js'));
+    coord.resetTabSwipeCoordinator();
+
+    // 1. Directional tab swipe resolution (Board <-> Calendar <-> Settings)
+    assert.strictEqual(coord.resolveTabSwipeTarget('Board', -90, 8, -600), 'Calendar');
+    assert.strictEqual(coord.resolveTabSwipeTarget('Calendar', -90, 8, -600), 'Settings');
+    assert.strictEqual(coord.resolveTabSwipeTarget('Settings', -90, 8, -600), null, 'No tab to the right of Settings');
+    assert.strictEqual(coord.resolveTabSwipeTarget('Settings', 90, 8, 600), 'Calendar');
+    assert.strictEqual(coord.resolveTabSwipeTarget('Calendar', 90, 8, 600), 'Board');
+    assert.strictEqual(coord.resolveTabSwipeTarget('Board', 90, 8, 600), null, 'No tab to the left of Board');
+    assert.strictEqual(coord.resolveTabSwipeTarget('Board', -30, 8, -100), null, 'Small drag must not switch tabs');
+    assert.strictEqual(coord.resolveTabSwipeTarget('Board', -70, 65, -400), null, 'Diagonal vertical scroll must not switch tabs');
+
+    // 2. Task interaction & focus guards block tab switching
+    const t0 = 10000;
+    assert.strictEqual(coord.shouldAllowTabSwipe({ isKeyboardVisible: false, now: t0 }), true);
+    assert.strictEqual(coord.shouldAllowTabSwipe({ isKeyboardVisible: true, now: t0 }), false, 'Keyboard visible must block tab swipe');
+
+    coord.markTaskTouchStart();
+    assert.strictEqual(coord.shouldAllowTabSwipe({ now: t0 }), false, 'Active task row touch/swipe must block tab swipe');
+    coord.markTaskTouchEnd(380, t0);
+    assert.strictEqual(coord.shouldAllowTabSwipe({ now: t0 + 200 }), false, 'Post-task-swipe cooldown must block accidental tab swipe');
+    assert.strictEqual(coord.shouldAllowTabSwipe({ now: t0 + 400 }), true, 'Tab swipe resumes cleanly after cooldown');
+
+    coord.setTaskFocusActive('task_inline_edit_1', true);
+    assert.strictEqual(coord.shouldAllowTabSwipe({ now: t0 + 500 }), false, 'Focused/editing task must block tab swipe');
+    coord.setTaskFocusActive('task_inline_edit_1', false);
+    assert.strictEqual(coord.shouldAllowTabSwipe({ now: t0 + 500 }), true);
+
+    coord.setTaskSwipeOpen(true);
+    assert.strictEqual(coord.shouldAllowTabSwipe({ now: t0 + 500 }), false, 'Open task swipe drawer must block tab swipe');
+    coord.setTaskSwipeOpen(false);
+    assert.strictEqual(coord.shouldAllowTabSwipe({ now: t0 + 500 }), true);
+
+    // 3. Structural wiring checks across navigator, bottom bar, task rows, and horizontal containers
+    const navSrc = fs.readFileSync(path.resolve('src/navigation/AppNavigator.js'), 'utf8');
+    const bottomSrc = fs.readFileSync(path.resolve('src/components/BottomMenu.js'), 'utf8');
+    const swipeRowSrc = fs.readFileSync(path.resolve('src/components/ReanimatedSwipeRow.js'), 'utf8');
+    const taskRowSrc = fs.readFileSync(path.resolve('src/components/TaskRow.js'), 'utf8');
+    const detailsSrc = fs.readFileSync(path.resolve('src/components/TaskDetailsModal.js'), 'utf8');
+
+    assert.match(navSrc, /SwipeableTabWrapper/, 'AppNavigator must wrap tabs in SwipeableTabWrapper');
+    assert.match(navSrc, /shouldAllowTabSwipe/, 'SwipeableTabWrapper must respect task focus & swipe guards');
+    assert.match(bottomSrc, /navBarSwipeGesture/, 'BottomMenu must allow horizontal swipe switching directly on nav bar');
+    assert.match(swipeRowSrc, /markTaskTouchStart/, 'ReanimatedSwipeRow must block tab swipe during task row swipe');
+    assert.match(taskRowSrc, /setTaskFocusActive/, 'TaskRow must block tab swipe while inline editing a task');
+    assert.match(detailsSrc, /setTaskFocusActive\('task_details_modal'/, 'TaskDetailsModal must block tab swipe while open');
+  });
 });

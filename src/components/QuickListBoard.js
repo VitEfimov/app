@@ -17,6 +17,7 @@ import {
 import Svg, { Path, Circle, Rect, Polyline } from 'react-native-svg';
 import { useTranslation } from 'react-i18next';
 import { HapticHelper } from '../utils/hapticHelper';
+import { suppressTabSwipe } from '../utils/tabSwipeCoordinator';
 import { A11yHelper } from '../utils/a11yHelper';
 
 const USE_NATIVE_DRIVER = Platform.OS !== 'web';
@@ -384,6 +385,7 @@ const QuickListRow = React.memo(({
 
   return (
     <Animated.View
+      onTouchStart={() => suppressTabSwipe(420)}
       style={isCollapsing ? { height: collapseHeightAnim, overflow: 'hidden' } : undefined}
     >
       <Animated.View

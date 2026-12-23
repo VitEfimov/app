@@ -38,6 +38,7 @@ import { getBoardColor } from '../utils/boardColors';
 import { SecurityLockHelper } from '../utils/securityLockHelper';
 import { A11yHelper } from '../utils/a11yHelper';
 import { HapticHelper } from '../utils/hapticHelper';
+import { setTaskFocusActive } from '../utils/tabSwipeCoordinator';
 import { formatSingleItemForShare } from '../utils/shareFormatter';
 import { extractTaskAmountFromTitle, getCurrencyMeta, isPriceBoardType, parseLocalizedNumber, resolveCurrencyCode, extractTaskAmountAndCurrency, convertCurrency, formatCurrency, CURRENCIES, SYMBOL_TO_CURRENCY_CODE } from '../utils/currencyHelper';
 import { computeHabitStats, isHabitTask, normalizeHabitSchedule } from '../utils/habitHelper';
@@ -305,6 +306,10 @@ const TaskDetailsModal = React.memo(function TaskDetailsModal({ task: rawTask, i
   const task = rawTask || lastValidTaskRef.current || FALLBACK_EMPTY_TASK;
 
   const { colors, isDark } = useTheme();
+  useEffect(() => {
+    setTaskFocusActive('task_details_modal', Boolean(isVisible));
+    return () => setTaskFocusActive('task_details_modal', false);
+  }, [isVisible]);
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const isCompact = windowHeight < 820;
   const isVeryCompact = windowHeight < 700;

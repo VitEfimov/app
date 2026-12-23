@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef, useContext } 
 import { View, Text, StyleSheet, TouchableOpacity, Alert, ScrollView, FlatList, KeyboardAvoidingView, Platform, Share, TextInput, LayoutAnimation, UIManager, useWindowDimensions, Keyboard, BackHandler, Switch, Animated, PanResponder, AppState } from 'react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { computeAndroidKeyboardPadding } from '../utils/keyboardLayout';
+import { suppressTabSwipe } from '../utils/tabSwipeCoordinator';
 import { useSelector, useDispatch } from 'react-redux';
 import { useTheme } from '../styles/ThemeContext';
 import { useToast } from '../styles/ToastContext';
@@ -2260,8 +2261,8 @@ export default function BoardScreen({ route, navigation }) {
         </View>
 
         {/* Board Pills Horizontal Scroll */}
-        <View style={{ marginBottom: 6 }}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 16, gap: 6 }}>
+        <View style={{ marginBottom: 6 }} onTouchStart={() => suppressTabSwipe(450)}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} onScrollBeginDrag={() => suppressTabSwipe(450)} contentContainerStyle={{ paddingHorizontal: 16, gap: 6 }}>
             {boards.map((board, bIdx) => {
               const bId = board.id || board._id;
               const isSelected = activeBoardId === bId;
