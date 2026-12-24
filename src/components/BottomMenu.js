@@ -57,31 +57,9 @@ export default function BottomMenu(props) {
     : 6 + rawBottomInset;
   const barMinHeight = 60 + bottomPadding;
 
-  if (Platform.OS === 'android' && isKeyboardVisible) {
-    return null;
-  }
-
   const currentRouteName = state 
     ? state.routes[state.index]?.name 
     : (activeTab || 'Board');
-
-  const tabs = [
-    {
-      name: 'Board',
-      label: t('Tasks') || 'Tasks',
-      Icon: IconTasks,
-    },
-    {
-      name: 'Calendar',
-      label: t('Calendar') || 'Calendar',
-      Icon: IconCalendar,
-    },
-    {
-      name: 'Settings',
-      label: t('Settings') || 'Settings',
-      Icon: IconSettings,
-    },
-  ];
 
   const handlePress = (tabName) => {
     HapticHelper.selection();
@@ -94,6 +72,7 @@ export default function BottomMenu(props) {
     }
   };
 
+  // All hooks MUST run unconditionally before any early return (e.g. when Android keyboard opens in Quick List)
   const navBarSwipeGesture = useMemo(() => {
     return Gesture.Pan()
       .runOnJS(true)
@@ -112,6 +91,28 @@ export default function BottomMenu(props) {
         }
       });
   }, [currentRouteName, navigation, onTabPress]);
+
+  if (Platform.OS === 'android' && isKeyboardVisible) {
+    return null;
+  }
+
+  const tabs = [
+    {
+      name: 'Board',
+      label: t('Tasks') || 'Tasks',
+      Icon: IconTasks,
+    },
+    {
+      name: 'Calendar',
+      label: t('Calendar') || 'Calendar',
+      Icon: IconCalendar,
+    },
+    {
+      name: 'Settings',
+      label: t('Settings') || 'Settings',
+      Icon: IconSettings,
+    },
+  ];
 
 
   return (

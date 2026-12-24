@@ -12,7 +12,7 @@
 ### MT-01: Task Completion & Uncompletion Under Undo Never Leaves Blank Space
 - **Change Covered:** Native UI-thread opacity/transform flush & 140ms safety restore in `ReanimatedSwipeRow.js`.
 - **Preconditions:** `Main` board has at least 6 uncompleted tasks and 4 completed tasks (with **Completed** section expanded).
-- **Steps:**
+- **Steps:** 
   1. Tap the checkbox (or swipe right) to complete a task in the middle of **Missed tasks** or **Today**.
   2. Observe the list immediately while the `"Task Completed   UNDO"` toast is visible at the bottom.
   3. Tap **UNDO** before the toast disappears.

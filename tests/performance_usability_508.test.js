@@ -3312,6 +3312,9 @@ describe('5. Web & Mobile Security Hardening & Edit Task Full Name Representatio
     assert.match(navSrc, /SwipeableTabWrapper/, 'AppNavigator must wrap tabs in SwipeableTabWrapper');
     assert.match(navSrc, /shouldAllowTabSwipe/, 'SwipeableTabWrapper must respect task focus & swipe guards');
     assert.match(bottomSrc, /navBarSwipeGesture/, 'BottomMenu must allow horizontal swipe switching directly on nav bar');
+    const memoIdx = bottomSrc.indexOf('const navBarSwipeGesture = useMemo(');
+    const earlyReturnIdx = bottomSrc.indexOf('if (Platform.OS === \'android\' && isKeyboardVisible)');
+    assert.ok(memoIdx > -1 && earlyReturnIdx > -1 && memoIdx < earlyReturnIdx, 'BottomMenu useMemo hook must run BEFORE early keyboard return to obey Rules of Hooks');
     assert.match(swipeRowSrc, /markTaskTouchStart/, 'ReanimatedSwipeRow must block tab swipe during task row swipe');
     assert.match(taskRowSrc, /setTaskFocusActive/, 'TaskRow must block tab swipe while inline editing a task');
     assert.match(detailsSrc, /setTaskFocusActive\('task_details_modal'/, 'TaskDetailsModal must block tab swipe while open');
